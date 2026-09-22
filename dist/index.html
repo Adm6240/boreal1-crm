@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Boreal Workstation</title>
+  <meta name="description" content="CRM comercial da Boreal Technologies">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brandmark">B</div>
+  <nav aria-label="Navegação principal">
+    <button class="nav active" data-view="overview" title="Visão geral">⌂<span>Visão geral</span></button>
+    <button class="nav" data-view="pipeline" title="Oportunidades">◫<span>Oportunidades</span></button>
+    <button class="nav" data-view="clients" title="Clientes">♙<span>Clientes</span></button>
+    <button class="nav" data-view="activities" title="Atividades">✓<span>Atividades</span><b class="badge">5</b></button>
+  </nav>
+  <button class="nav bottom" title="Configurações">⚙<span>Configurações</span></button>
+</aside>
+<main>
+  <header>
+    <div class="logo-wrap"><img src="assets/boreal-logo.png" alt="Boreal Technologies"><span>WORKSTATION</span></div>
+    <label class="search"><span>⌕</span><input id="globalSearch" placeholder="Pesquisar clientes, contatos e projetos"></label>
+    <div class="header-actions"><button class="icon-btn" aria-label="Notificações">♢<i></i></button><div class="avatar">DF</div><div><strong>Danielle</strong><small>Administradora</small></div></div>
+  </header>
+
+  <section id="overview" class="view active">
+    <div class="title-row"><div><p class="eyebrow">CRM COMERCIAL</p><h1>Visão geral</h1><p class="muted">Acompanhe os clientes e o desempenho do funil.</p></div><button class="primary" data-open="deal">＋ Nova oportunidade</button></div>
+    <div class="filters">
+      <label>Segmento<select id="segmentFilter"><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option><option>Instituições</option><option>Logística</option></select></label>
+      <label>Consultor<select><option>Todos os consultores</option><option>Felipe Henrique</option><option>Danielle</option><option>Wagner</option></select></label>
+      <label>Período<select><option>Este trimestre</option><option>Este mês</option><option>Este ano</option></select></label>
+      <button class="filter-btn">☷ Mais filtros</button>
+    </div>
+    <div class="kpis">
+      <article><div class="kpi-icon blue">◎</div><div><span>Carteira ativa</span><strong>128</strong><small class="up">↑ 8 este mês</small></div></article>
+      <article><div class="kpi-icon violet">◫</div><div><span>Oportunidades abertas</span><strong>37</strong><small>R$ 1.842.500</small></div></article>
+      <article><div class="kpi-icon amber">◇</div><div><span>Projetos aprovados</span><strong>12</strong><small>R$ 684.900</small></div></article>
+      <article><div class="kpi-icon green">✓</div><div><span>Negócios concluídos</span><strong>18</strong><small class="up">↑ 14,2%</small></div></article>
+      <article><div class="kpi-icon red">×</div><div><span>Negócios perdidos</span><strong>6</strong><small>R$ 142.300</small></div></article>
+    </div>
+    <div class="dashboard-grid">
+      <article class="panel funnel"><div class="panel-head"><div><h2>Movimentação dos clientes</h2><p>Distribuição por etapa comercial</p></div><button class="link" data-view-jump="pipeline">Ver funil completo →</button></div>
+        <div class="stage-row"><div><i style="--w:82%"></i><b>Contato</b><strong>42</strong><small>R$ 620 mil</small></div><div><i style="--w:67%"></i><b>Proposta</b><strong>28</strong><small>R$ 945 mil</small></div><div><i style="--w:48%"></i><b>Projeto</b><strong>19</strong><small>R$ 1,2 mi</small></div><div><i style="--w:31%"></i><b>Aprovado</b><strong>12</strong><small>R$ 684,9 mil</small></div><div><i style="--w:22%"></i><b>Concluído</b><strong>18</strong><small>R$ 812 mil</small></div></div>
+      </article>
+      <article class="panel activity-card"><div class="panel-head"><div><h2>FUP de hoje</h2><p>5 atividades pendentes</p></div><button class="link" data-view-jump="activities">Ver todas →</button></div><div id="miniTasks"></div></article>
+      <article class="panel won"><div class="panel-head"><div><h2>Projetos aprovados</h2><p>Valor contabilizado somente após aprovação</p></div></div>
+        <table><thead><tr><th>Cliente / Projeto</th><th>Segmento</th><th>Valor</th><th>Previsão</th></tr></thead><tbody><tr><td><b>J&T Express</b><small>Renovação parque de coletores</small></td><td><span class="tag">Logística</span></td><td><b>R$ 218.400</b></td><td>30 set.</td></tr><tr><td><b>Águas de Minas</b><small>Projeto impressoras móveis</small></td><td><span class="tag">Concessionárias</span></td><td><b>R$ 186.500</b></td><td>15 out.</td></tr><tr><td><b>Rede Alvorada</b><small>Automação de 24 lojas</small></td><td><span class="tag">Varejo</span></td><td><b>R$ 100.000</b></td><td>28 out.</td></tr></tbody></table>
+      </article>
+    </div>
+  </section>
+
+  <section id="pipeline" class="view">
+    <div class="title-row"><div><p class="eyebrow">OPORTUNIDADES</p><h1>Funil comercial</h1><p class="muted">Mova as oportunidades conforme a negociação avança.</p></div><button class="primary" data-open="deal">＋ Nova oportunidade</button></div>
+    <div class="filters compact"><label>Segmento<select><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option></select></label><label>Responsável<select><option>Todos</option><option>Felipe Henrique</option><option>Danielle</option></select></label><button class="filter-btn">☷ Filtrar</button><span class="total">Total no funil: <b>R$ 1.842.500</b></span></div>
+    <div class="kanban" id="kanban"></div>
+  </section>
+
+  <section id="clients" class="view">
+    <div class="title-row"><div><p class="eyebrow">CARTEIRA</p><h1>Clientes</h1><p class="muted">Cadastro, contatos e histórico comercial.</p></div><button class="primary" data-open="client">＋ Novo cliente</button></div>
+    <div class="panel client-panel"><div class="table-tools"><label class="search small"><span>⌕</span><input id="clientSearch" placeholder="Pesquisar cliente"></label><button class="filter-btn">Segmento: Todos⌄</button><button class="filter-btn">Estado: Todos⌄</button><span>128 clientes</span></div>
+      <table class="client-table"><thead><tr><th>Cliente</th><th>Segmento</th><th>Contato principal</th><th>Estado</th><th>Último contato</th><th>Etapa</th><th></th></tr></thead><tbody id="clientRows"></tbody></table>
+    </div>
+  </section>
+
+  <section id="activities" class="view">
+    <div class="title-row"><div><p class="eyebrow">FOLLOW-UP</p><h1>Atividades</h1><p class="muted">Organize os contatos diários com cada cliente.</p></div><button class="primary" data-open="task">＋ Nova atividade</button></div>
+    <div class="task-tabs"><button class="active">Para fazer <b>5</b></button><button>Vencidas <b class="danger">2</b></button><button>Hoje</button><button>Amanhã</button><button>Esta semana</button><button>Concluídas</button></div>
+    <div class="panel task-list"><div class="task-head"><span>Concluído</span><span>Assunto</span><span>Cliente / Projeto</span><span>Contato</span><span>Telefone</span><span>Responsável</span><span>Data</span></div><div id="taskRows"></div></div>
+  </section>
+</main>
+
+<div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
+<div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
+<div class="toast" id="toast">✓ Registro salvo com sucesso</div>
+<script src="assets/app.js"></script>
+</body></html>
