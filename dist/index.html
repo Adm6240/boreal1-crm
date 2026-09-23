@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css">
+  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css">
 </head>
 <body>
 <aside class="sidebar">
@@ -26,27 +26,28 @@
   </header>
 
   <section id="overview" class="view active">
-    <div class="title-row"><div><p class="eyebrow">CRM COMERCIAL</p><h1>Visão geral</h1><p class="muted">Acompanhe os clientes e o desempenho do funil.</p></div><button class="primary" data-open="deal">＋ Nova oportunidade</button></div>
+    <div class="title-row"><div><p class="eyebrow">INTELIGÊNCIA COMERCIAL</p><h1>Visão geral</h1><p class="muted">Filtre e analise a atuação comercial da Boreal.</p></div><div class="updated">Dados atualizados hoje, 08:42</div></div>
     <div class="filters">
       <label>Segmento<select id="segmentFilter"><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option><option>Instituições</option><option>Logística</option></select></label>
-      <label>Consultor<select><option>Todos os consultores</option><option>Felipe Henrique</option><option>Danielle</option><option>Wagner</option></select></label>
-      <label>Período<select><option>Este trimestre</option><option>Este mês</option><option>Este ano</option></select></label>
-      <button class="filter-btn">☷ Mais filtros</button>
+      <label>Consultor<select id="ownerFilter"><option>Todos os consultores</option><option>Felipe Henrique</option><option>Danielle</option></select></label>
+      <label>Período<select id="periodFilter"><option>Este trimestre</option><option>Este mês</option><option>Este ano</option></select></label>
+      <label>Estado<select id="stateFilter"><option>Todos</option></select></label>
+      <button class="filter-btn" id="clearFilters">Limpar filtros</button>
     </div>
     <div class="kpis">
-      <article><div class="kpi-icon blue">◎</div><div><span>Carteira ativa</span><strong>128</strong><small class="up">↑ 8 este mês</small></div></article>
-      <article><div class="kpi-icon violet">◫</div><div><span>Oportunidades abertas</span><strong>37</strong><small>R$ 1.842.500</small></div></article>
-      <article><div class="kpi-icon amber">◇</div><div><span>Projetos aprovados</span><strong>12</strong><small>R$ 684.900</small></div></article>
-      <article><div class="kpi-icon green">✓</div><div><span>Negócios concluídos</span><strong>18</strong><small class="up">↑ 14,2%</small></div></article>
-      <article><div class="kpi-icon red">×</div><div><span>Negócios perdidos</span><strong>6</strong><small>R$ 142.300</small></div></article>
+      <article><div class="kpi-icon blue">◎</div><div><span>Clientes monitorados</span><strong id="kpiClients">128</strong><small id="kpiStates">8 estados com atuação</small></div></article>
+      <article><div class="kpi-icon violet">◫</div><div><span>Oportunidades abertas</span><strong id="kpiOpen">37</strong><small id="kpiOpenValue">R$ 1.842.500</small></div></article>
+      <article><div class="kpi-icon amber">◇</div><div><span>Projetos aprovados</span><strong id="kpiApproved">12</strong><small id="kpiApprovedValue">R$ 684.900</small></div></article>
+      <article><div class="kpi-icon green">✓</div><div><span>Negócios concluídos</span><strong id="kpiWon">18</strong><small id="kpiWonValue">R$ 812.000</small></div></article>
+      <article><div class="kpi-icon red">×</div><div><span>Negócios perdidos</span><strong id="kpiLost">6</strong><small id="kpiLostValue">R$ 142.300</small></div></article>
     </div>
     <div class="dashboard-grid">
-      <article class="panel funnel"><div class="panel-head"><div><h2>Movimentação dos clientes</h2><p>Distribuição por etapa comercial</p></div><button class="link" data-view-jump="pipeline">Ver funil completo →</button></div>
-        <div class="stage-row"><div><i style="--w:82%"></i><b>Contato</b><strong>42</strong><small>R$ 620 mil</small></div><div><i style="--w:67%"></i><b>Proposta</b><strong>28</strong><small>R$ 945 mil</small></div><div><i style="--w:48%"></i><b>Projeto</b><strong>19</strong><small>R$ 1,2 mi</small></div><div><i style="--w:31%"></i><b>Aprovado</b><strong>12</strong><small>R$ 684,9 mil</small></div><div><i style="--w:22%"></i><b>Concluído</b><strong>18</strong><small>R$ 812 mil</small></div></div>
+      <article class="panel funnel"><div class="panel-head"><div><h2>Movimentação dos clientes</h2><p>Distribuição por etapa comercial</p></div></div>
+        <div class="stage-row" id="dashboardStages"></div>
       </article>
-      <article class="panel activity-card"><div class="panel-head"><div><h2>FUP de hoje</h2><p>5 atividades pendentes</p></div><button class="link" data-view-jump="activities">Ver todas →</button></div><div id="miniTasks"></div></article>
+      <article class="panel territory"><div class="panel-head"><div><h2>Mapa de atuação</h2><p>Selecione um estado para ver os municípios atendidos</p></div><div class="legend"><i></i> Com atuação <i></i> Sem atuação</div></div><div class="territory-body"><div class="brazil-map" id="brazilMap" aria-label="Mapa interativo do Brasil"></div><aside id="stateDetail"><div class="empty-state"><b>Selecione um estado</b><span>Você verá clientes e municípios atendidos.</span></div></aside></div></article>
       <article class="panel won"><div class="panel-head"><div><h2>Projetos aprovados</h2><p>Valor contabilizado somente após aprovação</p></div></div>
-        <table><thead><tr><th>Cliente / Projeto</th><th>Segmento</th><th>Valor</th><th>Previsão</th></tr></thead><tbody><tr><td><b>J&T Express</b><small>Renovação parque de coletores</small></td><td><span class="tag">Logística</span></td><td><b>R$ 218.400</b></td><td>30 set.</td></tr><tr><td><b>Águas de Minas</b><small>Projeto impressoras móveis</small></td><td><span class="tag">Concessionárias</span></td><td><b>R$ 186.500</b></td><td>15 out.</td></tr><tr><td><b>Rede Alvorada</b><small>Automação de 24 lojas</small></td><td><span class="tag">Varejo</span></td><td><b>R$ 100.000</b></td><td>28 out.</td></tr></tbody></table>
+        <table><thead><tr><th>Cliente / Projeto</th><th>Estado</th><th>Segmento</th><th>Valor</th></tr></thead><tbody id="approvedRows"></tbody></table>
       </article>
     </div>
   </section>
