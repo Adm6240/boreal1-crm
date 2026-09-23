@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css">
+  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/geo-dashboard.css">
 </head>
 <body>
 <aside class="sidebar">
@@ -31,11 +31,13 @@
       <label>Segmento<select id="segmentFilter"><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option><option>Instituições</option><option>Logística</option></select></label>
       <label>Consultor<select id="ownerFilter"><option>Todos os consultores</option><option>Felipe Henrique</option><option>Danielle</option></select></label>
       <label>Período<select id="periodFilter"><option>Este trimestre</option><option>Este mês</option><option>Este ano</option></select></label>
+      <label>Marca<select id="brandFilter"><option>Todas</option><option>Bixolon</option><option>Zebra</option></select></label>
+      <label>Equipamento<select id="equipmentFilter"><option>Todos</option><option>Impressora móvel</option><option>Impressora de mesa</option><option>Coletor de dados</option></select></label>
       <label>Estado<select id="stateFilter"><option>Todos</option></select></label>
       <button class="filter-btn" id="clearFilters">Limpar filtros</button>
     </div>
     <div class="kpis">
-      <article><div class="kpi-icon blue">◎</div><div><span>Clientes monitorados</span><strong id="kpiClients">128</strong><small id="kpiStates">8 estados com atuação</small></div></article>
+      <article><div class="kpi-icon blue">◎</div><div><span>Equipamentos instalados</span><strong id="kpiClients">128</strong><small id="kpiStates">8 estados com atuação</small></div></article>
       <article><div class="kpi-icon violet">◫</div><div><span>Oportunidades abertas</span><strong id="kpiOpen">37</strong><small id="kpiOpenValue">R$ 1.842.500</small></div></article>
       <article><div class="kpi-icon amber">◇</div><div><span>Projetos aprovados</span><strong id="kpiApproved">12</strong><small id="kpiApprovedValue">R$ 684.900</small></div></article>
       <article><div class="kpi-icon green">✓</div><div><span>Negócios concluídos</span><strong id="kpiWon">18</strong><small id="kpiWonValue">R$ 812.000</small></div></article>
@@ -45,7 +47,7 @@
       <article class="panel funnel"><div class="panel-head"><div><h2>Movimentação dos clientes</h2><p>Distribuição por etapa comercial</p></div></div>
         <div class="stage-row" id="dashboardStages"></div>
       </article>
-      <article class="panel territory"><div class="panel-head"><div><h2>Mapa de atuação</h2><p>Selecione um estado para ver os municípios atendidos</p></div><div class="legend"><i></i> Com atuação <i></i> Sem atuação</div></div><div class="territory-body"><div class="brazil-map" id="brazilMap" aria-label="Mapa interativo do Brasil"></div><aside id="stateDetail"><div class="empty-state"><b>Selecione um estado</b><span>Você verá clientes e municípios atendidos.</span></div></aside></div></article>
+      <article class="panel territory"><div class="panel-head"><div><h2 id="mapTitle">Cobertura nacional por equipamento</h2><p id="mapSubtitle">Selecione uma marca e clique em um estado para analisar os municípios</p></div><div class="map-actions"><button id="backToBrazil" class="filter-btn" hidden>← Voltar ao Brasil</button><div class="legend"><i></i> Maior presença <i></i> Sem vendas</div></div></div><div class="territory-body election-layout"><div class="brazil-map election-map" id="brazilMap" aria-label="Mapa interativo de cobertura comercial"></div><aside id="stateDetail"><div class="empty-state"><b>Selecione um estado</b><span>O painel mostrará municípios, equipamentos e oportunidades.</span></div></aside></div></article>
       <article class="panel won"><div class="panel-head"><div><h2>Projetos aprovados</h2><p>Valor contabilizado somente após aprovação</p></div></div>
         <table><thead><tr><th>Cliente / Projeto</th><th>Estado</th><th>Segmento</th><th>Valor</th></tr></thead><tbody id="approvedRows"></tbody></table>
       </article>
@@ -75,5 +77,5 @@
 <div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
 <div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
-<script src="assets/app.js"></script>
+<script src="assets/app.js"></script><script src="assets/geo-dashboard.js"></script>
 </body></html>
