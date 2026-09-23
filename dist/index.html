@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6">
+  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7">
 </head>
 <body>
 <aside class="sidebar">
@@ -56,7 +56,7 @@
 
   <section id="pipeline" class="view">
     <div class="title-row"><div><p class="eyebrow">OPORTUNIDADES</p><h1>Funil comercial</h1><p class="muted">Mova as oportunidades conforme a negociação avança.</p></div><button class="primary" data-open="deal">＋ Nova oportunidade</button></div>
-    <div class="filters compact"><label>Segmento<select><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option></select></label><label>Responsável<select><option>Todos</option><option>Felipe Henrique</option><option>Danielle</option></select></label><button class="filter-btn">☷ Filtrar</button><span class="total">Total no funil: <b>R$ 1.842.500</b></span></div>
+    <div class="filters compact"><label>Segmento<select id="pipelineSegmentFilter"><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option><option>Instituições</option><option>Logística</option></select></label><label>Responsável<select id="pipelineOwnerFilter"><option>Todos</option><option>Felipe Henrique</option><option>Danielle</option></select></label><button class="filter-btn" id="pipelineApplyFilters">☷ Filtrar</button><span class="total" id="pipelineTotal" aria-live="polite"></span></div>
     <div class="kanban" id="kanban"></div>
   </section>
 
@@ -77,5 +77,5 @@
 <div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
 <div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
-<script src="assets/app.js"></script><script src="assets/geo-dashboard.js?v=6"></script>
+<script src="assets/app.js?v=7"></script><script src="assets/geo-dashboard.js?v=6"></script>
 </body></html>
