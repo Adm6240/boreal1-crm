@@ -1,0 +1,14 @@
+import {build} from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+const root=process.cwd();
+const files={};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.ico':'image/x-icon'};
+fs.copyFileSync(path.join(root,'node_modules/dompurify/dist/purify.min.js'),path.join(root,'public/assets/purify.min.js'));
+function walk(directory){for(const item of fs.readdirSync(directory,{withFileTypes:true})){const full=path.join(directory,item.name);if(item.isDirectory())walk(full);else{const relative='/'+path.relative(path.join(root,'public'),full).split(path.sep).join('/');files[relative]={type:types[path.extname(full)] || 'application/octet-stream',data:fs.readFileSync(full).toString('base64')};}}}
+walk(path.join(root,'public'));
+fs.writeFileSync('server/static-assets.generated.mjs','export default '+JSON.stringify(files)+';\n');
+fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist/server',{recursive:true});fs.mkdirSync('dist/.openai',{recursive:true});
+await build({entryPoints:['server/index.mjs'],outfile:'dist/server/index.js',bundle:true,format:'esm',platform:'browser',target:'es2022',minify:true});
+fs.copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
+console.log(`Built Worker with ${Object.keys(files).length} preserved static resources.`);

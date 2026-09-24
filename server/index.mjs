@@ -1,0 +1,89 @@
+import assets from './static-assets.generated.mjs';
+import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
+
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+function requireUser(request){const id=request.headers.get('oai-authenticated-user-id');if(!id)throw new UserError('Entre na sua conta para acessar o histórico.',401);return id;}
+function requireOrigin(request){const origin=request.headers.get('origin');if(origin && origin!==new URL(request.url).origin)throw new UserError('Origem não autorizada.',403);}
+function context(url){const name=(url.searchParams.get('client') || '').trim(),state=(url.searchParams.get('state') || '').trim().toUpperCase();if(!name || name.length>180 || !/^[A-Z]{2}$/.test(state))throw new UserError('Selecione um cliente com estado definido.');return {name,state,key:clientKey(name,state)};}
+function bindings(env){if(!env.DB || !env.BUCKET)throw new UserError('O armazenamento está temporariamente indisponível. Tente novamente.',503);}
+async function lookupClient(env,c){return env.DB.prepare('SELECT * FROM history_clients WHERE legacy_key = ?').bind(c.key).first();}
+async function ensureClient(env,c){let existing=await lookupClient(env,c);if(existing)return existing;const row={id:crypto.randomUUID(),route_token:crypto.randomUUID().replaceAll('-','')};await env.DB.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(legacy_key) DO NOTHING').bind(row.id,c.key,c.name,c.state,row.route_token,new Date().toISOString()).run();return lookupClient(env,c);}
+function inboundConfig(env,client){const enabled=env.BOREAL_INBOUND_ENABLED==='true' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(env.BOREAL_INBOUND_DOMAIN || '') && /^[a-z0-9._-]+$/i.test(env.BOREAL_INBOUND_LOCAL_PART || '') && (env.BOREAL_INGEST_KEY || '').length>=32;return {enabled,address:enabled && client ? `${env.BOREAL_INBOUND_LOCAL_PART}+${client.route_token}@${env.BOREAL_INBOUND_DOMAIN}` : null};}
+async function emailData(env,row){const attachments=await env.DB.prepare('SELECT id,name,content_type AS contentType,size,content_id AS contentId,inline FROM history_attachments WHERE email_id = ?').bind(row.id).all();return {id:row.id,subject:row.subject,from:row.sender,to:JSON.parse(row.recipients),cc:JSON.parse(row.cc),date:row.sent_at,text:row.text_body,html:row.html_body,project:row.project,source:row.source,recordedAt:row.recorded_at,originalName:row.original_name,attachments:attachments.results || []};}
+async function storeEmail(env,client,email,raw,filename,project,user,source){
+  const duplicate=await env.DB.prepare('SELECT id FROM history_emails WHERE client_id = ? AND dedupe_key = ?').bind(client.id,email.dedupe).first();
+  if(duplicate)return {id:duplicate.id,duplicate:true};
+  const id=crypto.randomUUID(),root=`client-history/${client.id}/${id}`,originalKey=`${root}/original`,created=[];
+  try {
+    await env.BUCKET.put(originalKey,raw,{httpMetadata:{contentType:/\.msg$/i.test(filename)?'application/vnd.ms-outlook':'message/rfc822'}});created.push(originalKey);
+    const statements=[env.DB.prepare('INSERT INTO history_emails (id,client_id,dedupe_key,subject,sender,recipients,cc,sent_at,text_body,html_body,project,source,original_key,original_name,author_id,recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,client.id,email.dedupe,email.subject,email.from,JSON.stringify(email.to),JSON.stringify(email.cc),email.date,email.text,email.html,project.slice(0,200),source,originalKey,filename.slice(0,220),user,new Date().toISOString())];
+    for(const attachment of email.attachments){const aid=crypto.randomUUID(),objectKey=`${root}/${aid}`;await env.BUCKET.put(objectKey,attachment.bytes,{httpMetadata:{contentType:attachment.type}});created.push(objectKey);statements.push(env.DB.prepare('INSERT INTO history_attachments (id,email_id,object_key,name,content_type,size,content_id,inline) VALUES (?,?,?,?,?,?,?,?)').bind(aid,id,objectKey,attachment.name,attachment.type,attachment.bytes.byteLength,attachment.cid,attachment.inline?1:0));}
+    await env.DB.batch(statements);
+    return {id,duplicate:false};
+  } catch(error){
+    // Reconcile first: a transient response failure must not delete a committed email's files.
+    let current;try{current=await env.DB.prepare('SELECT id FROM history_emails WHERE client_id = ? AND dedupe_key = ?').bind(client.id,email.dedupe).first();}catch{throw error;}
+    if(current?.id===id)return {id,duplicate:false};
+    try{if(created.length)await env.BUCKET.delete(created);}catch{}
+    if(current)return {id:current.id,duplicate:true};
+    throw error;
+  }
+}
+async function receiveCopy(request,env){
+  if(!inboundConfig(env,null).enabled)throw new UserError('Recebimento automático ainda não configurado.',503);
+  const key=request.headers.get('x-boreal-ingest-key') || '';
+  if(await digest(new TextEncoder().encode(key))!==await digest(new TextEncoder().encode(env.BOREAL_INGEST_KEY)))throw new UserError('Acesso não autorizado.',401);
+  const recipient=(request.headers.get('x-boreal-recipient') || '').trim().toLowerCase();
+  const [local,domain]=recipient.split('@');const prefix=`${env.BOREAL_INBOUND_LOCAL_PART.toLowerCase()}+`;
+  if(domain!==env.BOREAL_INBOUND_DOMAIN.toLowerCase() || !local?.startsWith(prefix))throw new UserError('Destinatário de acompanhamento inválido.');
+  const token=local.slice(prefix.length);if(!/^[a-f0-9]{32}$/.test(token))throw new UserError('Endereço de acompanhamento inválido.');
+  const client=await env.DB.prepare('SELECT * FROM history_clients WHERE route_token = ?').bind(token).first();
+  if(!client)throw new UserError('Cliente não encontrado.',404);
+  if(!request.headers.get('content-type')?.startsWith('message/rfc822'))throw new UserError('Envie a mensagem MIME original.',415);
+  const raw=await limitedBody(request),email=await parseEmail(raw.buffer,'mensagem.eml');
+  return json(await storeEmail(env,client,email,raw,'mensagem.eml','','email-receiver','bcc'),201);
+}
+async function api(request,env,url){
+  bindings(env);
+  if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
+  const user=requireUser(request);
+  if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
+  if(url.pathname==='/api/client-history' && request.method==='GET'){
+    const c=context(url),client=await lookupClient(env,c);if(!client)return json({emails:[],hasMore:false,nextOffset:0,inbound:inboundConfig(env,null)});
+    const offset=Number(url.searchParams.get('offset') || 0);if(!Number.isSafeInteger(offset) || offset<0)throw new UserError('Página inválida.');
+    const rows=await env.DB.prepare("SELECT id,subject,sender,recipients,cc,sent_at,substr(text_body,1,220) AS text_body,'' AS html_body,project,source,recorded_at,original_name FROM history_emails WHERE client_id = ? ORDER BY COALESCE(sent_at,recorded_at) DESC, id DESC LIMIT 31 OFFSET ?").bind(client.id,offset).all();
+    return json({emails:await Promise.all((rows.results || []).slice(0,30).map(row=>emailData(env,row))),hasMore:rows.results.length>30,nextOffset:offset+30,inbound:inboundConfig(env,client)});
+  }
+  const messageMatch=url.pathname.match(/^\/api\/client-history\/messages\/([a-f0-9-]{36})$/);
+  if(messageMatch && request.method==='GET'){const row=await env.DB.prepare('SELECT * FROM history_emails WHERE id = ?').bind(messageMatch[1]).first();if(!row)throw new UserError('Mensagem não encontrada.',404);return json(await emailData(env,row));}
+  if(url.pathname==='/api/client-history/address' && request.method==='POST'){
+    if(!inboundConfig(env,null).enabled)throw new UserError('O endereço ficará disponível após a configuração da caixa de recebimento.',409);
+    const client=await ensureClient(env,context(url));return json(inboundConfig(env,client));
+  }
+  if(url.pathname==='/api/client-history/import' && request.method==='POST'){
+    const c=context(url),body=await limitedBody(request);
+    let form;try{form=await new Response(body,{headers:{'Content-Type':request.headers.get('content-type') || ''}}).formData();}catch{throw new UserError('Selecione novamente o arquivo do Outlook.');}
+    const file=form.get('email');if(!file || typeof file.arrayBuffer!=='function')throw new UserError('Selecione o arquivo do e-mail.');
+    const raw=await file.arrayBuffer();let email;
+    try{email=await parseEmail(raw,file.name);}catch(error){if(error instanceof UserError)throw error;throw new UserError('Não foi possível ler a mensagem. Exporte novamente como EML ou MSG pelo Outlook.');}
+    const client=await ensureClient(env,c),saved=await storeEmail(env,client,email,raw,file.name,String(form.get('project') || ''),user,'outlook-file');return json(saved,saved.duplicate?200:201);
+  }
+  const fileMatch=url.pathname.match(/^\/api\/client-history\/(files|original)\/([a-f0-9-]{36})$/);
+  if(fileMatch && request.method==='GET'){
+    const [,kind,id]=fileMatch;
+    const record=kind==='files'?await env.DB.prepare('SELECT object_key,name,content_type FROM history_attachments WHERE id = ?').bind(id).first():await env.DB.prepare('SELECT original_key AS object_key,original_name AS name FROM history_emails WHERE id = ?').bind(id).first();
+    if(!record)throw new UserError('Arquivo não encontrado.',404);
+    const object=await env.BUCKET.get(record.object_key);if(!object)throw new UserError('O arquivo está indisponível. Tente novamente.',503);
+    const type=record.content_type || 'application/octet-stream';const inline=url.searchParams.get('inline')==='1' && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(type);
+    return new Response(object.body,{headers:{'Content-Type':type,'Content-Length':String(object.size),'Content-Disposition':`${inline?'inline':'attachment'}; filename*=UTF-8''${encodeURIComponent(record.name).replace(/'/g,'%27')}`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"}});
+  }
+  throw new UserError('Recurso não encontrado.',404);
+}
+
+export default {async fetch(request,env){const url=new URL(request.url);try{
+  if(url.pathname.startsWith('/api/'))return await api(request,env,url);
+  if(!['GET','HEAD'].includes(request.method))return new Response('Método não permitido',{status:405});
+  const asset=assets[url.pathname==='/'?'/index.html':url.pathname];if(!asset)return new Response('Página não encontrada',{status:404});
+  const data=request.method==='HEAD'?null:Uint8Array.from(atob(asset.data),char=>char.charCodeAt(0));
+  return new Response(data,{headers:{'Content-Type':asset.type,'Cache-Control':asset.type.startsWith('text/html')?'no-cache':'public, max-age=3600','X-Content-Type-Options':'nosniff'}});
+}catch(error){if(error instanceof UserError)return json({error:error.message},error.status);console.error('Client history request failed',{path:url.pathname,error:error.name});return json({error:'Não foi possível concluir agora. Seus dados não foram alterados; tente novamente.'},503);}}};
