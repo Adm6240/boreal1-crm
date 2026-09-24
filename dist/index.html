@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7">
+  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=9"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7">
 </head>
 <body>
 <aside class="sidebar">
@@ -43,6 +43,44 @@
       <article><div class="kpi-icon green">✓</div><div><span>Negócios concluídos</span><strong id="kpiWon">18</strong><small id="kpiWonValue">R$ 812.000</small></div></article>
       <article><div class="kpi-icon red">×</div><div><span>Negócios perdidos</span><strong id="kpiLost">6</strong><small id="kpiLostValue">R$ 142.300</small></div></article>
     </div>
+    <article class="panel goals-panel" aria-labelledby="goalsTitle">
+      <div class="panel-head goals-head">
+        <div><p class="eyebrow">METAS COMERCIAIS</p><h2 id="goalsTitle">Desempenho da equipe em 2026</h2><p>Meta anual, ritmo acumulado e resultado por vendedor</p></div>
+        <div class="goals-period"><span id="goalsPeriodLabel">Visão do trimestre</span><b>Atualizado em 24 set. 2026</b></div>
+      </div>
+      <div class="goals-overview">
+        <section class="annual-score" aria-label="Meta geral anual">
+          <div class="goal-ring" id="goalRing"><div><strong id="goalPercent">0%</strong><span>da meta anual</span></div></div>
+          <div class="annual-copy">
+            <span class="goal-kicker">META GERAL DO ANO</span>
+            <h3 id="goalAnnual">R$ 0</h3>
+            <p><strong id="goalRealized">R$ 0</strong> realizados até setembro</p>
+            <div class="annual-metrics">
+              <div><span>Falta para a meta</span><b id="goalRemaining">R$ 0</b></div>
+              <div><span>Projeção de fechamento</span><b id="goalProjection">R$ 0</b></div>
+            </div>
+            <div class="pace-status" id="goalPaceStatus"></div>
+          </div>
+        </section>
+        <section class="period-score" aria-label="Resultado no período selecionado">
+          <span class="goal-kicker">RESULTADO DO FILTRO</span>
+          <div class="period-value"><strong id="periodRealized">R$ 0</strong><span id="periodPercent">0%</span></div>
+          <p id="periodTarget">Meta proporcional: R$ 0</p>
+          <div class="period-track"><i id="periodBar"></i><em id="periodMarker"></em></div>
+          <small id="periodHint">Comparação entre realizado e meta do período.</small>
+        </section>
+      </div>
+      <div class="goals-detail">
+        <section class="seller-section">
+          <div class="goals-subhead"><div><h3>Meta por vendedor</h3><p id="sellerContext">Acumulado do ano</p></div><span id="sellerCount">2 vendedores</span></div>
+          <div class="seller-grid" id="sellerGoals"></div>
+        </section>
+        <section class="monthly-section">
+          <div class="goals-subhead"><div><h3>Evolução mensal</h3><p>Realizado x meta mensal</p></div><div class="chart-legend"><span><i></i>Realizado</span><span><i></i>Meta</span></div></div>
+          <div class="monthly-chart" id="monthlyGoals" aria-label="Gráfico de evolução mensal das vendas"></div>
+        </section>
+      </div>
+    </article>
     <div class="dashboard-grid">
       <article class="panel funnel"><div class="panel-head"><div><h2>Movimentação dos clientes</h2><p>Distribuição por etapa comercial</p></div></div>
         <div class="stage-row" id="dashboardStages"></div>
@@ -77,5 +115,5 @@
 <div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
 <div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
-<script src="assets/app.js?v=7"></script><script src="assets/geo-dashboard.js?v=6"></script>
+<script src="assets/app.js?v=9"></script><script src="assets/goals-dashboard.js?v=9"></script><script src="assets/geo-dashboard.js?v=6"></script>
 </body></html>
