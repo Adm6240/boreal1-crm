@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/clients.css?v=8">
+  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7">
 </head>
 <body>
 <aside class="sidebar">
@@ -62,7 +62,7 @@
 
   <section id="clients" class="view">
     <div class="title-row"><div><p class="eyebrow">CARTEIRA</p><h1>Clientes</h1><p class="muted">Cadastro, contatos e histórico comercial.</p></div><button class="primary" data-open="client">＋ Novo cliente</button></div>
-    <div class="panel client-panel"><div class="table-tools"><label class="search small"><span>⌕</span><input id="clientSearch" placeholder="Pesquisar cliente"></label><label class="client-filter-control">Segmento<select id="clientSegmentFilter"><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option><option>Instituições</option><option>Logística</option></select></label><label class="client-filter-control">Estado<select id="clientStateFilter"><option>Todos</option><option>MG</option><option>SP</option><option>RS</option></select></label><span id="clientCount"></span></div>
+    <div class="panel client-panel"><div class="table-tools"><label class="search small"><span>⌕</span><input id="clientSearch" placeholder="Pesquisar cliente"></label><button class="filter-btn">Segmento: Todos⌄</button><button class="filter-btn">Estado: Todos⌄</button><span>128 clientes</span></div>
       <table class="client-table"><thead><tr><th>Cliente</th><th>Segmento</th><th>Contato principal</th><th>Estado</th><th>Último contato</th><th>Etapa</th><th></th></tr></thead><tbody id="clientRows"></tbody></table>
     </div>
   </section>
@@ -76,7 +76,6 @@
 
 <div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
 <div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
-<aside class="client-drawer" id="clientDrawer" aria-hidden="true" aria-label="Detalhes do cliente"><header class="client-drawer-head"><div><p class="eyebrow">CADASTRO E RELACIONAMENTO</p><h2 id="clientDrawerTitle"></h2><p id="clientDrawerSubtitle"></p></div><div class="client-head-actions"><button class="secondary" id="clientNewActivity">＋ Atividade</button><button class="primary" id="clientNewDeal">＋ Oportunidade</button><button class="client-close" id="closeClientDrawer" aria-label="Fechar detalhes do cliente">×</button></div></header><div class="client-drawer-content"><section class="client-profile" id="clientProfile"></section><section class="client-workspace"><div class="note-composer"><div class="note-composer-head"><b>Nova anotação</b><span id="clientNoteCount"></span></div><textarea id="clientNoteInput" placeholder="Registre o contato, a decisão do cliente ou o próximo passo..."></textarea><div><small>A anotação ficará vinculada a este cliente.</small><button class="primary" id="saveClientNote">Salvar anotação</button></div></div><nav class="client-history-tabs" aria-label="Filtrar histórico"><button class="active" data-client-tab="all">Todas as movimentações</button><button data-client-tab="notes">Anotações</button><button data-client-tab="activities">Atividades</button><button data-client-tab="deals">Oportunidades</button></nav><div class="client-timeline" id="clientTimeline"></div></section></div></aside><div class="client-scrim" id="clientScrim"></div>
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
-<script src="assets/app.js?v=8"></script><script src="assets/geo-dashboard.js?v=6"></script>
+<script src="assets/app.js?v=7"></script><script src="assets/geo-dashboard.js?v=6"></script>
 </body></html>
