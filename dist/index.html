@@ -5,9 +5,9 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=9"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7">
+  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=10"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7">
 </head>
-<body>
+<body data-role="Administradora">
 <aside class="sidebar">
   <div class="brandmark">B</div>
   <nav aria-label="Navegação principal">
@@ -16,7 +16,7 @@
     <button class="nav" data-view="clients" title="Clientes">♙<span>Clientes</span></button>
     <button class="nav" data-view="activities" title="Atividades">✓<span>Atividades</span><b class="badge">5</b></button>
   </nav>
-  <button class="nav bottom" title="Configurações">⚙<span>Configurações</span></button>
+  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button>
 </aside>
 <main>
   <header>
@@ -70,6 +70,11 @@
           <small id="periodHint">Comparação entre realizado e meta do período.</small>
         </section>
       </div>
+      <section class="bonus-ladder" aria-label="Faixas de bonificação anual">
+        <div class="bonus-copy"><span class="goal-kicker">BONIFICAÇÃO DA EMPRESA</span><h3 id="bonusStatus">Meta ainda não atingida</h3><p id="bonusStatusDetail">Acompanhe a evolução até as faixas de premiação.</p></div>
+        <div class="bonus-scale"><div class="bonus-line"><i id="bonusProgress"></i><span class="bonus-marker general" id="generalMarker"><b>100%</b><small>1 salário</small></span><span class="bonus-marker super" id="superMarker"><b>130%</b><small>2 salários</small></span></div></div>
+        <div class="bonus-values"><div><span>Meta geral</span><b id="bonusGeneralValue">R$ 0</b><small id="bonusGeneralRule">100% do salário-base</small></div><div><span>Supermeta</span><b id="bonusSuperValue">R$ 0</b><small id="bonusSuperRule">200% do salário-base</small></div></div>
+      </section>
       <div class="goals-detail">
         <section class="seller-section">
           <div class="goals-subhead"><div><h3>Meta por vendedor</h3><p id="sellerContext">Acumulado do ano</p></div><span id="sellerCount">2 vendedores</span></div>
@@ -110,10 +115,55 @@
     <div class="task-tabs"><button class="active">Para fazer <b>5</b></button><button>Vencidas <b class="danger">2</b></button><button>Hoje</button><button>Amanhã</button><button>Esta semana</button><button>Concluídas</button></div>
     <div class="panel task-list"><div class="task-head"><span>Concluído</span><span>Assunto</span><span>Cliente / Projeto</span><span>Contato</span><span>Telefone</span><span>Responsável</span><span>Data</span></div><div id="taskRows"></div></div>
   </section>
+
+  <section id="settings" class="view">
+    <div class="title-row"><div><p class="eyebrow">ADMINISTRAÇÃO</p><h1>Configurações</h1><p class="muted">Gerencie a conta, os acessos e as regras comerciais.</p></div><div class="role-chip">Acesso: Administradora</div></div>
+    <div class="settings-layout panel">
+      <nav class="settings-tabs" aria-label="Configurações da conta">
+        <button type="button" data-settings-tab="account"><span>◎</span><div><b>Conta</b><small>Empresa e perfil</small></div></button>
+        <button type="button" data-settings-tab="users"><span>♙</span><div><b>Usuários</b><small>Perfis e permissões</small></div></button>
+        <button type="button" class="active" data-settings-tab="goals"><span>◇</span><div><b>Metas</b><small>Objetivos e bônus</small></div></button>
+      </nav>
+      <div class="settings-content">
+        <section class="settings-pane" data-settings-pane="account">
+          <div class="settings-section-head"><div><p class="eyebrow">CADASTRO DA CONTA</p><h2>Boreal Technologies</h2><p>Informações principais da empresa e do usuário conectado.</p></div></div>
+          <div class="account-summary"><div><span>Empresa</span><b>Boreal Technologies</b></div><div><span>Usuária conectada</span><b>Danielle de Faria Lopes</b></div><div><span>Perfil</span><b>Administradora</b></div><div><span>Fuso horário</span><b>Brasília (GMT-3)</b></div></div>
+        </section>
+        <section class="settings-pane" data-settings-pane="users">
+          <div class="settings-section-head"><div><p class="eyebrow">CONTROLE DE ACESSO</p><h2>Usuários e perfis</h2><p>As metas podem ser alteradas somente por Administradores e Coordenadores comerciais.</p></div></div>
+          <div class="users-list"><div class="user-row"><span class="user-avatar">DF</span><div><b>Danielle de Faria Lopes</b><small>danielle.faria@borealtech.com.br</small></div><span class="permission admin">Administradora</span></div><div class="user-row"><span class="user-avatar">FH</span><div><b>Felipe Henrique</b><small>Consultor comercial</small></div><span class="permission">Consultor</span></div></div>
+          <div class="permission-note"><b>Permissão da aba Metas</b><span>Administrador: editar · Coordenador comercial: editar · Consultor: sem permissão para alterar</span></div>
+        </section>
+        <section class="settings-pane active" data-settings-pane="goals">
+          <div class="settings-section-head"><div><p class="eyebrow">PLANEJAMENTO COMERCIAL</p><h2>Metas e bonificação</h2><p>Defina os objetivos anuais da empresa e de cada consultor.</p></div><span class="access-badge">🔒 Administrador e Coordenador comercial</span></div>
+          <form id="goalsSettingsForm">
+            <div class="settings-card">
+              <div class="card-title"><div><h3>Meta geral do ano</h3><p>Objetivo que determina a primeira faixa de bonificação da empresa.</p></div><label>Ano<select id="settingsGoalYear"><option value="2026">2026</option></select></label></div>
+              <div class="goal-form-grid">
+                <label>Meta geral anual (R$)<input id="settingsGeneralGoal" type="number" min="1" step="1000" required></label>
+                <label>Percentual da supermeta<input id="settingsSuperPercent" type="number" min="101" max="300" step="1" required><span>% da meta geral</span></label>
+                <label>Bônus ao atingir a meta<input id="settingsGeneralBonus" type="number" min="0" max="1000" step="10" required><span>% do salário-base</span></label>
+                <label>Bônus ao atingir a supermeta<input id="settingsSuperBonus" type="number" min="0" max="1000" step="10" required><span>% do salário-base</span></label>
+              </div>
+              <div class="bonus-preview"><div class="bonus-preview-icon">1×</div><div><span>Meta geral</span><b id="settingsGeneralPreview">R$ 0</b><small id="settingsGeneralBonusPreview">1 salário-base para toda a empresa</small></div><div class="bonus-preview-arrow">→</div><div class="bonus-preview-icon super">2×</div><div><span>Supermeta</span><b id="settingsSuperPreview">R$ 0</b><small id="settingsSuperBonusPreview">2 salários-base para toda a empresa</small></div></div>
+            </div>
+            <div class="settings-card consultant-goals">
+              <div class="card-title"><div><h3>Metas individuais</h3><p>Distribua a meta anual entre os consultores comerciais.</p></div><button type="button" class="secondary" id="addGoalConsultant">＋ Adicionar consultor</button></div>
+              <div class="consultant-goal-head"><span>Consultor</span><span>Meta anual</span><span>Participação</span><span></span></div>
+              <div id="consultantGoalRows"></div>
+              <div class="allocation-summary" id="allocationSummary"><div><span>Soma das metas individuais</span><b id="individualGoalTotal">R$ 0</b></div><div><span>Meta geral da empresa</span><b id="companyGoalTotal">R$ 0</b></div><strong id="allocationStatus">Valores conciliados</strong></div>
+            </div>
+            <div class="settings-actions"><div><b>Última configuração</b><span id="goalSettingsUpdated">Valores demonstrativos de 2026</span></div><button type="submit" class="primary">Salvar metas</button></div>
+          </form>
+          <div class="access-denied" id="goalsAccessDenied" hidden><b>Acesso restrito</b><span>Somente Administradores e Coordenadores comerciais podem alterar as metas.</span></div>
+        </section>
+      </div>
+    </div>
+  </section>
 </main>
 
 <div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
 <div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
-<script src="assets/app.js?v=9"></script><script src="assets/goals-dashboard.js?v=9"></script><script src="assets/geo-dashboard.js?v=6"></script>
+<script src="assets/app.js?v=10"></script><script src="assets/goals-dashboard.js?v=10"></script><script src="assets/settings.js?v=10"></script><script src="assets/geo-dashboard.js?v=6"></script>
 </body></html>
