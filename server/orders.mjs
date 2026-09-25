@@ -1,0 +1,57 @@
+import {UserError,limitedBody} from './email.mjs';
+
+const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
+const normalize=value=>value.normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+function text(value,label,max=200,required=false){
+  if(value==null)value='';
+  if(typeof value!=='string' || value.length>max)throw new UserError(`${label}: informe um texto de até ${max} caracteres.`);
+  value=value.trim();if(required && !value)throw new UserError(`Preencha ${label.toLocaleLowerCase('pt-BR')}.`);return value;
+}
+function object(value){return value && typeof value==='object' && !Array.isArray(value);}
+function validate(body,client){
+  if(!object(body) || !uuid.test(body.id) || !Number.isSafeInteger(body.revision) || body.revision<0)throw new UserError('Reabra o pedido e tente novamente.');
+  if(!object(body.snapshot) || !object(body.delivery) || !Array.isArray(body.items))throw new UserError('Preencha os dados do pedido.');
+  if(!states.has(client.state))throw new UserError('O estado do cliente é inválido.');
+  const s=body.snapshot,d=body.delivery;
+  const snapshot={client:client.name,state:client.state,project:text(s.project,'Projeto',200,true),consultant:text(s.consultant,'Consultor',160,true),contact:text(s.contact,'Contato',180),email:text(s.email,'E-mail',254),phone:text(s.phone,'Telefone',60),value:s.value,software:text(s.software,'Software',200)||null};
+  if(typeof snapshot.value!=='number' || !Number.isFinite(snapshot.value) || snapshot.value<0 || snapshot.value>1e12)throw new UserError('O valor do projeto é inválido.');
+  const delivery={recipient:text(d.recipient,'Destinatário',180,true),postalCode:text(d.postalCode,'CEP',9,true).replace(/-/g,''),street:text(d.street,'Logradouro',200,true),number:text(d.number,'Número',30,true),complement:text(d.complement,'Complemento',160),district:text(d.district,'Bairro',120,true),city:text(d.city,'Município',120,true),state:text(d.state,'UF de entrega',2,true).toUpperCase()};
+  if(!/^\d{8}$/.test(delivery.postalCode))throw new UserError('Informe um CEP com 8 dígitos.');
+  if(!states.has(delivery.state))throw new UserError('Selecione a UF de entrega.');
+  if(!body.items.length || body.items.length>50)throw new UserError('Informe de 1 a 50 itens no pedido.');
+  const items=body.items.map(item=>{
+    if(!object(item) || !['equipment','accessory'].includes(item.kind))throw new UserError('Tipo de item inválido.');
+    if(!Number.isSafeInteger(item.quantity) || item.quantity<1 || item.quantity>100000)throw new UserError('Cada quantidade deve ser um número inteiro entre 1 e 100.000.');
+    return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),quantity:item.quantity};
+  });
+  if(!items.some(item=>item.kind==='equipment'))throw new UserError('Adicione pelo menos um equipamento.');
+  return {snapshot,delivery,items,notes:text(body.notes,'Observações',3000)};
+}
+export function orderData(row){return {id:row.id,number:'PED-'+row.id.slice(0,8).toUpperCase(),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
+export async function listOrders(env,client){
+  if(!client)return [];
+  const rows=await env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? ORDER BY created_at DESC, id DESC').bind(client.id).all();
+  return (rows.results||[]).map(orderData);
+}
+export async function saveOrder(request,env,context,ensureClient,user){
+  if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do pedido inválido.',415);
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do pedido são inválidos.');}
+  const payload=validate(body,context),serialized=JSON.stringify(payload),projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
+  const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND project_key = ?').bind(client.id,projectKey).first();
+  let row=await find();
+  if(!row){
+    if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
+    const now=new Date().toISOString();
+    // One order per client/project. Retrying a save cannot create a second order.
+    await env.DB.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now).run();
+    row=await find();
+    if(row?.id===body.id && row.payload===serialized)return {order:orderData(row),created:true};
+  }
+  if(!row || row.id!==body.id)throw new UserError('Já existe um pedido para este projeto. Carregue o pedido salvo para continuar.',409);
+  if(row.payload===serialized)return {order:orderData(row),created:false};
+  if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
+  const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,user,new Date().toISOString(),row.id,client.id,body.revision).first();
+  if(!updated)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
+  return {order:orderData(updated),created:false};
+}

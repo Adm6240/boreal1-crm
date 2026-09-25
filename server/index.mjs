@@ -1,5 +1,6 @@
 import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
+import {listOrders,saveOrder} from './orders.mjs';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function requireUser(request){const id=request.headers.get('oai-authenticated-user-id');if(!id)throw new UserError('Entre na sua conta para acessar o histórico.',401);return id;}
@@ -48,6 +49,10 @@ async function api(request,env,url){
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   const user=requireUser(request);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
+  if(url.pathname==='/api/client-orders' && request.method==='GET')return json({orders:await listOrders(env,await lookupClient(env,context(url)))});
+  if(url.pathname==='/api/client-orders' && request.method==='POST'){
+    const result=await saveOrder(request,env,context(url),ensureClient,user);return json(result,result.created?201:200);
+  }
   if(url.pathname==='/api/client-history' && request.method==='GET'){
     const c=context(url),client=await lookupClient(env,c);if(!client)return json({emails:[],hasMore:false,nextOffset:0,inbound:inboundConfig(env,null)});
     const offset=Number(url.searchParams.get('offset') || 0);if(!Number.isSafeInteger(offset) || offset<0)throw new UserError('Página inválida.');
