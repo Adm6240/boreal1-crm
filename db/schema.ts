@@ -45,12 +45,14 @@ export const clientOrders = sqliteTable('client_orders', {
   projectKey: text('project_key').notNull(),
   payload: text('payload').notNull(),
   status: text('status').notNull(),
+  orderRef: text('order_ref'),
+  workflow: text('workflow').notNull().default('{}'),
   revision: integer('revision').notNull(),
   authorId: text('author_id').notNull(),
   updatedBy: text('updated_by').notNull(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
-}, table => [uniqueIndex('idx_client_orders_project').on(table.clientId, table.projectKey), index('idx_client_orders_date').on(table.clientId, table.createdAt)]);
+}, table => [uniqueIndex('idx_client_orders_project').on(table.clientId, table.projectKey), uniqueIndex('idx_client_orders_ref').on(table.orderRef), index('idx_client_orders_date').on(table.clientId, table.createdAt), index('idx_client_orders_status').on(table.status)]);
 
 export const clientProfiles = sqliteTable('client_profiles', {
   id: text('id').primaryKey().references(() => historyClients.id),

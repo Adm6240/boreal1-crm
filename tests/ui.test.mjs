@@ -139,8 +139,14 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   doc.getElementById('orderAddAccessory').click();const accessory=doc.querySelector('.order-item.accessory');accessory.querySelector('[data-field="description"]').value='Cabo de teste';accessory.querySelector('[data-field="quantity"]').value='6';
   doc.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(doc.getElementById('orderDiscard').hidden,false);assert.equal(doc.getElementById('activityDetail').getAttribute('aria-hidden'),'false');
   doc.getElementById('orderKeepEditing').click();doc.getElementById('saveClientOrder').click();await until(()=>doc.getElementById('clientOrderModal').hidden && doc.querySelector('[data-open-order]'));
-  assert.match(doc.getElementById('detailTimeline').textContent,/3 × Equipamento de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/6 × Cabo de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/Locação com compras \(CL200\)/);assert.match(doc.getElementById('detailTimeline').textContent,/12\.345,67/);assert.match(doc.getElementById('detailTimeline').textContent,/Aguardando configuração do fluxo/);
+  assert.match(doc.getElementById('detailTimeline').textContent,/3 × Equipamento de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/6 × Cabo de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/Locação com compras \(CL200\)/);assert.match(doc.getElementById('detailTimeline').textContent,/12\.345,67/);assert.match(doc.getElementById('detailTimeline').textContent,/Pendente no Estoque/);
   const first=env.sqlite.prepare('SELECT payload FROM client_orders').get();assert.equal(JSON.parse(first.payload).movement,'Locação com compras (CL200)');assert.equal(JSON.parse(first.payload).orderValue,12345.67);
+  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#stockBoard [data-workflow-order]'));
+  doc.querySelector('#stockBoard [data-workflow-order]').click();
+  assert.match(doc.getElementById('workflowBody').textContent,/Arte de Limpar Ltda/);
+  assert.match(doc.getElementById('workflowBody').textContent,/3 × Equipamento de teste/);
+  assert.ok(doc.getElementById('workflowForm').elements.namedItem('orderRef'));
+  doc.getElementById('workflowClose').click();
   await until(()=>doc.getElementById('goalRealized').textContent.includes('12.346'));
   assert.match(doc.getElementById('sellerGoals').textContent,/Felipe Henrique.*12\.346/);
   assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);page.dom.window.close();

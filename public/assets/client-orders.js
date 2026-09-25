@@ -19,7 +19,7 @@
     <header class="order-head"><div><p class="eyebrow">PROJETO GANHO · PEDIDO</p><h2 id="orderTitle">Preparar pedido</h2><p id="orderSubtitle"></p></div><button type="button" id="closeClientOrder" class="order-close" aria-label="Fechar pedido">×</button></header>
     <form id="clientOrderForm">
       <div class="order-scroll">
-        <div class="order-pending"><b>Encaminhamento pendente de configuração</b><p>O pedido ficará salvo no histórico do cliente. A sequência dos setores precisa ser configurada para iniciar o andamento na empresa.</p></div>
+        <div class="order-pending"><b>Fluxo de atendimento</b><p>Ao salvar, o pedido aparece em Pedidos pendentes no Estoque para receber o número do pedido e seguir entre os setores.</p></div>
         <p id="orderFormStatus" class="order-status" role="status" aria-live="polite"></p>
         <div id="orderReload" hidden><p>Carregar o pedido salvo substitui as alterações deste formulário.</p><button type="button" class="secondary" id="reloadClientOrder">Carregar pedido salvo</button></div>
         <fieldset id="orderFields" class="order-fields">
@@ -143,8 +143,9 @@
       const result=await api(`/api/client-orders?${query(context)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       current=result.order;dirty=false;setBusy(false);if(previousFocus?.closest('#detailTimeline'))previousFocus=el('generateOrderBtn');close(true);
       window.BorealGoals?.refresh();
+      window.BorealOrderFlow?.refresh();
       if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord))window.BorealHistory.render(window.currentClientHistoryRecord);
-      toast(`${result.order.number} salvo. Encaminhamento aguardando configuração.`);
+      toast(`${result.order.number} salvo. Pedido enviado ao Estoque.`);
     }catch(error){setBusy(false);showStatus(error.message,true);el('orderReload').hidden=error.status!==409;}
   });
   el('reloadClientOrder').onclick=()=>load(current?.revision?current.id:null,snapshot?.project);
@@ -161,6 +162,6 @@
   },true);
   el('generateOrderBtn').onclick=()=>open();
   el('detailTimeline').addEventListener('click',event=>{const button=event.target.closest('[data-open-order]');if(button)open(button.dataset.openOrder);});
-  function events(list){return list.map(order=>({date:order.createdAt,html:`<article class="history-entry history-order"><span class="history-symbol" aria-hidden="true">▣</span><div class="history-card"><header><b>Pedido ${escape(order.number)}</b><time>${escape(date(order.createdAt))}</time></header><p><b>${escape(order.snapshot.project)}</b></p><p class="order-history-meta">Movimentação: <b>${escape(order.movement || 'Não informada')}</b> · Valor do pedido: <b>${order.orderValue!=null?escape(money(order.orderValue)):'Não informado'}</b></p><ul class="order-history-items">${order.items.map(item=>`<li>${item.quantity.toLocaleString('pt-BR')} × ${escape([item.brand,item.description].filter(Boolean).join(' '))}${item.kind==='accessory'?' <span>· acessório</span>':''}</li>`).join('')}</ul><p class="order-history-meta">Entrega: ${escape(order.delivery.city)} / ${escape(order.delivery.state)} · ${escape(order.snapshot.consultant)}<br>Software: ${escape(order.snapshot.software || 'Não cadastrado')}</p><div class="order-history-footer"><span class="order-pending-label">Aguardando configuração do fluxo</span><button type="button" data-open-order="${escape(order.id)}">Ver / editar pedido</button></div>${order.revision>1?`<small>Atualizado em ${escape(date(order.updatedAt))}</small>`:''}</div></article>`}));}
+  function events(list){const names={awaiting_setup:'Pendente no Estoque',awaiting_goods:'Aguardando mercadoria',maintenance:'Em manutenção',dispatch_pending:'Em expedição',dispatched:'Despachado',completed:'Concluído'};return list.map(order=>({date:order.createdAt,html:`<article class="history-entry history-order"><span class="history-symbol" aria-hidden="true">▣</span><div class="history-card"><header><b>Pedido ${escape(order.number)}</b><time>${escape(date(order.createdAt))}</time></header><p><b>${escape(order.snapshot.project)}</b></p><p class="order-history-meta">Movimentação: <b>${escape(order.movement || 'Não informada')}</b> · Valor do pedido: <b>${order.orderValue!=null?escape(money(order.orderValue)):'Não informado'}</b></p><ul class="order-history-items">${order.items.map(item=>`<li>${item.quantity.toLocaleString('pt-BR')} × ${escape([item.brand,item.description].filter(Boolean).join(' '))}${item.kind==='accessory'?' <span>· acessório</span>':''}</li>`).join('')}</ul><p class="order-history-meta">Entrega: ${escape(order.delivery.city)} / ${escape(order.delivery.state)} · ${escape(order.snapshot.consultant)}<br>Software: ${escape(order.snapshot.software || 'Não cadastrado')}</p><div class="order-history-footer"><span class="order-pending-label">${escape(names[order.status]||'Pendente no Estoque')}</span><button type="button" data-open-order="${escape(order.id)}">Ver / editar pedido</button></div>${order.revision>1?`<small>Atualizado em ${escape(date(order.updatedAt))}</small>`:''}</div></article>`}));}
   window.BorealOrders={events};
 })();

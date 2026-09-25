@@ -1,6 +1,7 @@
 import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
 import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
+import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
 import {listProfiles,saveProfile} from './clients.mjs';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -60,6 +61,9 @@ async function api(request,env,url){
   const clientMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
   if(clientMatch && request.method==='PUT')return json({client:await saveProfile(request,env,clientMatch[1],ensureClient,user)});
   if(url.pathname==='/api/client-orders' && request.method==='GET')return json({orders:await listOrders(env,await lookupClient(env,context(url)))});
+  if(url.pathname==='/api/orders/workflow' && request.method==='GET')return json(await listWorkflowOrders(env));
+  const workflowMatch=url.pathname.match(/^\/api\/orders\/workflow\/([a-f0-9-]{36})$/);
+  if(workflowMatch && request.method==='POST')return json(await advanceWorkflow(request,env,workflowMatch[1],user));
   if(url.pathname==='/api/client-orders' && request.method==='POST'){
     const result=await saveOrder(request,env,context(url),ensureClient,user);return json(result,result.created?201:200);
   }

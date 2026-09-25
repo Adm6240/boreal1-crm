@@ -34,7 +34,7 @@ function validate(body,client){
   if(!items.some(item=>item.kind==='equipment'))throw new UserError('Adicione pelo menos um equipamento.');
   return {snapshot,movement,orderValue,delivery,items,notes:text(body.notes,'Observações',3000)};
 }
-export function orderData(row){return {id:row.id,number:'PED-'+row.id.slice(0,8).toUpperCase(),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
+export function orderData(row){return {id:row.id,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),orderRef:row.order_ref||null,workflow:JSON.parse(row.workflow||'{}'),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
 export async function listOrders(env,client){
   if(!client)return [];
   const rows=await env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? ORDER BY created_at DESC, id DESC').bind(client.id).all();

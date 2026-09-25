@@ -69,3 +69,26 @@ test('Goal actuals include generated paid orders once, grouped by consultant and
   const boundary=await read();assert.equal(boundary.monthly['Felipe Henrique'][8],120000);
   assert.equal((await (await worker.fetch(request('/api/goals/actuals?year=2025'),env)).json()).orderCount,0);
 });
+test('A generated order moves across Stock, Maintenance and Dispatch with one shared history',async()=>{
+  const env=environment(),body=payload();await save(env,body);
+  const url=`/api/orders/workflow/${body.id}`;
+  const move=(data)=>worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),env);
+  const initial=await (await worker.fetch(request('/api/orders/workflow'),env)).json();
+  assert.equal(initial.orders.length,1);assert.equal(initial.orders[0].status,'awaiting_setup');
+  assert.equal((await move({module:'stock',action:'maintenance_finish',revision:1,configurationNotes:'Teste'})).status,403);
+  assert.equal((await move({module:'stock',action:'stock_intake',revision:1,orderRef:'PED 100/2026',available:false})).status,200);
+  let current=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.equal(current.orders[0].status,'awaiting_goods');assert.equal(current.orders[0].number,'PED 100/2026');
+  const second={...payload(),id:crypto.randomUUID(),snapshot:{...payload().snapshot,project:'Outro projeto'}};await save(env,second);
+  const duplicate=await move({module:'stock',action:'stock_arrived',revision:1});assert.equal(duplicate.status,409);
+  assert.equal((await worker.fetch(request(`/api/orders/workflow/${second.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({module:'stock',action:'stock_intake',revision:1,orderRef:'PED 100/2026',available:true})}),env)).status,409);
+  const arrived=await move({module:'stock',action:'stock_arrived',revision:2});assert.equal(arrived.status,200);
+  assert.equal((await move({module:'dispatch',action:'dispatch',revision:3,approved:true,dispatchAt:'2026-09-25'})).status,409);
+  assert.equal((await move({module:'maintenance',action:'maintenance_finish',revision:3,configurationNotes:'Software instalado e teste realizado'})).status,200);
+  assert.equal((await move({module:'dispatch',action:'dispatch',revision:4,approved:true,dispatchAt:'2026-09-25'})).status,200);
+  assert.equal((await move({module:'stock',action:'stock_complete',revision:5,receivedAt:'2026-09-24'})).status,400);
+  const completed=await move({module:'stock',action:'stock_complete',revision:5,receivedAt:'2026-09-28'});assert.equal(completed.status,200);
+  current=await completed.json();assert.equal(current.order.status,'completed');assert.equal(current.order.workflow.receivedAt,'2026-09-28');
+  assert.equal(current.order.workflow.events.length,5);assert.equal(current.order.workflow.events[2].status,'dispatch_pending');
+  assert.equal((await move({module:'stock',action:'stock_complete',revision:5,receivedAt:'2026-09-28'})).status,409);
+  const history=await (await worker.fetch(request(path),env)).json();assert.equal(history.orders.find(order=>order.id===body.id).status,'completed');assert.equal(history.orders.find(order=>order.id===body.id).number,'PED 100/2026');
+});
