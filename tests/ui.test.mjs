@@ -6,11 +6,12 @@ import worker from '../server/index.mjs';
 import {environment,eml,upload} from './helpers.mjs';
 
 async function until(check){for(let i=0;i<80;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
-function createPage(env){
+function createPage(env,savedStorage={}){
   const errors=[];const virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError',error=>errors.push(error.message));
   const html=fs.readFileSync('public/index.html','utf8');const scriptPaths=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(match=>match[1]);
   const dom=new JSDOM(html.replace(/<script src="[^"]+"><\/script>/g,''),{url:'https://boreal.test/',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole});
   const {window}=dom;window.structuredClone=structuredClone;window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;window.AbortController=AbortController;window.scrollTo=()=>{};
+  for(const [key,value] of Object.entries(savedStorage))window.localStorage.setItem(key,value);
   window.fetch=async(input,options={})=>{const url=new URL(input,window.location.href);const headers=new Headers(options.headers || {});headers.set('oai-authenticated-user-id','authorized-test-user');const response=await worker.fetch(new Request(url,{...options,headers}),env);const blob=response.blob.bind(response);response.blob=async()=>new window.Blob([await (await blob()).arrayBuffer()],{type:response.headers.get('content-type')});return response;};
   for(const scriptPath of scriptPaths){const script=window.document.createElement('script');script.textContent=fs.readFileSync('public/'+scriptPath,'utf8');window.document.body.appendChild(script);}
   return {dom,window,errors,doc:window.document};
@@ -76,6 +77,26 @@ test('Activity formatting toolbar saves italic, underline, lists and indentation
   const focus=doc.querySelector('.focus-description');assert.equal(focus.querySelector('em').textContent,'itálico');assert.equal(focus.querySelector('u').textContent,'sublinhado');assert.equal(focus.querySelectorAll('ol li').length,2);assert.equal(focus.querySelector('blockquote').textContent,'Segundo recuado');assert.equal(focus.querySelector('ul li').textContent,'Marcador');assert.equal(focus.querySelector('a'),null);
   doc.querySelector('[data-edit-focus]').click();assert.equal(doc.getElementById('activityDescription').querySelector('ol li').textContent,'Primeiro');assert.equal(doc.getElementById('activityDescription').querySelector('blockquote').textContent,'Segundo recuado');
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+});
+
+test('A round annual goal saves even before allocation and dashboard filters use it after reload',async()=>{
+  const env=environment(),page=createPage(env),{doc,window}=page;
+  doc.querySelector('[data-view="settings"]').click();const input=doc.getElementById('settingsGeneralGoal');
+  input.value='4000000';input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert.equal(input.checkValidity(),true);assert.match(doc.getElementById('allocationStatus').textContent,/400.000 ainda não distribuídos/);
+  doc.querySelector('#goalsSettingsForm button[type="submit"]').click();
+  assert.equal(window.getSalesGoals().generalTarget,4000000);assert.match(doc.getElementById('goalAnnual').textContent,/4\.000\.000/);assert.match(doc.getElementById('bonusGeneralValue').textContent,/4\.000\.000/);
+  const storage={'boreal-goals-settings-v1':window.localStorage.getItem('boreal-goals-settings-v1'),'boreal-goals-updated-at':window.localStorage.getItem('boreal-goals-updated-at')};
+  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);
+  const fresh=createPage(env,storage),next=fresh.doc;
+  assert.equal(fresh.window.getSalesGoals().generalTarget,4000000);assert.match(next.getElementById('settingsGeneralGoal').value,/4000000/);assert.match(next.getElementById('goalAnnual').textContent,/4\.000\.000/);
+  next.getElementById('ownerFilter').value='Danielle';next.getElementById('ownerFilter').dispatchEvent(new fresh.window.Event('change',{bubbles:true}));
+  assert.match(next.getElementById('goalAnnual').textContent,/1\.440\.000/);
+  next.getElementById('periodFilter').value='Este mês';next.getElementById('periodFilter').dispatchEvent(new fresh.window.Event('change',{bubbles:true}));
+  assert.match(next.getElementById('periodTarget').textContent,/120\.000/);
+  next.getElementById('clearFilters').click();await until(()=>next.getElementById('periodTarget').textContent.includes('1.000.000')&&next.querySelector('#brazilMap .coverage-scale'));
+  assert.match(next.getElementById('goalAnnual').textContent,/4\.000\.000/);
+  await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando')&&next.querySelector('#brazilMap .coverage-scale'));assert.deepEqual(fresh.errors,[]);fresh.dom.window.close();page.dom.window.close();
 });
 
 test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery/items and reopens across page reloads',async()=>{
