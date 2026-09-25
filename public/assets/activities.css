@@ -39,3 +39,25 @@
 .activity-rich-editor li,.focus-description li{padding-inline-start:2px}
 .activity-rich-editor blockquote,.focus-description blockquote{margin:7px 0 7px 25px}
 .focus-card .focus-description{grid-column:2/-1;background:#fff7dd;border-radius:8px;padding:12px;line-height:1.5;white-space:pre-wrap}
+
+.detail-focus-head h3 small{color:#687a91;font-size:12px;font-weight:500;margin-left:5px}
+.client-activity-filters{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 14px}
+.client-activity-filters button{border:1px solid #dce5f1;background:#fff;color:#465a72;border-radius:18px;padding:7px 13px;font-size:12px;cursor:pointer}
+.client-activity-filters button.active{background:#e8f1ff;border-color:#1769e0;color:#115ab5;font-weight:700}
+.client-focus-card{grid-template-columns:26px minmax(0,1fr) auto;align-items:start;padding:13px 15px}
+.client-focus-card.selected{border-color:#8cb5f2;box-shadow:0 0 0 1px #c9defa}
+.client-focus-card.is-complete{background:#f8fafc}
+.client-focus-card .activity-check{height:20px;width:20px;margin-top:5px;border:1px solid #b8c6d8;border-radius:50%;background:#fff;cursor:pointer}
+.client-focus-card .activity-check.checked{background:#238a50;border-color:#238a50}
+.client-focus-card .client-focus-project{display:inline-block;color:#1769e0;font-size:11px;font-weight:750;margin-bottom:4px}
+.client-focus-card h4{margin-bottom:4px}
+.client-focus-card .focus-title{color:var(--ink);font-size:14px;text-align:left;padding:0;cursor:pointer}
+.client-focus-card .focus-title:hover{text-decoration:underline}
+.client-focus-card>button[data-edit-focus]{padding:4px 0;cursor:pointer}
+.client-focus-card small{display:block;line-height:1.5}
+.client-focus-status{color:#28784c;font-weight:700}
+.client-focus-status.overdue{color:#c83939}
+.client-focus-card .focus-description{grid-column:2/-1;margin-top:0;overflow-wrap:anywhere}
+.client-focus-empty{background:#fff;border:1px dashed #c9d5e5;border-radius:9px;color:#607189;padding:20px;font-size:13px}
+.activity-project-field{grid-column:1/-1}
+.activity-project-field small{display:block;color:#75859b;font-size:11px;font-weight:400;margin-top:3px}

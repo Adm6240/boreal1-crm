@@ -95,6 +95,41 @@ test('Activity formatting toolbar saves italic, underline, lists and indentation
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
 
+test('Client detail keeps several projects together and filters today, tomorrow and completed after reload',async()=>{
+  const env=environment(),page=createPage(env),{doc,window}=page;
+  try{
+  doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
+  doc.getElementById('detailNewActivity').click();
+  assert.equal(doc.getElementById('activityClient').value,'Arte de Limpar Ltda');
+  assert.equal(doc.getElementById('activityProject').value,'Locação 02 DT-40');
+  assert.ok([...doc.querySelectorAll('#clientProjectOptions option')].some(option=>option.value==='Locação 02 DT-40'));
+  doc.getElementById('activitySubject').value='Apresentar outro equipamento';
+  doc.getElementById('activityProject').value='Novo projeto 02';
+  doc.getElementById('activityDate').value=window.eval('isoWithOffset(1)');
+  doc.querySelector('#activityEditorForm button[type="submit"]').click();
+  assert.equal(doc.querySelectorAll('.client-focus-card').length,2);
+  assert.match(doc.getElementById('detailProjectCount').textContent,/2 projetos/);
+  assert.match(doc.getElementById('detailFocus').textContent,/Locação 02 DT-40/);
+  assert.match(doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
+  const newId=JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(item=>item.project==='Novo projeto 02').id;
+  assert.equal(JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(item=>item.id===newId).notes.length,0);
+  doc.querySelector('[data-client-filter="today"]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,1);
+  assert.match(doc.getElementById('detailFocus').textContent,/Locação 02 DT-40/);
+  doc.querySelector('[data-client-filter="tomorrow"]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,1);
+  assert.match(doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
+  doc.querySelector('[data-complete-focus]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,0);
+  doc.querySelector('[data-client-filter="completed"]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,1);
+  assert.match(doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
+  const storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};
+  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+  const fresh=createPage(env,storage);fresh.doc.querySelector('[data-view="activities"]').click();fresh.doc.querySelector('[data-open-activity="1"]').click();
+  fresh.doc.querySelector('[data-client-filter="all"]').click();
+  assert.equal(fresh.doc.querySelectorAll('.client-focus-card').length,2);
+  assert.match(fresh.doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
+  await until(()=>!fresh.doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(fresh.errors,[]);fresh.dom.window.close();
+  }finally{page.dom.window.close();}
+});
+
 test('A round annual goal saves even before allocation and dashboard filters use it after reload',async()=>{
   const env=environment(),page=createPage(env),{doc,window}=page;
   doc.querySelector('[data-view="settings"]').click();const input=doc.getElementById('settingsGeneralGoal');
