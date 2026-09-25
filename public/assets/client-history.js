@@ -23,7 +23,7 @@
     const records=typeof activityRecords!=='undefined'?activityRecords.filter(a=>sameClient(a,record)):[record];
     if(!records.length)records.push(record);
     const seen=new Set(),events=[];
-    for(const r of records){for(const n of r.notes || []){const id=[n.date,n.author,n.text].join('|');if(seen.has(id))continue;seen.add(id);events.push({date:localDate(n.date),html:`<article class="history-entry history-note"><span class="history-symbol" aria-hidden="true">▤</span><div class="history-card"><header><b>Anotação</b><time>${escape(n.date)}</time></header><p>${escape(n.text)}</p><small>${escape(n.author)}</small></div></article>`});}
+    for(const r of records){for(const n of r.notes || []){const id=[n.date,n.author,n.text,JSON.stringify(n.segments||[])].join('|');if(seen.has(id))continue;seen.add(id);events.push({date:localDate(n.date),html:`<article class="history-entry history-note"><span class="history-symbol" aria-hidden="true">▤</span><div class="history-card"><header><b>Anotação</b><time>${escape(n.date)}</time></header><p>${window.BorealNotes?.render(n)||escape(n.text)}</p><small>${escape(n.author)}</small></div></article>`});}
       if(r.completed)events.push({date:r.date+'T'+(r.time || '12:00'),html:`<article class="history-entry"><span class="history-symbol" aria-hidden="true">✓</span><div class="history-card"><header><b>Atividade concluída</b><time>${escape(formatDate(r.date+'T'+(r.time || '12:00')))}</time></header><p>${escape(r.subject)}</p><small>${escape(r.owner)}</small></div></article>`});}
     return events;
   }

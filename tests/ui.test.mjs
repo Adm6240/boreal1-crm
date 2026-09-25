@@ -27,13 +27,38 @@ test('Existing client and activity flows show email cards only in the client his
   const card=doc.querySelector('[data-email-id]');card.open=true;await until(()=>card.querySelector('iframe'));
   const frame=card.querySelector('iframe');assert.equal(frame.getAttribute('sandbox'),'');assert.ok(!frame.srcdoc.includes('<script'));assert.ok(!frame.srcdoc.includes('https://tracking.invalid'));assert.match(frame.srcdoc,/data:image\/png;base64/);
   assert.equal(window.injected,undefined);assert.ok(doc.querySelector('a[download][href^="/api/client-history/files/"]'));
-  doc.getElementById('detailQuickNote').value='Nota adicionada após o e-mail';doc.getElementById('saveQuickNote').click();await until(()=>doc.querySelector('[data-email-id]'));
+  doc.getElementById('detailQuickNote').textContent='Nota adicionada após o e-mail';doc.getElementById('saveQuickNote').click();await until(()=>doc.querySelector('[data-email-id]'));
   assert.match(doc.getElementById('detailTimeline').textContent,/Nota adicionada após o e-mail/);
   doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-open-activity="2"]').click();
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
   assert.equal(doc.querySelectorAll('[data-email-id]').length,0);
   doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-activity-view="calendar"]').click();assert.equal(doc.getElementById('activityCalendarView').hidden,false);doc.querySelector('[data-activity-view="list"]').click();assert.equal(doc.getElementById('activityListView').hidden,false);
   assert.deepEqual(errors,[]);dom.window.close();
+});
+
+test('Client notes start in regular type; bold applies only to selected text and is safely rendered',async()=>{
+  const env=environment(),page=createPage(env),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
+  const editor=doc.getElementById('detailQuickNote'),content='Texto normal e trecho forte <img src=x onerror=alert(1)>';
+  editor.textContent=content;const textNode=editor.firstChild,start=content.indexOf('trecho'),range=doc.createRange();range.setStart(textNode,start);range.setEnd(textNode,start+'trecho forte'.length);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+  assert.equal(doc.getElementById('detailBoldButton').getAttribute('aria-pressed'),'false');doc.getElementById('detailBoldButton').click();assert.match(editor.innerHTML,/<strong>/);
+  doc.getElementById('saveQuickNote').click();await until(()=>doc.querySelector('.history-note strong'));
+  const card=doc.querySelector('.history-note');assert.equal(card.querySelector('strong').textContent,'trecho forte');assert.match(card.querySelector('p').textContent,/Texto normal e trecho forte/);assert.equal(card.querySelector('img'),null);
+  const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0].notes[0];assert.equal(saved.segments[0].bold,false);assert.equal(saved.segments[1].bold,true);
+  assert.equal(editor.textContent,'');assert.equal(doc.getElementById('detailBoldButton').getAttribute('aria-pressed'),'false');
+  const noteCount=doc.querySelectorAll('.history-note').length;editor.textContent='Segunda anotação sem destaque';doc.getElementById('saveQuickNote').click();await until(()=>doc.querySelectorAll('.history-note').length===noteCount+1);
+  const latest=[...doc.querySelectorAll('.history-note')].find(card=>card.textContent.includes('Segunda anotação sem destaque'));assert.ok(latest);assert.equal(latest.querySelector('p strong'),null);await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+});
+
+test('Editing the focus card keeps normal description text and preserves selected bold text',async()=>{
+  const page=createPage(environment()),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
+  doc.querySelector('[data-edit-focus]').click();const editor=doc.getElementById('activityDescription');assert.match(editor.textContent,/Eduardo solicitou/);
+  const node=editor.firstChild,phrase='Eduardo solicitou',start=node.nodeValue.indexOf(phrase),range=doc.createRange();range.setStart(node,start);range.setEnd(node,start+phrase.length);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+  doc.getElementById('activityDescriptionBold').click();assert.equal(editor.querySelector('strong').textContent,phrase);
+  doc.querySelector('#activityEditorForm button[type="submit"]').click();await until(()=>doc.querySelector('.focus-card p strong'));
+  const focus=doc.querySelector('.focus-card p');assert.equal(focus.querySelector('strong').textContent,phrase);assert.match(focus.textContent,/inventário transferido para outubro/);
+  doc.querySelector('[data-edit-focus]').click();assert.equal(doc.getElementById('activityDescription').querySelector('strong').textContent,phrase);
+  const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0];assert.equal(saved.descriptionSegments[0].bold,false);assert.equal(saved.descriptionSegments[1].bold,true);
+  doc.getElementById('cancelActivityEditor').click();await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
 
 test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery/items and reopens across page reloads',async()=>{
