@@ -6,10 +6,13 @@ const steps={
   stock_arrived:{module:'stock',from:'awaiting_goods',to:'maintenance',label:'Mercadoria disponível no estoque'},
   maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Manutenção iniciada'},
   maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'dispatch_pending',label:'Configuração concluída; enviado à expedição'},
-  dispatch:{module:'dispatch',from:'dispatch_pending',to:'dispatched',label:'Despachado pela expedição'},
+  dispatch_prepare:{module:'dispatch',from:'dispatch_pending',to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
+  dispatch_save:{module:'dispatch',from:'dispatch_preparing',to:'dispatch_preparing',label:'Dados da expedição salvos'},
+  dispatch:{module:'dispatch',from:'dispatch_preparing',to:'dispatched',label:'Enviado pela expedição'},
   stock_complete:{module:'stock',from:'dispatched',to:'completed',label:'Entrega confirmada no cliente'}
 };
 const technicians=new Set(['Daniel','Felipe M.','Vitor']);
+const carriers=new Set(['Correios','Latam','Interna','Transportadora']);
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
 function date(value,label){if(typeof value!=='string'||!datePattern.test(value)||Number.isNaN(Date.parse(value+'T12:00:00Z'))||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw new UserError(`Informe a ${label} válida.`);return value;}
 
@@ -45,7 +48,23 @@ export async function advanceWorkflow(request,env,id,user){
     if(!notes||notes.length>2000)throw new UserError('Descreva a configuração realizada (até 2.000 caracteres).');
     workflow.configurationNotes=notes;details={configurationNotes:notes};
   }
+  if(body.action==='dispatch_save'){
+    const documentType=body.documentType;
+    if(!['invoice','declaration'].includes(documentType))throw new UserError('Selecione nota fiscal ou declaração de conteúdo.');
+    const invoiceNumber=typeof body.invoiceNumber==='string'?body.invoiceNumber.trim():'';
+    if(invoiceNumber.length>80 || documentType==='invoice'&&!invoiceNumber)throw new UserError('Informe o número da nota fiscal.');
+    if(!carriers.has(body.carrier))throw new UserError('Selecione a forma de transporte.');
+    const carrierName=typeof body.carrierName==='string'?body.carrierName.trim():'';
+    if(carrierName.length>160 || body.carrier==='Transportadora'&&!carrierName)throw new UserError('Informe o nome da transportadora.');
+    if(!Number.isSafeInteger(body.volumeCount)||body.volumeCount<1||body.volumeCount>100000)throw new UserError('Informe a quantidade de volumes/caixas.');
+    if(typeof body.serialChecked!=='boolean')throw new UserError('Informe se os números de série foram retirados e conferidos.');
+    const serialNotes=typeof body.serialNotes==='string'?body.serialNotes.trim():'';
+    if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
+    workflow.shipping={documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked};
+  }
   if(body.action==='dispatch'){
+    if(!workflow.shipping?.documentType||!workflow.shipping?.carrier||!workflow.shipping?.volumeCount||workflow.shipping?.serialChecked!==true)throw new UserError('Complete o preparo e confirme os números de série antes do envio.');
     if(body.approved!==true)throw new UserError('Confirme o despacho do pedido.');
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');details={dispatchAt:workflow.dispatchAt};
   }

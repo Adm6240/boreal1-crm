@@ -90,11 +90,23 @@ test('A generated order moves across Stock, Maintenance and Dispatch with one sh
   assert.equal((await move({module:'maintenance',action:'maintenance_finish',revision:4,configurationNotes:''})).status,400);
   assert.equal((await move({module:'maintenance',action:'maintenance_finish',revision:4,configurationNotes:'Software instalado e teste realizado'})).status,200);
   const forDispatch=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.deepEqual(forDispatch.orders.find(order=>order.id===body.id).workflow.technicians,['Daniel','Vitor']);
-  assert.equal((await move({module:'dispatch',action:'dispatch',revision:5,approved:true,dispatchAt:'2026-09-25'})).status,200);
-  assert.equal((await move({module:'stock',action:'stock_complete',revision:6,receivedAt:'2026-09-24'})).status,400);
-  const completed=await move({module:'stock',action:'stock_complete',revision:6,receivedAt:'2026-09-28'});assert.equal(completed.status,200);
+  assert.equal((await move({module:'dispatch',action:'dispatch',revision:5,approved:true,dispatchAt:'2026-09-25'})).status,409);
+  assert.equal((await move({module:'dispatch',action:'dispatch_prepare',revision:5})).status,200);
+  const base={module:'dispatch',action:'dispatch_save',revision:6,documentType:'invoice',invoiceNumber:'NF-1234',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,serialNotes:'Série conferida no lote A'};
+  for(const bad of [{documentType:'outro'},{invoiceNumber:''},{carrier:'Táxi'},{carrierName:''},{volumeCount:0},{serialChecked:null}]){
+    assert.equal((await move({...base,...bad})).status,400);
+  }
+  assert.equal((await move(base)).status,200);
+  assert.equal((await move({module:'dispatch',action:'dispatch',revision:7,approved:true,dispatchAt:'2026-09-25'})).status,400);
+  const prepared=await move({...base,revision:7,serialChecked:true});assert.equal(prepared.status,200);
+  const shipping=(await prepared.json()).order.workflow.shipping;assert.equal(shipping.invoiceNumber,'NF-1234');assert.equal(shipping.carrierName,'Transportes MG');assert.equal(shipping.volumeCount,3);assert.equal(shipping.serialChecked,true);
+  const declaration=await move({...base,revision:8,documentType:'declaration',invoiceNumber:'',carrier:'Latam',carrierName:'',serialChecked:true});assert.equal(declaration.status,200);
+  const changedShipping=(await declaration.json()).order.workflow.shipping;assert.equal(changedShipping.invoiceNumber,null);assert.equal(changedShipping.carrier,'Latam');
+  assert.equal((await move({module:'dispatch',action:'dispatch',revision:9,approved:true,dispatchAt:'2026-09-25'})).status,200);
+  assert.equal((await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-24'})).status,400);
+  const completed=await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-28'});assert.equal(completed.status,200);
   current=await completed.json();assert.equal(current.order.status,'completed');assert.equal(current.order.workflow.receivedAt,'2026-09-28');
-  assert.equal(current.order.workflow.events.length,6);assert.equal(current.order.workflow.events[2].status,'maintenance_in_progress');assert.equal(current.order.workflow.events[3].status,'dispatch_pending');
-  assert.equal((await move({module:'stock',action:'stock_complete',revision:6,receivedAt:'2026-09-28'})).status,409);
+  assert.equal(current.order.workflow.events.length,10);assert.equal(current.order.workflow.events[2].status,'maintenance_in_progress');assert.equal(current.order.workflow.events[3].status,'dispatch_pending');assert.equal(current.order.workflow.events[4].status,'dispatch_preparing');
+  assert.equal((await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-28'})).status,409);
   const history=await (await worker.fetch(request(path),env)).json();assert.equal(history.orders.find(order=>order.id===body.id).status,'completed');assert.equal(history.orders.find(order=>order.id===body.id).number,'PED 100/2026');
 });
