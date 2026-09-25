@@ -16,6 +16,22 @@ function createPage(env,savedStorage={}){
   for(const scriptPath of scriptPaths){const script=window.document.createElement('script');script.textContent=fs.readFileSync('public/'+scriptPath,'utf8');window.document.body.appendChild(script);}
   return {dom,window,errors,doc:window.document};
 }
+test('Navigation separates CRM from order management and opens each new area',async()=>{
+  const page=createPage(environment()),{doc}=page;
+  const nav=doc.querySelector('.sidebar-nav'),divider=nav.querySelector('[role="separator"]');
+  assert.equal(divider.getAttribute('aria-label'),'Gerenciamento de pedidos');
+  assert.equal(divider.previousElementSibling.dataset.view,'activities');
+  assert.equal(divider.nextElementSibling.dataset.view,'stock');
+  for(const [id,label] of [['stock','Estoque'],['maintenance','Manutenção'],['accounting','Contábil'],['dispatch','Expedição']]){
+    const button=nav.querySelector(`[data-view="${id}"]`);button.click();
+    assert.equal(doc.getElementById(id).classList.contains('active'),true);
+    assert.equal(button.classList.contains('active'),true);
+    assert.equal(doc.getElementById(id).querySelector('h1').textContent,label);
+  }
+  nav.querySelector('[data-view="overview"]').click();assert.equal(doc.getElementById('overview').classList.contains('active'),true);
+  await until(()=>!doc.getElementById('goalDataStatus').textContent.includes('Carregando'));
+  assert.deepEqual(page.errors,[]);page.dom.window.close();
+});
 test('Existing client and activity flows show email cards only in the client history; hostile HTML is isolated',async()=>{
   const env=environment();assert.equal((await worker.fetch(upload(eml(),'proposta.eml','Arte de Limpar Ltda'),env)).status,201);
   const {dom,window,errors}=createPage(env);

@@ -5,17 +5,22 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=18"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7">
+  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=18"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
 <link rel="stylesheet" href="assets/client-history.css?v=13"><link rel="stylesheet" href="assets/client-orders.css?v=22"><link rel="stylesheet" href="assets/clients.css?v=15">
 </head>
 <body data-role="Administradora">
 <aside class="sidebar">
   <div class="brandmark">B</div>
-  <nav aria-label="Navegação principal">
+  <nav class="sidebar-nav" aria-label="Navegação principal">
     <button class="nav active" data-view="overview" title="Visão geral">⌂<span>Visão geral</span></button>
     <button class="nav" data-view="pipeline" title="Oportunidades">◫<span>Oportunidades</span></button>
     <button class="nav" data-view="clients" title="Clientes">♙<span>Clientes</span></button>
     <button class="nav" data-view="activities" title="Atividades">✓<span>Atividades</span><b class="badge" id="activityBadge">5</b></button>
+    <div class="sidebar-divider" role="separator" aria-label="Gerenciamento de pedidos"></div>
+    <button class="nav" type="button" data-view="stock" title="Estoque" aria-label="Estoque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4 9-4V7M12 11v10"/></svg><span>Estoque</span></button>
+    <button class="nav" type="button" data-view="maintenance" title="Manutenção" aria-label="Manutenção"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5a6 6 0 0 1-7.5 7.5l-7.8 7.8a2 2 0 0 1-2.8-2.8l7.8-7.8A6 6 0 0 1 18.5 2L15 5.5 18.5 9 21 5Z"/></svg><span>Manutenção</span></button>
+    <button class="nav" type="button" data-view="accounting" title="Contábil" aria-label="Contábil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm9 0v5h4M8 12h8M8 16h8M8 20h5"/></svg><span>Contábil</span></button>
+    <button class="nav" type="button" data-view="dispatch" title="Expedição" aria-label="Expedição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h12v12H2V7Zm12 4h4l4 4v4h-8v-8ZM6 19a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0M5 10h6"/></svg><span>Expedição</span></button>
   </nav>
   <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button>
 </aside>
@@ -131,6 +136,26 @@
         <div class="activity-calendar-grid" id="activityCalendarGrid"></div>
       </div>
     </div>
+  </section>
+
+  <section id="stock" class="view order-area">
+    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Estoque</h1></div></div>
+    <div class="panel order-area-start"><h2>Área de Estoque</h2><p>Esta área receberá as etapas de estoque dos pedidos gerados pelo comercial.</p></div>
+  </section>
+
+  <section id="maintenance" class="view order-area">
+    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Manutenção</h1></div></div>
+    <div class="panel order-area-start"><h2>Área de Manutenção</h2><p>Esta área receberá as etapas de manutenção dos pedidos gerados pelo comercial.</p></div>
+  </section>
+
+  <section id="accounting" class="view order-area">
+    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Contábil</h1></div></div>
+    <div class="panel order-area-start"><h2>Área Contábil</h2><p>Esta área receberá as etapas contábeis dos pedidos gerados pelo comercial.</p></div>
+  </section>
+
+  <section id="dispatch" class="view order-area">
+    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Expedição</h1></div></div>
+    <div class="panel order-area-start"><h2>Área de Expedição</h2><p>Esta área receberá as etapas de expedição dos pedidos gerados pelo comercial.</p></div>
   </section>
 
   <section id="settings" class="view">
