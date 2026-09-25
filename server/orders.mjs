@@ -1,6 +1,7 @@
 import {UserError,limitedBody} from './email.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
+const movements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)','Empréstimo','Doação','Substituição']);
 const normalize=value=>value.normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 function text(value,label,max=200,required=false){
@@ -16,6 +17,9 @@ function validate(body,client){
   const s=body.snapshot,d=body.delivery;
   const snapshot={client:client.name,state:client.state,project:text(s.project,'Projeto',200,true),consultant:text(s.consultant,'Consultor',160,true),contact:text(s.contact,'Contato',180),email:text(s.email,'E-mail',254),phone:text(s.phone,'Telefone',60),value:s.value,software:text(s.software,'Software',200)||null};
   if(typeof snapshot.value!=='number' || !Number.isFinite(snapshot.value) || snapshot.value<0 || snapshot.value>1e12)throw new UserError('O valor do projeto é inválido.');
+  const movement=text(body.movement,'Movimentação',50,true),orderValue=body.orderValue;
+  if(!movements.has(movement))throw new UserError('Selecione uma movimentação válida.');
+  if(typeof orderValue!=='number' || !Number.isFinite(orderValue) || orderValue<0 || orderValue>1e12 || Math.abs(orderValue*100-Math.round(orderValue*100))>1e-6)throw new UserError('Informe o valor do pedido em reais, com até duas casas decimais.');
   const delivery={recipient:text(d.recipient,'Destinatário',180,true),postalCode:text(d.postalCode,'CEP',9,true).replace(/-/g,''),street:text(d.street,'Logradouro',200,true),number:text(d.number,'Número',30,true),complement:text(d.complement,'Complemento',160),district:text(d.district,'Bairro',120,true),city:text(d.city,'Município',120,true),state:text(d.state,'UF de entrega',2,true).toUpperCase()};
   if(!/^\d{8}$/.test(delivery.postalCode))throw new UserError('Informe um CEP com 8 dígitos.');
   if(!states.has(delivery.state))throw new UserError('Selecione a UF de entrega.');
@@ -26,7 +30,7 @@ function validate(body,client){
     return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),quantity:item.quantity};
   });
   if(!items.some(item=>item.kind==='equipment'))throw new UserError('Adicione pelo menos um equipamento.');
-  return {snapshot,delivery,items,notes:text(body.notes,'Observações',3000)};
+  return {snapshot,movement,orderValue,delivery,items,notes:text(body.notes,'Observações',3000)};
 }
 export function orderData(row){return {id:row.id,number:'PED-'+row.id.slice(0,8).toUpperCase(),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
 export async function listOrders(env,client){

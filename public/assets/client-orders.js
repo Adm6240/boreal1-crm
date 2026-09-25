@@ -6,6 +6,12 @@
   const query=r=>new URLSearchParams({client:r.client,state:r.state}).toString();
   const date=value=>new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  function parseOrderValue(raw){
+    const value=String(raw||'').trim().replace(/^R\$\s*/i,'').replace(/\s/g,'');
+    if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(value))return null;
+    const [whole,cents='']=value.split(','),amount=Number(whole.replace(/\./g,''))+Number(cents.padEnd(2,'0'))/100;
+    return Number.isFinite(amount)&&amount<=1e12?Math.round(amount*100)/100:null;
+  }
   const states='AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
   const deliveryNames=['recipient','postalCode','street','number','complement','district','city','state'];
   const overlay=document.createElement('div');overlay.id='clientOrderModal';overlay.className='client-order-overlay';overlay.hidden=true;
@@ -22,6 +28,10 @@
             <dl id="orderAutoFields" class="order-auto"></dl>
             <label class="order-label">Software <span class="order-auto-label">Automático</span><input id="orderSoftware" readonly aria-describedby="orderSoftwareHelp"></label><p id="orderSoftwareHelp" class="order-help"></p>
           </section>
+          <section class="order-section"><h3>Dados do pedido</h3><div class="order-commercial-grid">
+            <label class="order-label">Movimentação<select id="orderMovement" required><option value="">Selecione a movimentação</option><option>Venda</option><option>Locação simples (CL100)</option><option>Locação com compras (CL200)</option><option>Empréstimo</option><option>Doação</option><option>Substituição</option></select></label>
+            <label class="order-label">Valor do pedido (R$)<input id="orderValue" type="text" inputmode="decimal" autocomplete="off" required placeholder="Ex.: 42.000,00" aria-describedby="orderValueHelp"></label>
+          </div><p id="orderValueHelp" class="order-help">Informe 0,00 quando não houver cobrança.</p></section>
           <fieldset class="order-section"><legend>Endereço de entrega</legend><div class="order-address-grid">
             <label class="order-label order-wide">Destinatário<input name="recipient" maxlength="180" required autocomplete="shipping organization"></label>
             <label class="order-label">CEP<input name="postalCode" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000" required autocomplete="shipping postal-code" title="Informe os 8 dígitos do CEP."></label>
@@ -87,6 +97,7 @@
     const client=window.BorealClients?.get(context.client,context.state);
     const delivery=saved?.delivery || client?.delivery || {recipient:record.contact || context.client,state:context.state};
     for(const name of deliveryNames)form.elements.namedItem(name).value=delivery[name] || '';
+    el('orderMovement').value=saved?.movement || '';el('orderValue').value=saved?.orderValue!=null?money(saved.orderValue):'';el('orderValue').setCustomValidity('');
     el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();
     for(const item of saved?.items || [{kind:'equipment',quantity:1}])addItem(item.kind,item);
     updateItems();el('orderNotes').value=saved?.notes || '';dirty=false;el('orderDiscard').hidden=true;el('orderReload').hidden=true;
@@ -114,7 +125,7 @@
     if(busy)return;if(dirty && !force){el('orderDiscard').hidden=false;el('orderKeepEditing').focus();return;}
     ++loadVersion;overlay.hidden=true;for(const [node,wasInert] of inertNodes)node.inert=wasInert;inertNodes=[];dirty=false;previousFocus?.focus();
   }
-  function collect(){return {id:current.id,revision:current.revision,snapshot,delivery:Object.fromEntries(deliveryNames.map(name=>[name,form.elements.namedItem(name).value.trim()])),items:[...overlay.querySelectorAll('.order-item')].map(row=>({kind:row.dataset.kind,brand:row.querySelector('[data-field="brand"]')?.value.trim() || '',description:row.querySelector('[data-field="description"]').value.trim(),quantity:Number(row.querySelector('[data-field="quantity"]').value)})),notes:el('orderNotes').value.trim()};}
+  function collect(){return {id:current.id,revision:current.revision,snapshot,movement:el('orderMovement').value,orderValue:parseOrderValue(el('orderValue').value),delivery:Object.fromEntries(deliveryNames.map(name=>[name,form.elements.namedItem(name).value.trim()])),items:[...overlay.querySelectorAll('.order-item')].map(row=>({kind:row.dataset.kind,brand:row.querySelector('[data-field="brand"]')?.value.trim() || '',description:row.querySelector('[data-field="description"]').value.trim(),quantity:Number(row.querySelector('[data-field="quantity"]').value)})),notes:el('orderNotes').value.trim()};}
   form.addEventListener('input',()=>{dirty=true;el('orderDiscard').hidden=true;});
   form.addEventListener('change',event=>{if(event.target!==projectSelect){dirty=true;el('orderDiscard').hidden=true;}});
   projectSelect.addEventListener('change',()=>{selectProject(Number(projectSelect.value));});
@@ -123,9 +134,11 @@
   el('orderAddEquipment').onclick=()=>{const row=addItem('equipment');if(row){dirty=true;projectSelect.disabled=true;row.querySelector('[data-field="description"]').focus();}};
   el('orderAddAccessory').onclick=()=>{const row=addItem('accessory');if(row){dirty=true;projectSelect.disabled=true;row.querySelector('[data-field="description"]').focus();}};
   form.elements.namedItem('postalCode').addEventListener('blur',event=>{const value=event.target.value.replace(/\D/g,'');if(value.length===8)event.target.value=value.slice(0,5)+'-'+value.slice(5);});
+  el('orderValue').addEventListener('input',event=>event.target.setCustomValidity(''));
+  el('orderValue').addEventListener('blur',event=>{const value=parseOrderValue(event.target.value);if(value!=null)event.target.value=money(value);});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy || !current || !snapshot || !form.reportValidity())return;
-    const payload=collect();setBusy(true);showStatus('Salvando pedido…');el('orderReload').hidden=true;
+    const payload=collect();if(payload.orderValue==null){el('orderValue').setCustomValidity('Informe um valor válido em reais, com até duas casas decimais.');el('orderValue').reportValidity();return;}setBusy(true);showStatus('Salvando pedido…');el('orderReload').hidden=true;
     try{
       const result=await api(`/api/client-orders?${query(context)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       current=result.order;dirty=false;setBusy(false);if(previousFocus?.closest('#detailTimeline'))previousFocus=el('generateOrderBtn');close(true);
@@ -147,6 +160,6 @@
   },true);
   el('generateOrderBtn').onclick=()=>open();
   el('detailTimeline').addEventListener('click',event=>{const button=event.target.closest('[data-open-order]');if(button)open(button.dataset.openOrder);});
-  function events(list){return list.map(order=>({date:order.createdAt,html:`<article class="history-entry history-order"><span class="history-symbol" aria-hidden="true">▣</span><div class="history-card"><header><b>Pedido ${escape(order.number)}</b><time>${escape(date(order.createdAt))}</time></header><p><b>${escape(order.snapshot.project)}</b></p><ul class="order-history-items">${order.items.map(item=>`<li>${item.quantity.toLocaleString('pt-BR')} × ${escape([item.brand,item.description].filter(Boolean).join(' '))}${item.kind==='accessory'?' <span>· acessório</span>':''}</li>`).join('')}</ul><p class="order-history-meta">Entrega: ${escape(order.delivery.city)} / ${escape(order.delivery.state)} · ${escape(order.snapshot.consultant)}<br>Software: ${escape(order.snapshot.software || 'Não cadastrado')}</p><div class="order-history-footer"><span class="order-pending-label">Aguardando configuração do fluxo</span><button type="button" data-open-order="${escape(order.id)}">Ver / editar pedido</button></div>${order.revision>1?`<small>Atualizado em ${escape(date(order.updatedAt))}</small>`:''}</div></article>`}));}
+  function events(list){return list.map(order=>({date:order.createdAt,html:`<article class="history-entry history-order"><span class="history-symbol" aria-hidden="true">▣</span><div class="history-card"><header><b>Pedido ${escape(order.number)}</b><time>${escape(date(order.createdAt))}</time></header><p><b>${escape(order.snapshot.project)}</b></p><p class="order-history-meta">Movimentação: <b>${escape(order.movement || 'Não informada')}</b> · Valor do pedido: <b>${order.orderValue!=null?escape(money(order.orderValue)):'Não informado'}</b></p><ul class="order-history-items">${order.items.map(item=>`<li>${item.quantity.toLocaleString('pt-BR')} × ${escape([item.brand,item.description].filter(Boolean).join(' '))}${item.kind==='accessory'?' <span>· acessório</span>':''}</li>`).join('')}</ul><p class="order-history-meta">Entrega: ${escape(order.delivery.city)} / ${escape(order.delivery.state)} · ${escape(order.snapshot.consultant)}<br>Software: ${escape(order.snapshot.software || 'Não cadastrado')}</p><div class="order-history-footer"><span class="order-pending-label">Aguardando configuração do fluxo</span><button type="button" data-open-order="${escape(order.id)}">Ver / editar pedido</button></div>${order.revision>1?`<small>Atualizado em ${escape(date(order.updatedAt))}</small>`:''}</div></article>`}));}
   window.BorealOrders={events};
 })();

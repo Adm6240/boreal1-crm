@@ -4,11 +4,11 @@ import worker from '../server/index.mjs';
 import {environment,request} from './helpers.mjs';
 
 const path='/api/client-orders?client=Cliente%20de%20teste&state=MG';
-function payload(){return {id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto de teste',consultant:'Consultora de teste',contact:'Contato de teste',email:'test@example.test',phone:'3130000000',value:12000,software:null},delivery:{recipient:'Cliente de teste',postalCode:'30100-000',street:'Rua de teste',number:'S/N',complement:'Sala 2',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Marca de teste',description:'Modelo A',quantity:2},{kind:'accessory',brand:'',description:'Cabo',quantity:4}],notes:'Aguardar configuração do fluxo.'};}
+function payload(){return {id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto de teste',consultant:'Consultora de teste',contact:'Contato de teste',email:'test@example.test',phone:'3130000000',value:12000,software:null},movement:'Venda',orderValue:11950.75,delivery:{recipient:'Cliente de teste',postalCode:'30100-000',street:'Rua de teste',number:'S/N',complement:'Sala 2',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Marca de teste',description:'Modelo A',quantity:2},{kind:'accessory',brand:'',description:'Cabo',quantity:4}],notes:'Aguardar configuração do fluxo.'};}
 const save=(env,body,url=path)=>worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
 test('Orders persist with delivery/items, retry safely, reject duplicate projects and isolate clients',async()=>{
   const env=environment(),body=payload();const response=await save(env,body);assert.equal(response.status,201,await response.clone().text());
-  const {order}=await response.json();assert.equal(order.status,'awaiting_setup');assert.equal(order.snapshot.software,null);assert.equal(order.snapshot.client,'Cliente de teste');assert.equal(order.delivery.postalCode,'30100000');assert.equal(order.items[1].quantity,4);
+  const {order}=await response.json();assert.equal(order.status,'awaiting_setup');assert.equal(order.snapshot.software,null);assert.equal(order.snapshot.client,'Cliente de teste');assert.equal(order.movement,'Venda');assert.equal(order.orderValue,11950.75);assert.equal(order.delivery.postalCode,'30100000');assert.equal(order.items[1].quantity,4);
   assert.equal((await save(env,body)).status,200);
   const list=await (await worker.fetch(request(path),env)).json();assert.equal(list.orders.length,1);assert.equal(list.orders[0].id,order.id);assert.equal(list.orders[0].delivery.complement,'Sala 2');
   const duplicate={...body,id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'  PROJETO   DE TESTE  '}};assert.equal((await save(env,duplicate)).status,409);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,1);
@@ -16,11 +16,11 @@ test('Orders persist with delivery/items, retry safely, reject duplicate project
   assert.equal(env.sqlite.prepare('SELECT author_id FROM client_orders').get().author_id,'authorized-test-user');
 });
 test('Updating a saved order retains its identity and rejects stale overwrites',async()=>{
-  const env=environment(),body=payload();await save(env,body);const edited={...body,revision:1,notes:'Entrega pela manhã.'};
+  const env=environment(),body=payload();await save(env,body);const edited={...body,revision:1,movement:'Locação simples (CL100)',orderValue:12500,notes:'Entrega pela manhã.'};
   const changed=await save(env,edited);assert.equal(changed.status,200);const {order}=await changed.json();assert.equal(order.revision,2);assert.equal(order.id,body.id);
   assert.equal((await save(env,edited)).status,200); // Retry after a lost response.
   assert.equal((await save(env,{...edited,notes:'Outra sessão tentou sobrescrever.'})).status,409);
-  const current=await (await worker.fetch(request(path),env)).json();assert.equal(current.orders[0].notes,'Entrega pela manhã.');assert.equal(current.orders[0].revision,2);
+  const current=await (await worker.fetch(request(path),env)).json();assert.equal(current.orders[0].notes,'Entrega pela manhã.');assert.equal(current.orders[0].movement,'Locação simples (CL100)');assert.equal(current.orders[0].orderValue,12500);assert.equal(current.orders[0].revision,2);
 });
 test('Order validation rejects invalid quantities, missing delivery, forged status and unauthorized requests',async()=>{
   const env=environment(),body=payload();
@@ -30,7 +30,16 @@ test('Order validation rejects invalid quantities, missing delivery, forged stat
   assert.equal((await save(env,{...body,delivery:{...body.delivery,street:''}})).status,400);
   assert.equal((await save(env,{...body,delivery:{...body.delivery,postalCode:'123'}})).status,400);
   assert.equal((await save(env,{...body,items:[body.items[1]]})).status,400);
+  for(const movement of ['', 'Troca', 'CL300'])assert.equal((await save(env,{...body,movement})).status,400);
+  for(const orderValue of [null,'12000',-1,1.234,1e13])assert.equal((await save(env,{...body,orderValue})).status,400);
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM history_clients').get().n,0);
   const forged=await save(env,{...body,status:'sent_to_departments',authorId:'forged'});assert.equal((await forged.json()).order.status,'awaiting_setup');
   assert.equal((await worker.fetch(request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:' '.repeat(70000)}),env)).status,413);
+});
+test('All movement types are accepted and free movements may have a zero order value',async()=>{
+  for(const movement of ['Venda','Locação simples (CL100)','Locação com compras (CL200)','Empréstimo','Doação','Substituição']){
+    const env=environment(),body={...payload(),movement,orderValue:0};
+    const response=await save(env,body);assert.equal(response.status,201,await response.clone().text());
+    const {order}=await response.json();assert.equal(order.movement,movement);assert.equal(order.orderValue,0);
+  }
 });

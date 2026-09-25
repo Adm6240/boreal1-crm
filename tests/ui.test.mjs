@@ -110,6 +110,9 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   doc.getElementById('generateOrderBtn').focus();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
   assert.match(doc.getElementById('orderAutoFields').textContent,/Arte de Limpar Ltda/);assert.match(doc.getElementById('orderAutoFields').textContent,/Felipe Henrique/);
   assert.equal(doc.getElementById('orderSoftware').value,'Não cadastrado');assert.equal(doc.getElementById('orderSoftware').readOnly,true);
+  assert.equal(doc.getElementById('orderMovement').value,'');assert.equal(doc.getElementById('orderValue').value,'');
+  doc.getElementById('orderMovement').value='Locação com compras (CL200)';doc.getElementById('orderMovement').dispatchEvent(new window.Event('change',{bubbles:true}));
+  doc.getElementById('orderValue').value='12.345,67';doc.getElementById('orderValue').dispatchEvent(new window.Event('input',{bubbles:true}));
   const form=doc.getElementById('clientOrderForm');
   const delivery={recipient:'Destinatário de teste',postalCode:'30100-000',street:'Rua de teste',number:'100',district:'Centro',city:'Belo Horizonte',state:'MG',complement:'Sala 2'};
   for(const [name,value] of Object.entries(delivery)){form.elements.namedItem(name).value=value;form.elements.namedItem(name).dispatchEvent(new window.Event('input',{bubbles:true}));}
@@ -117,13 +120,16 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   doc.getElementById('orderAddAccessory').click();const accessory=doc.querySelector('.order-item.accessory');accessory.querySelector('[data-field="description"]').value='Cabo de teste';accessory.querySelector('[data-field="quantity"]').value='6';
   doc.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(doc.getElementById('orderDiscard').hidden,false);assert.equal(doc.getElementById('activityDetail').getAttribute('aria-hidden'),'false');
   doc.getElementById('orderKeepEditing').click();doc.getElementById('saveClientOrder').click();await until(()=>doc.getElementById('clientOrderModal').hidden && doc.querySelector('[data-open-order]'));
-  assert.match(doc.getElementById('detailTimeline').textContent,/3 × Equipamento de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/6 × Cabo de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/Aguardando configuração do fluxo/);
+  assert.match(doc.getElementById('detailTimeline').textContent,/3 × Equipamento de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/6 × Cabo de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/Locação com compras \(CL200\)/);assert.match(doc.getElementById('detailTimeline').textContent,/12\.345,67/);assert.match(doc.getElementById('detailTimeline').textContent,/Aguardando configuração do fluxo/);
+  const first=env.sqlite.prepare('SELECT payload FROM client_orders').get();assert.equal(JSON.parse(first.payload).movement,'Locação com compras (CL200)');assert.equal(JSON.parse(first.payload).orderValue,12345.67);
   assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);page.dom.window.close();
   page=createPage(env);const next=page.doc;
   next.querySelector('[data-view="activities"]').click();next.querySelector('[data-open-activity="1"]').click();await until(()=>next.querySelector('[data-open-order]'));next.querySelector('[data-open-order]').click();await until(()=>!next.getElementById('orderFields').disabled);
   assert.equal(next.getElementById('clientOrderForm').elements.namedItem('street').value,'Rua de teste');assert.equal(next.querySelector('.order-item.accessory [data-field="quantity"]').value,'6');
-  next.getElementById('orderNotes').value='Pedido revisado';next.getElementById('saveClientOrder').click();await until(()=>next.getElementById('clientOrderModal').hidden && next.querySelector('[data-open-order]'));
+  assert.equal(next.getElementById('orderMovement').value,'Locação com compras (CL200)');assert.match(next.getElementById('orderValue').value,/12\.345,67/);
+  next.getElementById('orderMovement').value='Empréstimo';next.getElementById('orderValue').value='0,00';next.getElementById('orderNotes').value='Pedido revisado';next.getElementById('saveClientOrder').click();await until(()=>next.getElementById('clientOrderModal').hidden && next.querySelector('[data-open-order]'));
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,1);assert.equal(env.sqlite.prepare('SELECT revision FROM client_orders').get().revision,2);
+  assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM client_orders').get().payload).orderValue,0);assert.match(next.getElementById('detailTimeline').textContent,/Empréstimo/);assert.match(next.getElementById('detailTimeline').textContent,/0,00/);
   next.getElementById('closeActivityDetail').click();next.querySelector('[data-open-activity="2"]').click();await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.equal(next.querySelectorAll('[data-open-order]').length,0);
   assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
