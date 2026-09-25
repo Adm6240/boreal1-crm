@@ -142,6 +142,7 @@
     try{
       const result=await api(`/api/client-orders?${query(context)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       current=result.order;dirty=false;setBusy(false);if(previousFocus?.closest('#detailTimeline'))previousFocus=el('generateOrderBtn');close(true);
+      window.BorealGoals?.refresh();
       if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord))window.BorealHistory.render(window.currentClientHistoryRecord);
       toast(`${result.order.number} salvo. Encaminhamento aguardando configuração.`);
     }catch(error){setBusy(false);showStatus(error.message,true);el('orderReload').hidden=error.status!==409;}

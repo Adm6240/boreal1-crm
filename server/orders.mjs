@@ -2,6 +2,8 @@ import {UserError,limitedBody} from './email.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 const movements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)','Empréstimo','Doação','Substituição']);
+const revenueMovements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)']);
+const brazilMonth=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'});
 const normalize=value=>value.normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 function text(value,label,max=200,required=false){
@@ -37,6 +39,27 @@ export async function listOrders(env,client){
   if(!client)return [];
   const rows=await env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? ORDER BY created_at DESC, id DESC').bind(client.id).all();
   return (rows.results||[]).map(orderData);
+}
+export async function listGoalActuals(env,year){
+  // Include UTC boundary days; assign the sale to its calendar month in Brazil.
+  const start=new Date(Date.UTC(year-1,11,31)).toISOString();
+  const end=new Date(Date.UTC(year+1,0,2)).toISOString();
+  const rows=await env.DB.prepare('SELECT payload, created_at FROM client_orders WHERE created_at >= ? AND created_at < ?').bind(start,end).all();
+  const centsByConsultant=Object.create(null);
+  let orderCount=0;
+  for(const row of rows.results||[]){
+    let order;try{order=JSON.parse(row.payload);}catch{continue;}
+    const consultant=order?.snapshot?.consultant?.trim(),value=order?.orderValue;
+    if(!consultant || !revenueMovements.has(order.movement) || typeof value!=='number' || !Number.isFinite(value) || value<=0)continue;
+    const date=new Date(row.created_at);if(Number.isNaN(date.getTime()))continue;
+    const parts=Object.fromEntries(brazilMonth.formatToParts(date).map(part=>[part.type,part.value]));
+    if(Number(parts.year)!==year)continue;
+    const month=Number(parts.month)-1;
+    (centsByConsultant[consultant] ||= Array(12).fill(0))[month]+=Math.round(value*100);
+    orderCount++;
+  }
+  const monthly=Object.fromEntries(Object.entries(centsByConsultant).map(([name,months])=>[name,months.map(cents=>cents/100)]));
+  return {year,monthly,orderCount};
 }
 export async function saveOrder(request,env,context,ensureClient,user){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do pedido inválido.',415);

@@ -1,6 +1,6 @@
 import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
-import {listOrders,saveOrder} from './orders.mjs';
+import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
 import {listProfiles,saveProfile} from './clients.mjs';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -51,6 +51,11 @@ async function api(request,env,url){
   const user=requireUser(request);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
   if(url.pathname==='/api/clients' && request.method==='GET')return json({clients:await listProfiles(env)});
+  if(url.pathname==='/api/goals/actuals' && request.method==='GET'){
+    const year=Number(url.searchParams.get('year'));
+    if(!Number.isSafeInteger(year) || year<2000 || year>2100)throw new UserError('Informe um ano válido para a meta.');
+    return json(await listGoalActuals(env,year));
+  }
   if(url.pathname==='/api/clients' && request.method==='POST')return json({client:await saveProfile(request,env,null,ensureClient,user)},201);
   const clientMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
   if(clientMatch && request.method==='PUT')return json({client:await saveProfile(request,env,clientMatch[1],ensureClient,user)});

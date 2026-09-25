@@ -43,3 +43,29 @@ test('All movement types are accepted and free movements may have a zero order v
     const {order}=await response.json();assert.equal(order.movement,movement);assert.equal(order.orderValue,0);
   }
 });
+test('Goal actuals include generated paid orders once, grouped by consultant and Brazil month',async()=>{
+  const env=environment(),url='/api/goals/actuals?year=2026';
+  assert.equal((await worker.fetch(new Request('https://boreal.test'+url),env)).status,401);
+  assert.equal((await worker.fetch(request('/api/goals/actuals?year=xyz'),env)).status,400);
+  const original={...payload(),orderValue:100000,snapshot:{...payload().snapshot,consultant:'Felipe Henrique'}};
+  assert.equal((await save(env,original)).status,201);assert.equal((await save(env,original)).status,200);
+  const read=async()=>((await worker.fetch(request(url),env)).json());
+  assert.equal((await read()).orderCount,1);
+  const edited={...original,revision:1,orderValue:120000};assert.equal((await save(env,edited)).status,200);
+  const second={...payload(),id:crypto.randomUUID(),movement:'Locação simples (CL100)',orderValue:50000.25,snapshot:{...payload().snapshot,project:'Outro projeto',consultant:'Danielle'}};
+  assert.equal((await save(env,second)).status,201);
+  const third={...payload(),id:crypto.randomUUID(),movement:'Locação com compras (CL200)',orderValue:25000,snapshot:{...payload().snapshot,project:'Mais um projeto',consultant:'Danielle'}};
+  assert.equal((await save(env,third)).status,201);
+  for(const movement of ['Empréstimo','Doação','Substituição']){
+    const excluded={...payload(),id:crypto.randomUUID(),movement,orderValue:999999,snapshot:{...payload().snapshot,project:'Projeto '+movement,consultant:'Felipe Henrique'}};
+    assert.equal((await save(env,excluded)).status,201);
+  }
+  const result=await read();assert.equal(result.orderCount,3);
+  const month=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',month:'2-digit'}).format(new Date()))-1;
+  assert.equal(result.monthly['Felipe Henrique'][month],120000);
+  assert.equal(result.monthly.Danielle[month],75000.25);
+  assert.equal(result.monthly['Felipe Henrique'].reduce((a,b)=>a+b,0),120000);
+  env.sqlite.prepare('UPDATE client_orders SET created_at = ? WHERE id = ?').run('2026-10-01T01:00:00.000Z',original.id);
+  const boundary=await read();assert.equal(boundary.monthly['Felipe Henrique'][8],120000);
+  assert.equal((await (await worker.fetch(request('/api/goals/actuals?year=2025'),env)).json()).orderCount,0);
+});
