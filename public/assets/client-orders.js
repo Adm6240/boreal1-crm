@@ -59,11 +59,11 @@
     for(const order of orders){const k=normalize(order.snapshot.project);if(!found.has(k))found.set(k,{...order.snapshot,owner:order.snapshot.consultant});}
     return [...found.values()];
   }
-  function snapshotFor(record){return {client:context.client,state:context.state,project:record.project,consultant:record.ownerName || (record.owner==='FH'?'Felipe Henrique':record.owner==='DF'?'Danielle':record.owner) || '',contact:record.contact || '',email:record.email || '',phone:record.phone || '',value:Number(record.value || 0),software:typeof record.software==='string'?record.software:null};}
+  function snapshotFor(record){const client=window.BorealClients?.get(context.client,context.state);return {client:context.client,state:context.state,project:record.project,consultant:record.ownerName || (record.owner==='FH'?'Felipe Henrique':record.owner==='DF'?'Danielle':record.owner) || '',contact:client?.commercial?.name || record.contact || '',email:client?.commercial?.email || record.email || '',phone:client?.commercial?.phone || record.phone || '',value:Number(record.value || 0),software:record.software || client?.software || null};}
   function renderAuto(){
     const values=[['Cliente',snapshot.client],['Consultor',snapshot.consultant || 'Não cadastrado'],['Contato',snapshot.contact || 'Não informado'],['E-mail',snapshot.email || 'Não informado'],['Telefone',snapshot.phone || 'Não informado'],['Valor do projeto',money(snapshot.value)]];
     el('orderAutoFields').innerHTML=values.map(([label,value])=>`<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join('');
-    el('orderSoftware').value=snapshot.software || 'Não cadastrado';el('orderSoftwareHelp').textContent=snapshot.software?'Preenchido a partir dos dados do projeto.':'O software ainda não está cadastrado para este projeto.';
+    el('orderSoftware').value=snapshot.software || 'Não cadastrado';el('orderSoftwareHelp').textContent=snapshot.software?'Preenchido automaticamente a partir do cadastro.':'O software ainda não está cadastrado para este cliente.';
   }
   function updateItems(){
     const equipment=[...el('orderEquipmentList').children];equipment.forEach((row,i)=>{const button=row.querySelector('button');button.disabled=equipment.length===1;button.setAttribute('aria-label',`Remover equipamento ${i+1}`);});
@@ -81,10 +81,11 @@
   function selectProject(index){
     const record=projects[index];if(!record)return;
     const saved=orders.find(o=>normalize(o.snapshot.project)===normalize(record.project));
-    current=saved || {id:crypto.randomUUID(),revision:0};snapshot=saved?.snapshot || snapshotFor(record);
+    current=saved || {id:crypto.randomUUID(),revision:0};snapshot=saved?{...saved.snapshot,client:context.client,state:context.state}:snapshotFor(record);
     projectSelect.disabled=false;renderAuto();el('orderTitle').textContent=saved?`Pedido ${saved.number}`:'Preparar pedido';
     el('orderSubtitle').textContent=context.client;el('orderSaveHint').textContent=saved?'Atualização no histórico do cliente':'Salvo no histórico do cliente';
-    const delivery=saved?.delivery || {recipient:record.contact || context.client,state:context.state};
+    const client=window.BorealClients?.get(context.client,context.state);
+    const delivery=saved?.delivery || client?.delivery || {recipient:record.contact || context.client,state:context.state};
     for(const name of deliveryNames)form.elements.namedItem(name).value=delivery[name] || '';
     el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();
     for(const item of saved?.items || [{kind:'equipment',quantity:1}])addItem(item.kind,item);
@@ -105,9 +106,9 @@
   }
   async function open(orderId){
     const record=window.currentClientHistoryRecord;if(!record || !overlay.hidden)return;
-    context={...record};current=null;snapshot=null;projects=[];orders=[];dirty=false;form.reset();el('orderAutoFields').replaceChildren();el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();el('orderDiscard').hidden=true;
+    current=null;snapshot=null;projects=[];orders=[];dirty=false;form.reset();el('orderAutoFields').replaceChildren();el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();el('orderDiscard').hidden=true;
     previousFocus=document.activeElement;inertNodes=[...document.body.children].filter(node=>node!==overlay && node.tagName!=='SCRIPT').map(node=>[node,node.inert]);for(const [node] of inertNodes)node.inert=true;
-    overlay.hidden=false;el('orderTitle').textContent='Preparar pedido';el('orderSubtitle').textContent=record.client;overlay.querySelector('[role="dialog"]').focus();await load(orderId);
+    overlay.hidden=false;setBusy(true);showStatus('Carregando dados do cliente…');el('orderTitle').textContent='Preparar pedido';el('orderSubtitle').textContent=record.client;overlay.querySelector('[role="dialog"]').focus();let ready=await window.BorealClients?.ready;if(ready===false)ready=await window.BorealClients.reload();if(ready===false){setBusy(false);fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Não foi possível carregar o cadastro do cliente. Feche o pedido e tente novamente.',true);return;}context={...window.currentClientHistoryRecord};await load(orderId);
   }
   function close(force=false){
     if(busy)return;if(dirty && !force){el('orderDiscard').hidden=false;el('orderKeepEditing').focus();return;}

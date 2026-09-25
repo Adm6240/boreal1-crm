@@ -18,7 +18,7 @@ function createPage(env){
 test('Existing client and activity flows show email cards only in the client history; hostile HTML is isolated',async()=>{
   const env=environment();assert.equal((await worker.fetch(upload(eml(),'proposta.eml','Arte de Limpar Ltda'),env)).status,201);
   const {dom,window,errors}=createPage(env);
-  const doc=window.document;doc.querySelector('[data-view="clients"]').click();doc.querySelector('[data-history-client="Arte de Limpar Ltda"]').click();
+  const doc=window.document;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   await until(()=>doc.querySelector('[data-email-id]'));
   assert.equal(doc.getElementById('activityDetail').getAttribute('aria-hidden'),'false');assert.equal(doc.getElementById('detailClientName').textContent,'Arte de Limpar Ltda');
   assert.equal([...doc.querySelectorAll('.nav')].filter(n=>/e-mail/i.test(n.textContent)).length,0);
@@ -29,7 +29,7 @@ test('Existing client and activity flows show email cards only in the client his
   assert.equal(window.injected,undefined);assert.ok(doc.querySelector('a[download][href^="/api/client-history/files/"]'));
   doc.getElementById('detailQuickNote').value='Nota adicionada após o e-mail';doc.getElementById('saveQuickNote').click();await until(()=>doc.querySelector('[data-email-id]'));
   assert.match(doc.getElementById('detailTimeline').textContent,/Nota adicionada após o e-mail/);
-  doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-history-client="Águas de Minas"]').click();
+  doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-open-activity="2"]').click();
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
   assert.equal(doc.querySelectorAll('[data-email-id]').length,0);
   doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-activity-view="calendar"]').click();assert.equal(doc.getElementById('activityCalendarView').hidden,false);doc.querySelector('[data-activity-view="list"]').click();assert.equal(doc.getElementById('activityListView').hidden,false);
@@ -38,7 +38,7 @@ test('Existing client and activity flows show email cards only in the client his
 
 test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery/items and reopens across page reloads',async()=>{
   const env=environment();let page=createPage(env);const {doc,window}=page;
-  doc.querySelector('[data-history-client="Arte de Limpar Ltda"]').click();
+  doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   assert.equal(doc.querySelector('.detail-status.lost'),null);assert.equal(doc.getElementById('generateOrderBtn').textContent,'Gerar pedido');
   doc.getElementById('generateOrderBtn').focus();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
   assert.match(doc.getElementById('orderAutoFields').textContent,/Arte de Limpar Ltda/);assert.match(doc.getElementById('orderAutoFields').textContent,/Felipe Henrique/);
@@ -53,10 +53,34 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   assert.match(doc.getElementById('detailTimeline').textContent,/3 × Equipamento de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/6 × Cabo de teste/);assert.match(doc.getElementById('detailTimeline').textContent,/Aguardando configuração do fluxo/);
   assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);page.dom.window.close();
   page=createPage(env);const next=page.doc;
-  next.querySelector('[data-history-client="Arte de Limpar Ltda"]').click();await until(()=>next.querySelector('[data-open-order]'));next.querySelector('[data-open-order]').click();await until(()=>!next.getElementById('orderFields').disabled);
+  next.querySelector('[data-view="activities"]').click();next.querySelector('[data-open-activity="1"]').click();await until(()=>next.querySelector('[data-open-order]'));next.querySelector('[data-open-order]').click();await until(()=>!next.getElementById('orderFields').disabled);
   assert.equal(next.getElementById('clientOrderForm').elements.namedItem('street').value,'Rua de teste');assert.equal(next.querySelector('.order-item.accessory [data-field="quantity"]').value,'6');
   next.getElementById('orderNotes').value='Pedido revisado';next.getElementById('saveClientOrder').click();await until(()=>next.getElementById('clientOrderModal').hidden && next.querySelector('[data-open-order]'));
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,1);assert.equal(env.sqlite.prepare('SELECT revision FROM client_orders').get().revision,2);
-  next.getElementById('closeActivityDetail').click();next.querySelector('[data-history-client="Águas de Minas"]').click();await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.equal(next.querySelectorAll('[data-open-order]').length,0);
+  next.getElementById('closeActivityDetail').click();next.querySelector('[data-open-activity="2"]').click();await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.equal(next.querySelectorAll('[data-open-order]').length,0);
+  assert.deepEqual(page.errors,[]);page.dom.window.close();
+});
+
+test('Client registration is editable, survives reload and supplies software plus delivery address to the order',async()=>{
+  const env=environment();let page=createPage(env);let {doc,window}=page;
+  await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
+  assert.equal(doc.querySelector('[data-history-client]'),null);doc.querySelector('[data-edit-legacy="0"]').click();
+  assert.equal(doc.getElementById('clientProfileModal').hidden,false);
+  const f=doc.getElementById('clientProfileForm');const fill=(name,value)=>{const element=f.elements.namedItem(name);element.value=value;element.dispatchEvent(new window.Event('change',{bubbles:true}));};
+  for(const [name,value] of Object.entries({'isCnpjExempt':'no',cnpj:'11.222.333/0001-81','stateRegistration':'ISENTO','municipalRegistration':'12345','delivery.recipient':'Almoxarifado','delivery.postalCode':'30100-000','delivery.street':'Rua Santa Luzia','delivery.number':'57','delivery.district':'Centro','delivery.city':'Belo Horizonte','delivery.state':'MG','commercial.name':'Eduardo Silva','commercial.email':'eduardo@example.test','financial.name':'Marina','financial.email':'marina@example.test',equipment:'DT-40',software:'Sistema Zebra','hasBought':'yes',lastSaleDate:'2026-09-01',lastSaleDescription:'Duas impressoras'}))fill(name,value);
+  doc.getElementById('saveProfile').click();await until(()=>doc.getElementById('clientProfileModal').hidden && doc.querySelector('[data-edit-profile]'));
+  assert.match(doc.getElementById('clientRows').textContent,/Sistema Zebra/);assert.match(doc.getElementById('clientRows').textContent,/11.222.333\/0001-81/);
+  doc.querySelector('[data-edit-profile]').click();assert.equal(f.elements.namedItem('financial.name').value,'Marina');assert.equal(f.elements.namedItem('cnpj').value,'11222333000181');doc.getElementById('cancelProfile').click();
+  doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
+  assert.equal(doc.getElementById('orderSoftware').value,'Sistema Zebra');assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('street').value,'Rua Santa Luzia');assert.match(doc.getElementById('orderAutoFields').textContent,/Eduardo Silva/);
+  assert.deepEqual(page.errors,[]);page.dom.window.close();
+  page=createPage(env);({doc,window}=page);await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
+  assert.equal(doc.querySelectorAll('[data-edit-profile]').length,1);doc.querySelector('[data-edit-profile]').click();
+  assert.equal(doc.getElementById('clientProfileForm').elements.namedItem('software').value,'Sistema Zebra');
+  assert.equal(doc.getElementById('clientProfileForm').elements.namedItem('lastSaleDescription').value,'Duas impressoras');
+  doc.getElementById('cancelProfile').click();doc.getElementById('newClientBtn').click();
+  const newForm=doc.getElementById('clientProfileForm');for(const [name,value] of Object.entries({legalName:'Nova cliente',state:'SP',isCnpjExempt:'yes',hasBought:'no'})){newForm.elements.namedItem(name).value=value;newForm.elements.namedItem(name).dispatchEvent(new window.Event('change',{bubbles:true}));}
+  doc.getElementById('saveProfile').click();await until(()=>doc.getElementById('clientProfileModal').hidden && doc.querySelectorAll('[data-edit-profile]').length===2);
+  assert.match(doc.getElementById('clientRows').textContent,/Nova cliente/);
   assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
