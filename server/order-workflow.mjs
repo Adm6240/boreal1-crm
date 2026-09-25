@@ -4,10 +4,12 @@ import {orderData} from './orders.mjs';
 const steps={
   stock_intake:{module:'stock',from:'awaiting_setup',to:body=>body.available?'maintenance':'awaiting_goods',label:'Estoque recebeu o pedido'},
   stock_arrived:{module:'stock',from:'awaiting_goods',to:'maintenance',label:'Mercadoria disponível no estoque'},
-  maintenance_finish:{module:'maintenance',from:'maintenance',to:'dispatch_pending',label:'Configuração concluída; enviado à expedição'},
+  maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Manutenção iniciada'},
+  maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'dispatch_pending',label:'Configuração concluída; enviado à expedição'},
   dispatch:{module:'dispatch',from:'dispatch_pending',to:'dispatched',label:'Despachado pela expedição'},
   stock_complete:{module:'stock',from:'dispatched',to:'completed',label:'Entrega confirmada no cliente'}
 };
+const technicians=new Set(['Daniel','Felipe M.','Vitor']);
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
 function date(value,label){if(typeof value!=='string'||!datePattern.test(value)||Number.isNaN(Date.parse(value+'T12:00:00Z'))||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw new UserError(`Informe a ${label} válida.`);return value;}
 
@@ -33,7 +35,12 @@ export async function advanceWorkflow(request,env,id,user){
     if(duplicate)throw new UserError('Este número já pertence a outro pedido.',409);
     details={available:body.available,orderRef};
   }
+  if(body.action==='maintenance_start'){
+    if(!Array.isArray(body.technicians)||body.technicians.length<1||body.technicians.length>technicians.size||new Set(body.technicians).size!==body.technicians.length||body.technicians.some(name=>!technicians.has(name)))throw new UserError('Selecione um ou mais técnicos da Manutenção.');
+    workflow.technicians=[...body.technicians];details={technicians:workflow.technicians};
+  }
   if(body.action==='maintenance_finish'){
+    if(!Array.isArray(workflow.technicians)||!workflow.technicians.length)throw new UserError('Defina os técnicos antes de concluir a manutenção.');
     const notes=typeof body.configurationNotes==='string'?body.configurationNotes.trim():'';
     if(!notes||notes.length>2000)throw new UserError('Descreva a configuração realizada (até 2.000 caracteres).');
     workflow.configurationNotes=notes;details={configurationNotes:notes};
