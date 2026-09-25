@@ -54,11 +54,28 @@ test('Editing the focus card keeps normal description text and preserves selecte
   doc.querySelector('[data-edit-focus]').click();const editor=doc.getElementById('activityDescription');assert.match(editor.textContent,/Eduardo solicitou/);
   const node=editor.firstChild,phrase='Eduardo solicitou',start=node.nodeValue.indexOf(phrase),range=doc.createRange();range.setStart(node,start);range.setEnd(node,start+phrase.length);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
   doc.getElementById('activityDescriptionBold').click();assert.equal(editor.querySelector('strong').textContent,phrase);
-  doc.querySelector('#activityEditorForm button[type="submit"]').click();await until(()=>doc.querySelector('.focus-card p strong'));
-  const focus=doc.querySelector('.focus-card p');assert.equal(focus.querySelector('strong').textContent,phrase);assert.match(focus.textContent,/inventário transferido para outubro/);
+  doc.querySelector('#activityEditorForm button[type="submit"]').click();await until(()=>doc.querySelector('.focus-description strong'));
+  const focus=doc.querySelector('.focus-description');assert.equal(focus.querySelector('strong').textContent,phrase);assert.match(focus.textContent,/inventário transferido para outubro/);
   doc.querySelector('[data-edit-focus]').click();assert.equal(doc.getElementById('activityDescription').querySelector('strong').textContent,phrase);
   const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0];assert.equal(saved.descriptionSegments[0].bold,false);assert.equal(saved.descriptionSegments[1].bold,true);
   doc.getElementById('cancelActivityEditor').click();await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+});
+
+test('Activity formatting toolbar saves italic, underline, lists and indentation safely',async()=>{
+  const page=createPage(environment()),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();doc.querySelector('[data-edit-focus]').click();
+  const editor=doc.getElementById('activityDescription'),buttons=[...doc.querySelectorAll('.activity-rich-tools [data-format]')];
+  assert.deepEqual(buttons.map(button=>button.dataset.format),['bold','italic','underline','insertOrderedList','insertUnorderedList','outdent','indent']);
+  const range=doc.createRange();range.selectNodeContents(editor);range.collapse(false);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+  const commands=[];doc.execCommand=command=>{commands.push(command);return true;};
+  for(const button of buttons.slice(1))button.click();
+  assert.deepEqual(commands,['italic','underline','insertOrderedList','insertUnorderedList','outdent','indent']);
+  delete doc.execCommand;
+  editor.innerHTML='Texto normal <em>itálico</em> e <u>sublinhado</u><ol><li>Primeiro</li><li><blockquote>Segundo recuado</blockquote></li></ol><ul><li>Marcador</li></ul><a href="javascript:alert(1)" onclick="alert(1)">texto seguro</a><img src=x onerror=alert(1)>';
+  doc.querySelector('#activityEditorForm button[type="submit"]').click();await until(()=>doc.querySelector('.focus-description ol'));
+  const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0];assert.match(saved.descriptionHtml,/<ol><li>Primeiro<\/li>/);assert.doesNotMatch(saved.descriptionHtml,/(?:href|onclick|onerror|<img)/i);
+  const focus=doc.querySelector('.focus-description');assert.equal(focus.querySelector('em').textContent,'itálico');assert.equal(focus.querySelector('u').textContent,'sublinhado');assert.equal(focus.querySelectorAll('ol li').length,2);assert.equal(focus.querySelector('blockquote').textContent,'Segundo recuado');assert.equal(focus.querySelector('ul li').textContent,'Marcador');assert.equal(focus.querySelector('a'),null);
+  doc.querySelector('[data-edit-focus]').click();assert.equal(doc.getElementById('activityDescription').querySelector('ol li').textContent,'Primeiro');assert.equal(doc.getElementById('activityDescription').querySelector('blockquote').textContent,'Segundo recuado');
+  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
 
 test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery/items and reopens across page reloads',async()=>{

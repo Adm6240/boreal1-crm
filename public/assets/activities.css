@@ -21,11 +21,21 @@
 @media(max-width:620px){.detail-note-area{width:100%}}
 
 .activity-description{margin:0 0 13px;color:#53657b;font-size:11px;font-weight:600}
-.activity-rich-tools{display:flex;gap:6px;margin:7px 0 0}
-.activity-rich-tools button{min-width:32px;height:29px;background:#fff;color:#294765;border:1px solid #cbd8e5;border-radius:6px;font-weight:700}
-.activity-rich-tools button[aria-pressed="true"]{background:#eaf3ff;border-color:#94bae7;color:#145da4}
+.activity-rich-tools{display:flex;align-items:center;gap:3px;flex-wrap:wrap;min-height:40px;margin-top:-1px;padding:4px 7px;background:#fff9e8;border:1px solid #ead8a9;border-radius:0 0 7px 7px}
+.activity-rich-tools button{display:grid;place-items:center;min-width:32px;height:30px;background:transparent;color:#4d5560;border:0;border-radius:5px;font:400 17px/1 Inter,"Segoe UI",Arial,sans-serif;cursor:pointer}
+.activity-rich-tools button:hover,.activity-rich-tools button[aria-pressed="true"]{background:#eae0c6;color:#1b2533}
+.activity-rich-tools button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.activity-rich-tools button svg circle{fill:currentColor;stroke:none}
+.activity-rich-tools button svg text{fill:currentColor;stroke:none;font:700 7px Arial,sans-serif}
+.activity-rich-tools .format-divider{width:1px;height:20px;margin:0 4px;background:#dfd1ae}
 .activity-rich-tools button:focus-visible,.activity-rich-editor:focus-visible{outline:2px solid #77aee3;outline-offset:2px}
-.activity-editor .activity-rich-editor{display:block;box-sizing:border-box;width:100%;min-height:320px;height:auto;border:1px solid #ead8a9;border-radius:7px;padding:13px 14px;margin-top:7px;background:#fff9e8;color:#1b2533;font:400 15px/1.4 Inter,"Segoe UI",Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;outline:0}
+.activity-editor .activity-rich-editor{display:block;box-sizing:border-box;width:100%;min-height:320px;height:auto;border:1px solid #ead8a9;border-radius:7px 7px 0 0;padding:13px 14px;margin-top:7px;background:#fff9e8;color:#1b2533;font:400 15px/1.4 Inter,"Segoe UI",Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;outline:0}
 .activity-editor .activity-rich-editor:focus-visible{outline:2px solid #77aee3;outline-offset:2px}
 .activity-rich-editor:empty:before{content:attr(data-placeholder);color:#8394a8;pointer-events:none}
-.activity-rich-editor strong,.focus-card p strong{font-weight:700}
+.activity-rich-editor strong,.focus-description strong{font-weight:700}
+.activity-rich-editor ol,.activity-rich-editor ul,.focus-description ol,.focus-description ul{padding-inline-start:26px;margin:7px 0}
+.activity-rich-editor ol,.focus-description ol{list-style:decimal}
+.activity-rich-editor ul,.focus-description ul{list-style:disc}
+.activity-rich-editor li,.focus-description li{padding-inline-start:2px}
+.activity-rich-editor blockquote,.focus-description blockquote{margin:7px 0 7px 25px}
+.focus-card .focus-description{grid-column:2/-1;background:#fff7dd;border-radius:8px;padding:12px;line-height:1.5;white-space:pre-wrap}
