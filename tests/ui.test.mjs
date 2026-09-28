@@ -117,7 +117,8 @@ test('Client detail keeps several projects together and filters today, tomorrow 
   assert.match(doc.getElementById('detailFocus').textContent,/Locação 02 DT-40/);
   doc.querySelector('[data-client-filter="tomorrow"]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,1);
   assert.match(doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
-  doc.querySelector('[data-complete-focus]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,0);
+  doc.querySelector('[data-complete-focus]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,1);
+  assert.equal(doc.querySelector('[data-complete-focus]').classList.contains('checked'),true);
   doc.querySelector('[data-client-filter="completed"]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,1);
   assert.match(doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
   const storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};
@@ -137,7 +138,7 @@ test('Gerar pedido separates active projects whose activities inherited the same
   doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';
   doc.querySelector('#activityEditorForm button[type="submit"]').click();
   doc.getElementById('detailNewActivity').click();doc.getElementById('activitySubject').value='Projeto 100 XM7-40 - Rio de Janeiro';
-  assert.equal(doc.getElementById('activityProject').value,'Locação 02 DT-40');
+  assert.equal(doc.getElementById('activityProject').value,'Projeto XM7-40');
   doc.querySelector('#activityEditorForm button[type="submit"]').click();
   doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
   assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,'Projeto 100 XM7-40 - Rio de Janeiro');
@@ -162,6 +163,44 @@ test('Gerar pedido separates active projects whose activities inherited the same
   assert.deepEqual(new Set(saved),new Set(['Projeto XM7-40','Projeto 100 XM7-40 - Rio de Janeiro']));
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
   assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
+
+test('Every open client activity appears separately; next due project and completion toggle stay in sync',async()=>{
+  const env=environment(),page=createPage(env),{doc,window}=page;
+  try{
+    doc.querySelector('[data-view="activities"]').click();
+    assert.equal(doc.querySelector('[data-activity-date="Para fazer"]').classList.contains('active'),true);
+    doc.querySelector('[data-open-activity="1"]').click();
+    doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';
+    doc.querySelector('#activityEditorForm button[type="submit"]').click();
+    for(const [subject,offset] of [['Projeto 100 XM7-40 - RJ',1],['Enviar proposta',2]]){
+      doc.getElementById('detailNewActivity').click();doc.getElementById('activitySubject').value=subject;
+      doc.getElementById('activityDate').value=window.eval(`isoWithOffset(${offset})`);
+      doc.querySelector('#activityEditorForm button[type="submit"]').click();
+    }
+    const mine=()=>[...doc.querySelectorAll('#taskRows .activity-table-row')].filter(row=>row.querySelector('.activity-client-cell b')?.textContent==='Arte de Limpar Ltda');
+    assert.equal(mine().length,3);assert.equal(doc.querySelectorAll('#detailFocus .client-focus-card').length,3);
+    assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto XM7-40/);
+    assert.match(doc.getElementById('detailProjectCount').textContent,/2 projetos/);
+    doc.querySelector('[data-complete-focus="1"]').click();
+    assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto 100 XM7-40 - RJ/);
+    assert.equal(doc.querySelector('[data-complete-focus="1"]').classList.contains('checked'),true);
+    assert.equal(mine().length,3);
+    doc.querySelector('[data-complete-focus="1"]').click();
+    assert.equal(doc.querySelector('[data-complete-focus="1"]').classList.contains('checked'),false);
+    assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto XM7-40/);
+    const second=mine().find(row=>row.textContent.includes('Projeto 100 XM7-40 - RJ'));
+    second.querySelector('[data-complete-activity]').click();
+    assert.equal(mine().length,3);
+    assert.equal(mine().find(row=>row.textContent.includes('Projeto 100 XM7-40 - RJ')).querySelector('.activity-check').classList.contains('checked'),true);
+    mine().find(row=>row.textContent.includes('Projeto 100 XM7-40 - RJ')).querySelector('[data-complete-activity]').click();
+    assert.equal(mine().length,3);
+    doc.querySelector('[data-activity-date="Amanhã"]').click();assert.equal(mine().length,1);
+    doc.querySelector('[data-activity-date="Para fazer"]').click();assert.equal(mine().length,3);
+    doc.getElementById('closeActivityDetail').click();
+    await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
+    assert.deepEqual(page.errors,[]);
   }finally{page.dom.window.close();}
 });
 
