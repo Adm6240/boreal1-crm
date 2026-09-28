@@ -29,7 +29,9 @@ function validate(body,client){
   const items=body.items.map(item=>{
     if(!object(item) || !['equipment','accessory'].includes(item.kind))throw new UserError('Tipo de item inválido.');
     if(!Number.isSafeInteger(item.quantity) || item.quantity<1 || item.quantity>100000)throw new UserError('Cada quantidade deve ser um número inteiro entre 1 e 100.000.');
-    return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),quantity:item.quantity};
+    const category=item.kind==='equipment'?text(item.category,'Tipo de equipamento',40):'';
+    if(category && !['Impressora móvel','Impressora de mesa','Coletor de dados','Outro equipamento'].includes(category))throw new UserError('Selecione um tipo de equipamento válido.');
+    return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),category,quantity:item.quantity};
   });
   if(!items.some(item=>item.kind==='equipment'))throw new UserError('Adicione pelo menos um equipamento.');
   return {snapshot,movement,orderValue,delivery,items,notes:text(body.notes,'Observações',3000)};

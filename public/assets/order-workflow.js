@@ -129,6 +129,7 @@
       const response=await fetch(`/api/orders/workflow/${encodeURIComponent(selected.id)}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const data=await response.json();if(!response.ok)throw new Error(data.error||'Não foi possível movimentar o pedido.');
       orders=orders.map(order=>order.id===data.order.id?data.order:order);saving=false;el('workflowSubmit').disabled=false;close();render();
+      if(action==='dispatch'||action==='stock_complete')window.BorealGeo?.refresh();
     }catch(error){saving=false;el('workflowSubmit').disabled=false;el('workflowError').textContent=error.message;}
   });
   document.addEventListener('boreal:view',event=>{if(areas.has(event.detail))refresh();});

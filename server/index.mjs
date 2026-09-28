@@ -3,6 +3,7 @@ import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
 import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
 import {listProfiles,saveProfile} from './clients.mjs';
+import {listCoverage} from './coverage.mjs';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function requireUser(request){const id=request.headers.get('oai-authenticated-user-id');if(!id)throw new UserError('Entre na sua conta para acessar o histórico.',401);return id;}
@@ -62,6 +63,7 @@ async function api(request,env,url){
     return json({street:address.logradouro||'',district:address.bairro||'',city:address.localidade,state:address.uf});
   }
   if(url.pathname==='/api/clients' && request.method==='GET')return json({clients:await listProfiles(env)});
+  if(url.pathname==='/api/coverage' && request.method==='GET')return json(await listCoverage(env));
   if(url.pathname==='/api/goals/actuals' && request.method==='GET'){
     const year=Number(url.searchParams.get('year'));
     if(!Number.isSafeInteger(year) || year<2000 || year>2100)throw new UserError('Informe um ano válido para a meta.');

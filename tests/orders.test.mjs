@@ -22,6 +22,20 @@ test('Updating a saved order retains its identity and rejects stale overwrites',
   assert.equal((await save(env,{...edited,notes:'Outra sessão tentou sobrescrever.'})).status,409);
   const current=await (await worker.fetch(request(path),env)).json();assert.equal(current.orders[0].notes,'Entrega pela manhã.');assert.equal(current.orders[0].movement,'Locação simples (CL100)');assert.equal(current.orders[0].orderValue,12500);assert.equal(current.orders[0].revision,2);
 });
+test('Coverage counts dispatched equipment by delivery city once, including completed orders',async()=>{
+  const env=environment(),body={...payload(),items:[{kind:'equipment',brand:'Bixolon',description:'XM7-40',quantity:150},{kind:'accessory',brand:'',description:'Cabo',quantity:10}]};
+  await save(env,body);
+  const coverage=async()=>(await (await worker.fetch(request('/api/coverage'),env)).json()).entries;
+  assert.deepEqual(await coverage(),[]);
+  assert.equal((await worker.fetch(new Request('https://boreal.test/api/coverage'),env)).status,401);
+  env.sqlite.prepare("UPDATE client_orders SET status = 'dispatched' WHERE id = ?").run(body.id);
+  assert.deepEqual(await coverage(),[{state:'MG',city:'Belo Horizonte',brand:'Bixolon',category:'Impressora móvel',quantity:150}]);
+  env.sqlite.prepare("UPDATE client_orders SET status = 'completed' WHERE id = ?").run(body.id);
+  assert.equal((await coverage())[0].quantity,150);
+  const second={...payload(),id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'Outro projeto'},delivery:{...body.delivery,city:'Uberlândia'},items:[{kind:'equipment',brand:'Zebra',description:'TC-22',category:'Coletor de dados',quantity:7}]};
+  await save(env,second);env.sqlite.prepare("UPDATE client_orders SET status = 'dispatched' WHERE id = ?").run(second.id);
+  assert.deepEqual(await coverage(),[{state:'MG',city:'Belo Horizonte',brand:'Bixolon',category:'Impressora móvel',quantity:150},{state:'MG',city:'Uberlândia',brand:'Zebra',category:'Coletor de dados',quantity:7}]);
+});
 test('Order validation rejects invalid quantities, missing delivery, forged status and unauthorized requests',async()=>{
   const env=environment(),body=payload();
   assert.equal((await worker.fetch(new Request('https://boreal.test'+path),env)).status,401);

@@ -95,8 +95,8 @@
   function addItem(kind,item={}){
     if(overlay.querySelectorAll('.order-item').length>=50){showStatus('O pedido pode ter até 50 itens.',true);return;}
     const row=document.createElement('div');row.className='order-item '+kind;row.dataset.kind=kind;
-    row.innerHTML=`${kind==='equipment'?'<label class="order-label">Marca <span class="order-optional">Opcional</span><input data-field="brand" maxlength="100" placeholder="Marca"></label>':''}<label class="order-label">${kind==='equipment'?'Equipamento / modelo':'Acessório'}<input data-field="description" maxlength="200" required placeholder="${kind==='equipment'?'Informe o modelo':'Descreva o acessório'}"></label><label class="order-label">Quantidade<input data-field="quantity" type="number" min="1" max="100000" step="1" required value="1" inputmode="numeric"></label><button type="button" class="order-remove" title="Remover item">×</button>`;
-    for(const name of ['brand','description','quantity'])if(row.querySelector(`[data-field="${name}"]`) && item[name]!=null)row.querySelector(`[data-field="${name}"]`).value=item[name];
+    row.innerHTML=`${kind==='equipment'?'<label class="order-label">Marca <span class="order-optional">Opcional</span><input data-field="brand" maxlength="100" placeholder="Marca"></label><label class="order-label">Tipo <span class="order-optional">Opcional</span><select data-field="category"><option value="">Sem classificação</option><option>Impressora móvel</option><option>Impressora de mesa</option><option>Coletor de dados</option><option>Outro equipamento</option></select></label>':''}<label class="order-label">${kind==='equipment'?'Equipamento / modelo':'Acessório'}<input data-field="description" maxlength="200" required placeholder="${kind==='equipment'?'Informe o modelo':'Descreva o acessório'}"></label><label class="order-label">Quantidade<input data-field="quantity" type="number" min="1" max="100000" step="1" required value="1" inputmode="numeric"></label><button type="button" class="order-remove" title="Remover item">×</button>`;
+    for(const name of ['brand','category','description','quantity'])if(row.querySelector(`[data-field="${name}"]`) && item[name]!=null)row.querySelector(`[data-field="${name}"]`).value=item[name];
     row.querySelector('button').onclick=()=>{row.remove();dirty=true;updateItems();};
     el(kind==='equipment'?'orderEquipmentList':'orderAccessoryList').appendChild(row);updateItems();return row;
   }
@@ -137,7 +137,7 @@
     if(busy)return;if(dirty && !force){el('orderDiscard').hidden=false;el('orderKeepEditing').focus();return;}
     ++loadVersion;overlay.hidden=true;for(const [node,wasInert] of inertNodes)node.inert=wasInert;inertNodes=[];dirty=false;previousFocus?.focus();
   }
-  function collect(){return {id:current.id,revision:current.revision,snapshot,movement:el('orderMovement').value,orderValue:parseOrderValue(el('orderValue').value),delivery:Object.fromEntries(deliveryNames.map(name=>[name,form.elements.namedItem(name).value.trim()])),items:[...overlay.querySelectorAll('.order-item')].map(row=>({kind:row.dataset.kind,brand:row.querySelector('[data-field="brand"]')?.value.trim() || '',description:row.querySelector('[data-field="description"]').value.trim(),quantity:Number(row.querySelector('[data-field="quantity"]').value)})),notes:el('orderNotes').value.trim()};}
+  function collect(){return {id:current.id,revision:current.revision,snapshot,movement:el('orderMovement').value,orderValue:parseOrderValue(el('orderValue').value),delivery:Object.fromEntries(deliveryNames.map(name=>[name,form.elements.namedItem(name).value.trim()])),items:[...overlay.querySelectorAll('.order-item')].map(row=>({kind:row.dataset.kind,brand:row.querySelector('[data-field="brand"]')?.value.trim() || '',category:row.querySelector('[data-field="category"]')?.value || '',description:row.querySelector('[data-field="description"]').value.trim(),quantity:Number(row.querySelector('[data-field="quantity"]').value)})),notes:el('orderNotes').value.trim()};}
   form.addEventListener('input',()=>{dirty=true;el('orderDiscard').hidden=true;});
   form.addEventListener('change',event=>{if(event.target!==projectSelect){dirty=true;el('orderDiscard').hidden=true;}});
   projectSelect.addEventListener('change',()=>{selectProject(Number(projectSelect.value));});
@@ -155,6 +155,7 @@
       current=result.order;dirty=false;setBusy(false);if(previousFocus?.closest('#detailTimeline'))previousFocus=el('generateOrderBtn');close(true);
       window.BorealGoals?.refresh();
       window.BorealOrderFlow?.refresh();
+      window.BorealGeo?.refresh();
       if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord))window.BorealHistory.render(window.currentClientHistoryRecord);
       toast(`${result.order.number} salvo. Pedido enviado ao Estoque.`);
     }catch(error){setBusy(false);showStatus(error.message,true);el('orderReload').hidden=error.status!==409;}

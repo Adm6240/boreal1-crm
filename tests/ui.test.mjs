@@ -32,6 +32,24 @@ test('Navigation separates CRM from order management and opens each new area',as
   await until(()=>!doc.getElementById('goalDataStatus').textContent.includes('Carregando'));
   assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
+test('Map reflects a completed order in the delivery municipality and brand filter',async()=>{
+  const env=environment(),id=crypto.randomUUID();
+  const body={id,revision:0,snapshot:{project:'Projeto XM7-40',consultant:'Felipe Henrique',contact:'Eduardo',email:'',phone:'',value:100000,software:null},movement:'Locação com compras (CL200)',orderValue:100000,delivery:{recipient:'Cliente',postalCode:'30570670',street:'Rua Catumbi',number:'100',complement:'',district:'Caiçaras',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Bixolon',description:'XM7-40',quantity:150}],notes:''};
+  const url='/api/client-orders?client=Cliente%20Teste&state=MG';
+  const response=await worker.fetch(new Request('https://boreal.test'+url,{method:'POST',headers:{'Content-Type':'application/json','oai-authenticated-user-id':'authorized-test-user'},body:JSON.stringify(body)}),env);assert.equal(response.status,201,await response.clone().text());
+  env.sqlite.prepare("UPDATE client_orders SET status = 'completed' WHERE id = ?").run(id);
+  const page=createPage(env),{doc,window}=page;
+  try{
+    await until(()=>doc.getElementById('kpiClients').textContent==='150');
+    assert.match(doc.getElementById('stateDetail').textContent,/150/);
+    doc.getElementById('stateFilter').value='MG';doc.getElementById('stateFilter').dispatchEvent(new window.Event('change'));
+    await until(()=>doc.querySelector('#brazilMap [data-city="Belo Horizonte"]')?.dataset.count==='150');
+    assert.match(doc.getElementById('stateDetail').textContent,/Belo Horizonte/);
+    doc.getElementById('brandFilter').value='Zebra';doc.getElementById('brandFilter').dispatchEvent(new window.Event('change'));
+    await until(()=>doc.querySelector('#brazilMap [data-city="Belo Horizonte"]')?.dataset.count==='0');
+    assert.equal(doc.getElementById('kpiClients').textContent,'0');assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
 test('CEP fills client and order delivery addresses without replacing number or complement',async()=>{
   const page=createPage(environment()),{doc,window}=page;
   const previous=window.fetch;window.fetch=(url,options)=>String(url).startsWith('/api/cep/')?Promise.resolve(Response.json({street:'Praça da Sé',district:'Sé',city:'São Paulo',state:'SP'})):previous(url,options);
