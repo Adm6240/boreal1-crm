@@ -51,6 +51,16 @@ async function api(request,env,url){
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   const user=requireUser(request);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
+  const cepMatch=url.pathname.match(/^\/api\/cep\/([0-9]{8})$/);
+  if(cepMatch && request.method==='GET'){
+    let response;
+    try{response=await fetch(`https://viacep.com.br/ws/${cepMatch[1]}/json/`,{signal:AbortSignal.timeout(6000)});}catch{throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);}
+    if(!response.ok)throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);
+    let address;try{address=await response.json();}catch{throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);}
+    if(address.erro)throw new UserError('CEP não encontrado. Confira o número ou preencha o endereço manualmente.',404);
+    if(address.cep?.replace(/\D/g,'')!==cepMatch[1] || !address.localidade || !address.uf)throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);
+    return json({street:address.logradouro||'',district:address.bairro||'',city:address.localidade,state:address.uf});
+  }
   if(url.pathname==='/api/clients' && request.method==='GET')return json({clients:await listProfiles(env)});
   if(url.pathname==='/api/goals/actuals' && request.method==='GET'){
     const year=Number(url.searchParams.get('year'));

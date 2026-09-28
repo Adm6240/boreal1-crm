@@ -32,6 +32,26 @@ test('Navigation separates CRM from order management and opens each new area',as
   await until(()=>!doc.getElementById('goalDataStatus').textContent.includes('Carregando'));
   assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
+test('CEP fills client and order delivery addresses without replacing number or complement',async()=>{
+  const page=createPage(environment()),{doc,window}=page;
+  const previous=window.fetch;window.fetch=(url,options)=>String(url).startsWith('/api/cep/')?Promise.resolve(Response.json({street:'Praça da Sé',district:'Sé',city:'São Paulo',state:'SP'})):previous(url,options);
+  try{
+    doc.getElementById('newClientBtn').click();
+    const profile=doc.getElementById('clientProfileForm');profile.elements.namedItem('delivery.number').value='57';profile.elements.namedItem('delivery.complement').value='Sala 2';
+    const cep=profile.elements.namedItem('delivery.postalCode');cep.value='01001000';cep.dispatchEvent(new window.Event('input',{bubbles:true}));
+    await until(()=>profile.elements.namedItem('delivery.city').value==='São Paulo');
+    assert.equal(profile.elements.namedItem('delivery.street').value,'Praça da Sé');assert.equal(profile.elements.namedItem('delivery.district').value,'Sé');assert.equal(profile.elements.namedItem('delivery.state').value,'SP');assert.equal(cep.value,'01001-000');
+    assert.equal(profile.elements.namedItem('delivery.number').value,'57');assert.equal(profile.elements.namedItem('delivery.complement').value,'Sala 2');
+    doc.getElementById('discardProfile').click();
+    doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();doc.getElementById('generateOrderBtn').click();
+    await until(()=>!doc.getElementById('orderFormStatus').textContent.includes('Carregando'));
+    const order=doc.getElementById('clientOrderForm');order.elements.namedItem('number').value='123';order.elements.namedItem('complement').value='Bloco B';
+    const orderCep=order.elements.namedItem('postalCode');orderCep.value='01001000';orderCep.dispatchEvent(new window.Event('input',{bubbles:true}));
+    await until(()=>order.elements.namedItem('city').value==='São Paulo');
+    assert.equal(order.elements.namedItem('street').value,'Praça da Sé');assert.equal(order.elements.namedItem('state').value,'SP');assert.equal(order.elements.namedItem('number').value,'123');assert.equal(order.elements.namedItem('complement').value,'Bloco B');
+    assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
 test('Existing client and activity flows show email cards only in the client history; hostile HTML is isolated',async()=>{
   const env=environment();assert.equal((await worker.fetch(upload(eml(),'proposta.eml','Arte de Limpar Ltda'),env)).status,201);
   const {dom,window,errors}=createPage(env);

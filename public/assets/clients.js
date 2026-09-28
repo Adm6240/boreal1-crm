@@ -28,6 +28,7 @@
         <section class="profile-section"><h3>Endereço de entrega</h3><div class="profile-grid">
           ${field('delivery.recipient','Destinatário','text','maxlength="180"')}
           ${field('delivery.postalCode','CEP','text','inputmode="numeric" maxlength="9" placeholder="00000-000" pattern="[0-9]{5}-?[0-9]{3}"')}
+          <p id="profileCepStatus" class="cep-status" role="status" aria-live="polite"></p>
           ${field('delivery.street','Logradouro','text','maxlength="200"')}
           ${field('delivery.number','Número','text','maxlength="30"')}
           ${field('delivery.complement','Complemento','text','maxlength="160"')}
@@ -53,6 +54,7 @@
   </section>`;
   document.body.appendChild(modal);
   const form=el('clientProfileForm'),status=el('profileStatus'),fields=el('profileFields'),listStatus=el('clientListStatus');
+  const resetPostalLookup=window.BorealPostalCode.attach(form,{name:'delivery.postalCode',status:el('profileCepStatus')});
   let profiles=[],current=null,initial=null,dirty=false,busy=false,previousFocus=null,inertNodes=[],loadVersion=0;
   async function api(path,options={}){const response=await fetch(path,{credentials:'same-origin',...options});let data;try{data=await response.json();}catch{throw new Error('Não foi possível acessar os cadastros. Entre novamente no Boreal.');}if(!response.ok){const error=new Error(data.error||'Não foi possível salvar o cliente.');error.status=response.status;throw error;}return data;}
   const value=name=>form.elements.namedItem(name).value.trim();
@@ -93,7 +95,7 @@
   function openBase(profile,origin){
     if(!modal.hidden)return;current=profile||null;initial=origin||null;dirty=false;previousFocus=document.activeElement;
     inertNodes=[...document.body.children].filter(node=>node!==modal && node.tagName!=='SCRIPT').map(node=>[node,node.inert]);for(const [node] of inertNodes)node.inert=true;
-    modal.hidden=false;el('profileTitle').textContent=profile?.id?'Atualizar cliente':profile?'Completar cadastro':'Novo cliente';el('profileDiscard').hidden=true;show('');form.reset();populate(profile||demo(['','','','','','']));setBusy(false);modal.querySelector('[role="dialog"]').focus();setTimeout(()=>form.elements.namedItem('legalName').focus(),0);
+    modal.hidden=false;el('profileTitle').textContent=profile?.id?'Atualizar cliente':profile?'Completar cadastro':'Novo cliente';el('profileDiscard').hidden=true;show('');resetPostalLookup();form.reset();populate(profile||demo(['','','','','','']));setBusy(false);modal.querySelector('[role="dialog"]').focus();setTimeout(()=>form.elements.namedItem('legalName').focus(),0);
   }
   function openLegacy(c){if(c)openBase(demo(c),{name:c[0],state:c[3]});}
   function openProfile(p){if(p)openBase(p,p.origin);}
@@ -101,7 +103,6 @@
   function collect(){const p={};for(const name of ['legalName','tradeName','segment','state','isCnpjExempt','cnpj','stateRegistration','municipalRegistration','equipment','software','hasBought','lastSaleDate','lastSaleDescription'])p[name]=value(name);p.commercial={};p.financial={};p.delivery={};for(const name of contactNames){const [group,part]=name.split('.');p[group][part]=value(name);}for(const name of deliveryNames)p.delivery[name]=value('delivery.'+name);return p;}
   form.addEventListener('input',()=>{dirty=true;el('profileDiscard').hidden=true;});
   form.addEventListener('change',event=>{dirty=true;el('profileDiscard').hidden=true;if(['isCnpjExempt','hasBought'].includes(event.target.name))refreshConditional();if(event.target.name==='state' && !value('delivery.state'))set('delivery.state',value('state'));});
-  form.elements.namedItem('delivery.postalCode').addEventListener('blur',event=>{const digits=event.target.value.replace(/\D/g,'');if(digits.length===8)event.target.value=`${digits.slice(0,5)}-${digits.slice(5)}`;});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy || !form.reportValidity())return;
     const savedBefore=current,submitted=collect();setBusy(true);show('Salvando cadastro…');

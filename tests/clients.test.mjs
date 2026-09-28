@@ -25,3 +25,16 @@ test('Client registration rejects invalid CNPJ and last sale, permits exemption,
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,0);
   const exempt={...base,legalName:'Órgão isento',isCnpjExempt:'yes',cnpj:'',hasBought:'no',lastSaleDate:'',lastSaleDescription:''};const response=await write(env,'/api/clients',{revision:0,profile:exempt});assert.equal(response.status,201,await response.clone().text());assert.equal((await response.json()).client.cnpj,'');
 });
+test('CEP lookup returns only address fields and handles missing or unavailable postal codes',async()=>{
+  const env=environment(),original=globalThis.fetch;
+  assert.equal((await worker.fetch(new Request('https://boreal.test/api/cep/01001000'),env)).status,401);
+  try{
+    globalThis.fetch=async url=>{assert.equal(url,'https://viacep.com.br/ws/01001000/json/');return Response.json({cep:'01001-000',logradouro:'Praça da Sé',bairro:'Sé',localidade:'São Paulo',uf:'SP',ibge:'3550308'});};
+    const response=await worker.fetch(request('/api/cep/01001000'),env);
+    assert.equal(response.status,200);assert.deepEqual(await response.json(),{street:'Praça da Sé',district:'Sé',city:'São Paulo',state:'SP'});
+    globalThis.fetch=async()=>Response.json({erro:true});
+    assert.equal((await worker.fetch(request('/api/cep/01001000'),env)).status,404);
+    globalThis.fetch=async()=>{throw new Error('offline');};
+    assert.equal((await worker.fetch(request('/api/cep/01001000'),env)).status,503);
+  }finally{globalThis.fetch=original;}
+});

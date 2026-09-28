@@ -35,6 +35,7 @@
           <fieldset class="order-section"><legend>Endereço de entrega</legend><div class="order-address-grid">
             <label class="order-label order-wide">Destinatário<input name="recipient" maxlength="180" required autocomplete="shipping organization"></label>
             <label class="order-label">CEP<input name="postalCode" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000" required autocomplete="shipping postal-code" title="Informe os 8 dígitos do CEP."></label>
+            <p id="orderCepStatus" class="cep-status" role="status" aria-live="polite"></p>
             <label class="order-label order-street">Logradouro<input name="street" maxlength="200" required autocomplete="shipping address-line1" placeholder="Rua, avenida…"></label>
             <label class="order-label">Número<input name="number" maxlength="30" required placeholder="Número ou S/N"></label>
             <label class="order-label order-half">Complemento <span class="order-optional">Opcional</span><input name="complement" maxlength="160" autocomplete="shipping address-line2"></label>
@@ -53,6 +54,7 @@
   </section>`;
   document.body.appendChild(overlay);
   const el=id=>document.getElementById(id),form=el('clientOrderForm'),projectSelect=el('orderProject'),fields=el('orderFields'),status=el('orderFormStatus');
+  const resetPostalLookup=window.BorealPostalCode.attach(form,{status:el('orderCepStatus')});
   let context=null,projects=[],orders=[],current=null,snapshot=null,dirty=false,busy=false,previousFocus=null,loadVersion=0;
   let inertNodes=[];
   async function api(url,options={}){
@@ -127,7 +129,7 @@
   }
   async function open(orderId){
     const record=window.currentClientHistoryRecord;if(!record || !overlay.hidden)return;
-    current=null;snapshot=null;projects=[];orders=[];dirty=false;form.reset();el('orderAutoFields').replaceChildren();el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();el('orderDiscard').hidden=true;
+    current=null;snapshot=null;projects=[];orders=[];dirty=false;resetPostalLookup();form.reset();el('orderAutoFields').replaceChildren();el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();el('orderDiscard').hidden=true;
     previousFocus=document.activeElement;inertNodes=[...document.body.children].filter(node=>node!==overlay && node.tagName!=='SCRIPT').map(node=>[node,node.inert]);for(const [node] of inertNodes)node.inert=true;
     overlay.hidden=false;setBusy(true);showStatus('Carregando dados do cliente…');el('orderTitle').textContent='Preparar pedido';el('orderSubtitle').textContent=record.client;overlay.querySelector('[role="dialog"]').focus();let ready=await window.BorealClients?.ready;if(ready===false)ready=await window.BorealClients.reload();if(ready===false){setBusy(false);fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Não foi possível carregar o cadastro do cliente. Feche o pedido e tente novamente.',true);return;}context={...window.currentClientHistoryRecord};await load(orderId);
   }
@@ -143,7 +145,6 @@
   form.addEventListener('input',event=>{if(event.target!==projectSelect)projectSelect.disabled=true;});
   el('orderAddEquipment').onclick=()=>{const row=addItem('equipment');if(row){dirty=true;projectSelect.disabled=true;row.querySelector('[data-field="description"]').focus();}};
   el('orderAddAccessory').onclick=()=>{const row=addItem('accessory');if(row){dirty=true;projectSelect.disabled=true;row.querySelector('[data-field="description"]').focus();}};
-  form.elements.namedItem('postalCode').addEventListener('blur',event=>{const value=event.target.value.replace(/\D/g,'');if(value.length===8)event.target.value=value.slice(0,5)+'-'+value.slice(5);});
   el('orderValue').addEventListener('input',event=>event.target.setCustomValidity(''));
   el('orderValue').addEventListener('blur',event=>{const value=parseOrderValue(event.target.value);if(value!=null)event.target.value=money(value);});
   form.addEventListener('submit',async event=>{
