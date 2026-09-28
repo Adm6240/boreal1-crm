@@ -62,10 +62,20 @@
   }
   function showStatus(message,error=false){status.textContent=message;status.classList.toggle('error',error);}
   function setBusy(value){busy=value;fields.disabled=value;['saveClientOrder','closeClientOrder','cancelClientOrder','reloadClientOrder'].forEach(id=>el(id).disabled=value);form.setAttribute('aria-busy',String(value));}
+  function projectForRecord(record){
+    const subject=String(record.subject||'').trim();
+    // Some activities inherited another project's label when they were created.
+    // A distinct project title in the activity identifies its opportunity.
+    return /^projeto\b/i.test(subject) && normalize(subject)!==normalize(record.project) && normalize(subject)!==normalize(`Projeto ${record.project}`)?subject:record.project;
+  }
   function getProjects(record){
     const records=[record,...(typeof activityRecords==='undefined'?[]:activityRecords.filter(r=>sameClient(r,record))),...(typeof deals==='undefined'?[]:deals.filter(r=>sameClient(r,record)))];
     const found=new Map();
-    for(const r of records){if(!r.project || r.project==='Histórico do cliente')continue;const k=normalize(r.project);if(!found.has(k))found.set(k,r);}
+    for(const r of records){
+      if(!r.project || r.project==='Histórico do cliente')continue;
+      const candidate={...r,project:projectForRecord(r)};
+      const k=normalize(candidate.project);if(!found.has(k))found.set(k,candidate);
+    }
     for(const order of orders){const k=normalize(order.snapshot.project);if(!found.has(k))found.set(k,{...order.snapshot,owner:order.snapshot.consultant});}
     return [...found.values()];
   }
@@ -111,7 +121,7 @@
       const data=await api(`/api/client-orders?${query(context)}`);if(version!==loadVersion || overlay.hidden)return;
       orders=data.orders;projects=getProjects(context);projectSelect.innerHTML=projects.map((r,i)=>`<option value="${i}">${escape(r.project)}</option>`).join('');
       if(!projects.length){setBusy(false);fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Cadastre um projeto neste cliente para preparar o pedido.',true);return;}
-      const selected=orders.find(o=>o.id===orderId)?.snapshot.project || selectedProject || context.project;
+      const selected=orders.find(o=>o.id===orderId)?.snapshot.project || selectedProject || projectForRecord(context);
       const index=Math.max(0,projects.findIndex(r=>normalize(r.project)===normalize(selected)));projectSelect.value=String(index);setBusy(false);selectProject(index);
     }catch(error){if(version!==loadVersion || overlay.hidden)return;setBusy(false);fields.disabled=true;el('saveClientOrder').disabled=true;showStatus(error.message,true);el('orderReload').hidden=false;}
   }

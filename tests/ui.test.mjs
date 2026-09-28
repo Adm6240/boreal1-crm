@@ -130,6 +130,41 @@ test('Client detail keeps several projects together and filters today, tomorrow 
   }finally{page.dom.window.close();}
 });
 
+test('Gerar pedido separates active projects whose activities inherited the same project field',async()=>{
+  const env=environment(),page=createPage(env),{doc,window}=page;
+  try{
+  doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
+  doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';
+  doc.querySelector('#activityEditorForm button[type="submit"]').click();
+  doc.getElementById('detailNewActivity').click();doc.getElementById('activitySubject').value='Projeto 100 XM7-40 - Rio de Janeiro';
+  assert.equal(doc.getElementById('activityProject').value,'Locação 02 DT-40');
+  doc.querySelector('#activityEditorForm button[type="submit"]').click();
+  doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
+  assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,'Projeto 100 XM7-40 - Rio de Janeiro');
+  const names=[...doc.querySelectorAll('#orderProject option')].map(option=>option.textContent);
+  assert.ok(names.includes('Projeto XM7-40'));
+  assert.ok(names.includes('Projeto 100 XM7-40 - Rio de Janeiro'));
+  const form=doc.getElementById('clientOrderForm');
+  for(const [project,value] of [['Projeto 100 XM7-40 - Rio de Janeiro','100.000,00'],['Projeto XM7-40','25.000,00']]){
+    const option=[...doc.querySelectorAll('#orderProject option')].find(item=>item.textContent===project);
+    doc.getElementById('orderProject').value=option.value;
+    doc.getElementById('orderProject').dispatchEvent(new window.Event('change',{bubbles:true}));
+    doc.getElementById('orderMovement').value='Venda';doc.getElementById('orderValue').value=value;
+    for(const [name,input] of Object.entries({recipient:'Arte de Limpar',postalCode:'30100-000',street:'Rua das Flores',number:'10',district:'Centro',city:'Belo Horizonte',state:'MG'}))form.elements.namedItem(name).value=input;
+    doc.querySelector('.order-item.equipment [data-field="description"]').value='XM7-40';
+    doc.getElementById('saveClientOrder').click();await until(()=>doc.getElementById('clientOrderModal').hidden);
+    if(project==='Projeto 100 XM7-40 - Rio de Janeiro'){
+      doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
+    }
+  }
+  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,2);
+  const saved=env.sqlite.prepare('SELECT payload FROM client_orders').all().map(row=>JSON.parse(row.payload).snapshot.project);
+  assert.deepEqual(new Set(saved),new Set(['Projeto XM7-40','Projeto 100 XM7-40 - Rio de Janeiro']));
+  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
+  assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
+
 test('A round annual goal saves even before allocation and dashboard filters use it after reload',async()=>{
   const env=environment(),page=createPage(env),{doc,window}=page;
   doc.querySelector('[data-view="settings"]').click();const input=doc.getElementById('settingsGeneralGoal');
