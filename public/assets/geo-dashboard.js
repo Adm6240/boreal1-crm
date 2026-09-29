@@ -83,7 +83,7 @@ async function refreshGeo(){
     brandSelect.innerHTML='<option>Todas</option>'+[...new Set(['Bixolon','Zebra',...geoEntries.map(entry=>entry.brand)])].map(brand=>`<option value="${geoEscape(brand)}">${geoEscape(brand)}</option>`).join('');
     brandSelect.value=selected;
   }catch{if(version!==geoLoadVersion)return;geoError='coverage';geoLoaded=false;}
-  geoLevel==='BR'?renderNational():renderStateMap(geoLevel);
+  return geoLevel==='BR'?renderNational():renderStateMap(geoLevel);
 }
 function renderMinas(){return renderStateMap('MG')}
 window.BorealGeo={refresh:refreshGeo,updateKpis:updateGeoKpis};

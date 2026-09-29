@@ -1,5 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import CFB from 'cfb';
 export const pdf=Buffer.from('%PDF-1.4\nFixture de proposta Boreal\n%%EOF');
 export const signature=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=','base64');
@@ -36,11 +37,12 @@ export function msg(){
   return CFB.write(cfb,{type:'buffer'});
 }
 export const arrayBuffer=bytes=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-export function environment(){
+export function environment({emptyUsers=false}={}){
   const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON;');for(const filename of fs.readdirSync('drizzle').filter(name=>name.endsWith('.sql')).sort())sqlite.exec(fs.readFileSync('drizzle/'+filename,'utf8'));
+  if(!emptyUsers){sqlite.prepare("INSERT INTO app_users (id,email,name,role,consultant_name,active,must_change_password,password_hash,created_by,created_at,updated_at) VALUES (?,?,?,?,?,1,0,?,?,?,?)").run('11111111-1111-4111-8111-111111111111','danielle.faria@borealtech.com.br','Danielle de Faria Lopes','admin','Danielle','fixture-unused-hash','fixture','2026-01-01','2026-01-01');sqlite.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update('fixture-admin-session').digest('hex'),'11111111-1111-4111-8111-111111111111',Date.now()+3600000);}
   const prepared=(sql,args=[])=>({bind(...next){return prepared(sql,next)},async first(){return sqlite.prepare(sql).get(...args)||null},async all(){return {results:sqlite.prepare(sql).all(...args)}},async run(){return sqlite.prepare(sql).run(...args)}});
   const objects=new Map();
   return {DB:{prepare:prepared,async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const s of statements)results.push(await s.run());sqlite.exec('COMMIT');return results;}catch(e){sqlite.exec('ROLLBACK');throw e;}}},BUCKET:{async put(key,data,metadata){objects.set(key,{bytes:new Uint8Array(data),metadata});},async get(key){const item=objects.get(key);return item?{body:item.bytes,size:item.bytes.byteLength}:null;},async delete(keys){for(const key of Array.isArray(keys)?keys:[keys])objects.delete(key);}},objects,sqlite};
 }
-export function request(path,options={}){const headers=new Headers(options.headers || {});headers.set('oai-authenticated-user-id','authorized-test-user');return new Request('https://boreal.test'+path,{...options,headers});}
+export function request(path,options={}){const headers=new Headers(options.headers || {});headers.set('cookie','__Host-boreal-session=fixture-admin-session');headers.set('oai-authenticated-user-id','authorized-test-user');headers.set('oai-authenticated-user-email','danielle.faria@borealtech.com.br');return new Request('https://boreal.test'+path,{...options,headers});}
 export function upload(file,filename='mensagem.eml',client='Cliente de teste',state='MG'){const body=new FormData();body.append('email',new Blob([file]),filename);body.append('project','Projeto de teste');return request('/api/client-history/import?'+new URLSearchParams({client,state}),{method:'POST',body});}

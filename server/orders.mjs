@@ -63,12 +63,15 @@ export async function listGoalActuals(env,year){
   const monthly=Object.fromEntries(Object.entries(centsByConsultant).map(([name,months])=>[name,months.map(cents=>cents/100)]));
   return {year,monthly,orderCount};
 }
-export async function saveOrder(request,env,context,ensureClient,user){
+export async function saveOrder(request,env,context,ensureClient,user,actor=null){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do pedido inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do pedido são inválidos.');}
-  const payload=validate(body,context),serialized=JSON.stringify(payload),projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
+  const payload=validate(body,context);
+  if(actor?.role==='commercial')payload.snapshot.consultant=actor.consultantName;
+  const serialized=JSON.stringify(payload),projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
   const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND project_key = ?').bind(client.id,projectKey).first();
   let row=await find();
+  if(row&&actor?.role==='commercial'&&normalize(JSON.parse(row.payload).snapshot.consultant)!==normalize(actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
   if(!row){
     if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
     const now=new Date().toISOString();

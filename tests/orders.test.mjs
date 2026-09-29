@@ -13,7 +13,7 @@ test('Orders persist with delivery/items, retry safely, reject duplicate project
   const list=await (await worker.fetch(request(path),env)).json();assert.equal(list.orders.length,1);assert.equal(list.orders[0].id,order.id);assert.equal(list.orders[0].delivery.complement,'Sala 2');
   const duplicate={...body,id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'  PROJETO   DE TESTE  '}};assert.equal((await save(env,duplicate)).status,409);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,1);
   const other=await (await worker.fetch(request('/api/client-orders?client=Outro&state=MG'),env)).json();assert.deepEqual(other.orders,[]);
-  assert.equal(env.sqlite.prepare('SELECT author_id FROM client_orders').get().author_id,'authorized-test-user');
+  assert.equal(env.sqlite.prepare('SELECT author_id FROM client_orders').get().author_id,'11111111-1111-4111-8111-111111111111');
 });
 test('Updating a saved order retains its identity and rejects stale overwrites',async()=>{
   const env=environment(),body=payload();await save(env,body);const edited={...body,revision:1,movement:'Locação simples (CL100)',orderValue:12500,notes:'Entrega pela manhã.'};

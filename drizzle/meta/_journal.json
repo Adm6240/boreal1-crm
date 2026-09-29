@@ -29,6 +29,20 @@
       "when": 1790353762563,
       "tag": "0003_cooing_bug",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1790618075934,
+      "tag": "0004_graceful_starhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1790621641962,
+      "tag": "0005_sweet_the_renegades",
+      "breakpoints": true
     }
   ]
 }

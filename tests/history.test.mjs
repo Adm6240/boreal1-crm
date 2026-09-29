@@ -37,7 +37,7 @@ test('Verified inbound token routes only to the matching client and deduplicates
 test('Oversized streamed request is rejected even without Content-Length',async()=>{const r=new Request('https://boreal.test',{method:'POST',body:new Uint8Array(100)});await assert.rejects(limitedBody(r,80),error=>error.status===413);});
 test('Built Worker runs without Node globals and preserves all original screens and maps',async()=>{
   const code=transformSync(fs.readFileSync('dist/server/index.js','utf8'),{format:'iife',globalName:'BorealWorker'}).code;
-  const context=vm.createContext({Response,Request,Headers,URL,atob,btoa,TextDecoder,TextEncoder,crypto,console});vm.runInContext(code,context);const runtime=context.BorealWorker.default;
+  const context=vm.createContext({Response,Request,Headers,URL,atob,btoa,TextDecoder,TextEncoder,crypto,console,setTimeout,clearTimeout});vm.runInContext(code,context);const runtime=context.BorealWorker.default;
   const html=await (await runtime.fetch(new Request('https://boreal.test/'),{})).text();assert.match(html,/Visão geral/);assert.match(html,/historyAddEmail/);
   for(const uf of ['MG','MT','ES','AM','DF'])assert.equal((await runtime.fetch(new Request(`https://boreal.test/assets/municipal/${uf}.svg`),{})).status,200);
 });

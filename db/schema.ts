@@ -66,3 +66,41 @@ export const clientProfiles = sqliteTable('client_profiles', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 }, table => [uniqueIndex('idx_client_profiles_cnpj').on(table.cnpj)]);
+
+export const appUsers = sqliteTable('app_users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  role: text('role').notNull(),
+  consultantName: text('consultant_name'),
+  authUserId: text('auth_user_id'),
+  userCode: text('user_code'),
+  passwordHash: text('password_hash'),
+  mustChangePassword: integer('must_change_password').notNull().default(1),
+  active: integer('active').notNull().default(1),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [uniqueIndex('idx_app_users_email').on(table.email), uniqueIndex('idx_app_users_auth').on(table.authUserId), uniqueIndex('idx_app_users_code').on(table.userCode)]);
+
+export const goalSettings = sqliteTable('goal_settings', {
+  year: integer('year').primaryKey(),
+  payload: text('payload').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const appSessions = sqliteTable('app_sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: text('user_id').notNull().references(() => appUsers.id),
+  expiresAt: integer('expires_at').notNull(),
+}, table => [index('idx_sessions_user').on(table.userId)]);
+export const authAttempts = sqliteTable('auth_attempts', {
+  key: text('key').primaryKey(),
+  attempts: integer('attempts').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});
+export const authSettings = sqliteTable('auth_settings', {
+  id: integer('id').primaryKey(),
+  defaultHash: text('default_hash').notNull(),
+});

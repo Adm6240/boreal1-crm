@@ -1,23 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import worker from '../server/index.mjs';
-import {environment,eml,upload} from './helpers.mjs';
+import {environment,eml,upload,request} from './helpers.mjs';
 
-async function until(check){for(let i=0;i<80;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
-function createPage(env,savedStorage={}){
+async function until(check){for(let i=0;i<300;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
+async function createPage(env,savedStorage={},sessionToken="fixture-admin-session"){
   const errors=[];const virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError',error=>errors.push(error.message));
   const html=fs.readFileSync('public/index.html','utf8');const scriptPaths=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(match=>match[1]);
   const dom=new JSDOM(html.replace(/<script src="[^"]+"><\/script>/g,''),{url:'https://boreal.test/',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole});
   const {window}=dom;window.structuredClone=structuredClone;window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;window.AbortController=AbortController;window.scrollTo=()=>{};
   for(const [key,value] of Object.entries(savedStorage))window.localStorage.setItem(key,value);
-  window.fetch=async(input,options={})=>{const url=new URL(input,window.location.href);const headers=new Headers(options.headers || {});headers.set('oai-authenticated-user-id','authorized-test-user');const response=await worker.fetch(new Request(url,{...options,headers}),env);const blob=response.blob.bind(response);response.blob=async()=>new window.Blob([await (await blob()).arrayBuffer()],{type:response.headers.get('content-type')});return response;};
-  for(const scriptPath of scriptPaths){const script=window.document.createElement('script');script.textContent=fs.readFileSync('public/'+scriptPath,'utf8');window.document.body.appendChild(script);}
+  window.fetch=async(input,options={})=>{const url=new URL(input,window.location.href);const headers=new Headers(options.headers || {});headers.set('cookie','__Host-boreal-session='+sessionToken);headers.set('oai-authenticated-user-id','authorized-test-user');headers.set('oai-authenticated-user-email','danielle.faria@borealtech.com.br');const response=await worker.fetch(new Request(url,{...options,headers}),env);const blob=response.blob.bind(response);response.blob=async()=>new window.Blob([await (await blob()).arrayBuffer()],{type:response.headers.get('content-type')});return response;};
+  for(const scriptPath of scriptPaths){const script=window.document.createElement('script');script.textContent=fs.readFileSync('public/'+scriptPath,'utf8')+'\n//# sourceURL='+scriptPath;window.document.body.appendChild(script);}
+  await window.BorealAuth.ready;await window.BorealGoalsReady;
   return {dom,window,errors,doc:window.document};
 }
 test('Navigation separates CRM from order management and opens each new area',async()=>{
-  const page=createPage(environment()),{doc}=page;
+  const page=await createPage(environment()),{doc}=page;
   const nav=doc.querySelector('.sidebar-nav'),divider=nav.querySelector('[role="separator"]');
   assert.equal(divider.getAttribute('aria-label'),'Gerenciamento de pedidos');
   assert.equal(divider.previousElementSibling.dataset.view,'activities');
@@ -29,6 +31,7 @@ test('Navigation separates CRM from order management and opens each new area',as
     assert.equal(doc.getElementById(id).querySelector('h1').textContent,label);
   }
   nav.querySelector('[data-view="overview"]').click();assert.equal(doc.getElementById('overview').classList.contains('active'),true);
+  await page.window.BorealGeo.refresh();
   await until(()=>!doc.getElementById('goalDataStatus').textContent.includes('Carregando'));
   assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
@@ -36,9 +39,9 @@ test('Map reflects a completed order in the delivery municipality and brand filt
   const env=environment(),id=crypto.randomUUID();
   const body={id,revision:0,snapshot:{project:'Projeto XM7-40',consultant:'Felipe Henrique',contact:'Eduardo',email:'',phone:'',value:100000,software:null},movement:'Locação com compras (CL200)',orderValue:100000,delivery:{recipient:'Cliente',postalCode:'30570670',street:'Rua Catumbi',number:'100',complement:'',district:'Caiçaras',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Bixolon',description:'XM7-40',quantity:150}],notes:''};
   const url='/api/client-orders?client=Cliente%20Teste&state=MG';
-  const response=await worker.fetch(new Request('https://boreal.test'+url,{method:'POST',headers:{'Content-Type':'application/json','oai-authenticated-user-id':'authorized-test-user'},body:JSON.stringify(body)}),env);assert.equal(response.status,201,await response.clone().text());
+  const response=await worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);assert.equal(response.status,201,await response.clone().text());
   env.sqlite.prepare("UPDATE client_orders SET status = 'completed' WHERE id = ?").run(id);
-  const page=createPage(env),{doc,window}=page;
+  const page=await createPage(env),{doc,window}=page;
   try{
     await until(()=>doc.getElementById('kpiClients').textContent==='150');
     assert.match(doc.getElementById('stateDetail').textContent,/150/);
@@ -51,7 +54,7 @@ test('Map reflects a completed order in the delivery municipality and brand filt
   }finally{page.dom.window.close();}
 });
 test('CEP fills client and order delivery addresses without replacing number or complement',async()=>{
-  const page=createPage(environment()),{doc,window}=page;
+  const page=await createPage(environment()),{doc,window}=page;
   const previous=window.fetch;window.fetch=(url,options)=>String(url).startsWith('/api/cep/')?Promise.resolve(Response.json({street:'Praça da Sé',district:'Sé',city:'São Paulo',state:'SP'})):previous(url,options);
   try{
     doc.getElementById('newClientBtn').click();
@@ -72,7 +75,7 @@ test('CEP fills client and order delivery addresses without replacing number or 
 });
 test('Existing client and activity flows show email cards only in the client history; hostile HTML is isolated',async()=>{
   const env=environment();assert.equal((await worker.fetch(upload(eml(),'proposta.eml','Arte de Limpar Ltda'),env)).status,201);
-  const {dom,window,errors}=createPage(env);
+  const {dom,window,errors}=await createPage(env);
   const doc=window.document;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   await until(()=>doc.querySelector('[data-email-id]'));
   assert.equal(doc.getElementById('activityDetail').getAttribute('aria-hidden'),'false');assert.equal(doc.getElementById('detailClientName').textContent,'Arte de Limpar Ltda');
@@ -92,7 +95,7 @@ test('Existing client and activity flows show email cards only in the client his
 });
 
 test('Client notes start in regular type; bold applies only to selected text and is safely rendered',async()=>{
-  const env=environment(),page=createPage(env),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
+  const env=environment(),page=await createPage(env),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   const editor=doc.getElementById('detailQuickNote'),content='Texto normal e trecho forte <img src=x onerror=alert(1)>';
   editor.textContent=content;const textNode=editor.firstChild,start=content.indexOf('trecho'),range=doc.createRange();range.setStart(textNode,start);range.setEnd(textNode,start+'trecho forte'.length);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
   assert.equal(doc.getElementById('detailBoldButton').getAttribute('aria-pressed'),'false');doc.getElementById('detailBoldButton').click();assert.match(editor.innerHTML,/<strong>/);
@@ -105,7 +108,7 @@ test('Client notes start in regular type; bold applies only to selected text and
 });
 
 test('Editing the focus card keeps normal description text and preserves selected bold text',async()=>{
-  const page=createPage(environment()),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
+  const page=await createPage(environment()),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   doc.querySelector('[data-edit-focus]').click();const editor=doc.getElementById('activityDescription');assert.match(editor.textContent,/Eduardo solicitou/);
   const node=editor.firstChild,phrase='Eduardo solicitou',start=node.nodeValue.indexOf(phrase),range=doc.createRange();range.setStart(node,start);range.setEnd(node,start+phrase.length);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
   doc.getElementById('activityDescriptionBold').click();assert.equal(editor.querySelector('strong').textContent,phrase);
@@ -117,7 +120,7 @@ test('Editing the focus card keeps normal description text and preserves selecte
 });
 
 test('Activity formatting toolbar saves italic, underline, lists and indentation safely',async()=>{
-  const page=createPage(environment()),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();doc.querySelector('[data-edit-focus]').click();
+  const page=await createPage(environment()),{doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();doc.querySelector('[data-edit-focus]').click();
   const editor=doc.getElementById('activityDescription'),buttons=[...doc.querySelectorAll('.activity-rich-tools [data-format]')];
   assert.deepEqual(buttons.map(button=>button.dataset.format),['bold','italic','underline','insertOrderedList','insertUnorderedList','outdent','indent']);
   const range=doc.createRange();range.selectNodeContents(editor);range.collapse(false);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
@@ -134,7 +137,7 @@ test('Activity formatting toolbar saves italic, underline, lists and indentation
 });
 
 test('Client detail keeps several projects together and filters today, tomorrow and completed after reload',async()=>{
-  const env=environment(),page=createPage(env),{doc,window}=page;
+  const env=environment(),page=await createPage(env),{doc,window}=page;
   try{
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   doc.getElementById('detailNewActivity').click();
@@ -161,7 +164,7 @@ test('Client detail keeps several projects together and filters today, tomorrow 
   assert.match(doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
   const storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
-  const fresh=createPage(env,storage);fresh.doc.querySelector('[data-view="activities"]').click();fresh.doc.querySelector('[data-open-activity="1"]').click();
+  const fresh=await createPage(env,storage);fresh.doc.querySelector('[data-view="activities"]').click();fresh.doc.querySelector('[data-open-activity="1"]').click();
   fresh.doc.querySelector('[data-client-filter="all"]').click();
   assert.equal(fresh.doc.querySelectorAll('.client-focus-card').length,2);
   assert.match(fresh.doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
@@ -170,7 +173,7 @@ test('Client detail keeps several projects together and filters today, tomorrow 
 });
 
 test('Gerar pedido separates active projects whose activities inherited the same project field',async()=>{
-  const env=environment(),page=createPage(env),{doc,window}=page;
+  const env=environment(),page=await createPage(env),{doc,window}=page;
   try{
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';
@@ -205,7 +208,7 @@ test('Gerar pedido separates active projects whose activities inherited the same
 });
 
 test('Every open client activity appears separately; next due project and completion toggle stay in sync',async()=>{
-  const env=environment(),page=createPage(env),{doc,window}=page;
+  const env=environment(),page=await createPage(env),{doc,window}=page;
   try{
     doc.querySelector('[data-view="activities"]').click();
     assert.equal(doc.querySelector('[data-activity-date="Para fazer"]').classList.contains('active'),true);
@@ -243,20 +246,21 @@ test('Every open client activity appears separately; next due project and comple
 });
 
 test('A round annual goal saves even before allocation and dashboard filters use it after reload',async()=>{
-  const env=environment(),page=createPage(env),{doc,window}=page;
+  const env=environment(),page=await createPage(env),{doc,window}=page;
   doc.querySelector('[data-view="settings"]').click();const input=doc.getElementById('settingsGeneralGoal');
   input.value='4000000';input.dispatchEvent(new window.Event('input',{bubbles:true}));
   assert.equal(input.checkValidity(),true);assert.match(doc.getElementById('allocationStatus').textContent,/400.000 ainda não distribuídos/);
   doc.querySelector('#goalsSettingsForm button[type="submit"]').click();
+  await until(()=>window.getSalesGoals().generalTarget===4000000);
   assert.equal(window.getSalesGoals().generalTarget,4000000);assert.match(doc.getElementById('goalAnnual').textContent,/5\.200\.000/);assert.match(doc.getElementById('bonusGeneralValue').textContent,/4\.000\.000/);
   await until(()=>doc.getElementById('goalDataStatus').textContent.includes('pedidos gerados'));
   assert.match(doc.getElementById('bonusSuperValue').textContent,/5\.200\.000/);assert.equal(doc.getElementById('goalPercent').textContent,'0%');assert.match(doc.getElementById('goalRemaining').textContent,/5\.200\.000/);
   assert.match(doc.getElementById('periodTarget').textContent,/130% da anual ÷ 12.*433\.333,33/);assert.match(doc.getElementById('periodRealized').textContent,/R\$\s0/);assert.equal(doc.getElementById('periodPercent').textContent,'0%');
   assert.equal(doc.querySelector('#monthlyGoals .month-column:nth-child(9) .month-actual').classList.contains('met'),false);
-  const saved=JSON.parse(window.localStorage.getItem('boreal-goals-settings-v1'));assert.equal(saved.monthly,undefined);
+  const saved=JSON.parse(env.sqlite.prepare('SELECT payload FROM goal_settings').get().payload);assert.equal(saved.monthly,undefined);
   const storage={'boreal-goals-settings-v1':JSON.stringify({...saved,monthly:{Danielle:[80000,95000,105000,110000,130000,135000,145000,150000,165000]}}),'boreal-goals-updated-at':window.localStorage.getItem('boreal-goals-updated-at')};
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);
-  const fresh=createPage(env,storage),next=fresh.doc;
+  const fresh=await createPage(env,storage),next=fresh.doc;
   assert.equal(fresh.window.getSalesGoals().generalTarget,4000000);assert.match(next.getElementById('settingsGeneralGoal').value,/4000000/);assert.match(next.getElementById('goalAnnual').textContent,/5\.200\.000/);
   next.getElementById('ownerFilter').value='Danielle';next.getElementById('ownerFilter').dispatchEvent(new fresh.window.Event('change',{bubbles:true}));
   await until(()=>next.getElementById('goalDataStatus').textContent.includes('pedidos gerados'));
@@ -270,7 +274,7 @@ test('A round annual goal saves even before allocation and dashboard filters use
 });
 
 test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery/items and reopens across page reloads',async()=>{
-  const env=environment();let page=createPage(env);const {doc,window}=page;
+  const env=environment();let page=await createPage(env);const {doc,window}=page;
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   assert.equal(doc.querySelector('.detail-status.lost'),null);assert.equal(doc.getElementById('generateOrderBtn').textContent,'Gerar pedido');
   doc.getElementById('generateOrderBtn').focus();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
@@ -297,7 +301,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   await until(()=>doc.getElementById('goalRealized').textContent.includes('12.346'));
   assert.match(doc.getElementById('sellerGoals').textContent,/Felipe Henrique.*12\.346/);
   assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);page.dom.window.close();
-  page=createPage(env);const next=page.doc;
+  page=await createPage(env);const next=page.doc;
   next.querySelector('[data-view="activities"]').click();next.querySelector('[data-open-activity="1"]').click();await until(()=>next.querySelector('[data-open-order]'));next.querySelector('[data-open-order]').click();await until(()=>!next.getElementById('orderFields').disabled);
   assert.equal(next.getElementById('clientOrderForm').elements.namedItem('street').value,'Rua de teste');assert.equal(next.querySelector('.order-item.accessory [data-field="quantity"]').value,'6');
   assert.equal(next.getElementById('orderMovement').value,'Locação com compras (CL200)');assert.match(next.getElementById('orderValue').value,/12\.345,67/);
@@ -340,7 +344,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
 });
 
 test('Client registration is editable, survives reload and supplies software plus delivery address to the order',async()=>{
-  const env=environment();let page=createPage(env);let {doc,window}=page;
+  const env=environment();let page=await createPage(env);let {doc,window}=page;
   await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
   assert.equal(doc.querySelector('[data-history-client]'),null);doc.querySelector('[data-edit-legacy="0"]').click();
   assert.equal(doc.getElementById('clientProfileModal').hidden,false);
@@ -352,7 +356,7 @@ test('Client registration is editable, survives reload and supplies software plu
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
   assert.equal(doc.getElementById('orderSoftware').value,'Sistema Zebra');assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('street').value,'Rua Santa Luzia');assert.match(doc.getElementById('orderAutoFields').textContent,/Eduardo Silva/);
   assert.deepEqual(page.errors,[]);page.dom.window.close();
-  page=createPage(env);({doc,window}=page);await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
+  page=await createPage(env);({doc,window}=page);await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
   assert.equal(doc.querySelectorAll('[data-edit-profile]').length,1);doc.querySelector('[data-edit-profile]').click();
   assert.equal(doc.getElementById('clientProfileForm').elements.namedItem('software').value,'Sistema Zebra');
   assert.equal(doc.getElementById('clientProfileForm').elements.namedItem('lastSaleDescription').value,'Duas impressoras');
@@ -361,4 +365,14 @@ test('Client registration is editable, survives reload and supplies software plu
   doc.getElementById('saveProfile').click();await until(()=>doc.getElementById('clientProfileModal').hidden && doc.querySelectorAll('[data-edit-profile]').length===2);
   assert.match(doc.getElementById('clientRows').textContent,/Nova cliente/);
   assert.deepEqual(page.errors,[]);page.dom.window.close();
+});
+
+test('Commercial UI shows only own goal and read-only workflow; administrator user form persists new access',async()=>{
+ const env=environment(),admin=await createPage(env);try{
+ const {doc,window}=admin;doc.querySelector('[data-view="settings"]').click();doc.querySelector('[data-settings-tab="users"]').click();await until(()=>doc.querySelector('[data-edit-user]'));
+ doc.getElementById('addUser').click();const form=doc.getElementById('userForm');for(const [key,value] of Object.entries({name:'Nicholas',email:'nicholas@example.test',userCode:'C001',consultantName:'Nicholas',password:'Fixture-user-2026!'}))form.elements.namedItem(key).value=value;
+ form.querySelector('[type="submit"]').click();await until(()=>form.hidden);assert.match(doc.getElementById('usersList').textContent,/Nicholas/);assert.deepEqual(admin.errors,[]);
+ const row=env.sqlite.prepare("SELECT * FROM app_users WHERE email='nicholas@example.test'").get();assert.equal(row.role,'commercial');env.sqlite.prepare('UPDATE app_users SET must_change_password=0 WHERE id=?').run(row.id);env.sqlite.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update('fixture-commercial-session').digest('hex'),row.id,Date.now()+60000);
+ const commercial=await createPage(env,{},'fixture-commercial-session');try{const d=commercial.doc;assert.equal(d.getElementById('authGate').hidden,true);assert.match(d.querySelector('.header-actions').textContent,/Nicholas/);assert.equal(d.querySelector('[data-settings-tab="users"]').hidden,true);assert.equal(d.querySelector('[data-settings-tab="goals"]').hidden,true);assert.match(d.getElementById('sellerGoals').textContent,/Nicholas/);assert.doesNotMatch(d.getElementById('sellerGoals').textContent,/Danielle|Felipe/);assert.equal(commercial.window.BorealAuth.canWorkflow('stock'),false);assert.equal(d.getElementById('activityOwner').value,'Nicholas');assert.deepEqual(commercial.errors,[]);await commercial.window.BorealGeo.refresh();}finally{commercial.dom.window.close();}
+ }finally{admin.dom.window.close();}
 });
