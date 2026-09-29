@@ -12,7 +12,7 @@ A senha padrão é configurável e guardada somente como hash. Novos usuários e
 
 ## Segurança e permissões
 
-- Hash bcrypt com custo 12; mínimo de 12 caracteres e limite explícito de 72 bytes, sem truncamento silencioso.
+- Hash bcrypt com custo 12; mínimo de 11 caracteres e limite explícito de 72 bytes, sem truncamento silencioso.
 - Sessão opaca de 256 bits, guardada no banco por SHA-256, cookie Secure/HttpOnly/SameSite=Strict e duração máxima de 8 horas.
 - Limite de tentativas por e-mail e origem de rede; mutações verificam a origem.
 - Troca/redefinição de senha e desativação encerram sessões. Alteração de e-mail/perfil também invalida sessões.

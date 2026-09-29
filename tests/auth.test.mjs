@@ -49,3 +49,16 @@ test('Default initial password is hashed, user IDs unique, and login attempts ar
  env.sqlite.prepare('INSERT INTO auth_attempts VALUES (?,?,?)').run('email:'+await (await import('../server/email.mjs')).digest(new TextEncoder().encode('default@example.test')),10,Date.now()+60000);assert.equal((await signIn(env,data)).status,429);
  assert.equal((await worker.fetch(new Request('https://boreal.test/api/auth/login',{method:'POST',headers:{origin:'https://attacker.test','Content-Type':'application/json'},body:JSON.stringify({email:data.email,password:initial})}),env)).status,403);
 });
+
+test('Hosted 11-character default creates users without a typed password and requires first change',async()=>{
+ const env=environment(),password='Example123@!';
+ env.BOREAL_INITIAL_PASSWORD_HASH=await (await import('bcryptjs')).default.hash(password,12);
+ const data={name:'Default New',email:'new-default@example.test',role:'commercial',consultantName:'Default New'};
+ let response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),env);
+ assert.equal(response.status,201,await response.clone().text());
+ const user=(await response.json()).user;response=await signIn(env,user,password);assert.equal(response.status,200);assert.equal((await response.json()).user.mustChangePassword,true);
+ response=await worker.fetch(post('/api/auth/password',{currentPassword:password,password:personal},cookie(response)),env);assert.equal(response.status,200);
+ response=await worker.fetch(request('/api/users/default-password',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:reset})}),env);assert.equal(response.status,200);
+ await worker.fetch(request('/api/users'),env);
+ assert.equal(await (await import('bcryptjs')).default.compare(reset,env.sqlite.prepare('SELECT default_hash FROM auth_settings WHERE id=1').get().default_hash),true);
+});
