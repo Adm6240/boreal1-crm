@@ -1,7 +1,7 @@
 import {UserError,limitedBody} from './email.mjs';
 import {requireRole} from './users.mjs';
 
-const defaults={year:2026,generalTarget:3600000,superPercent:130,generalBonusPercent:100,superBonusPercent:200,annual:{'Felipe Henrique':2160000,'Danielle':1440000}};
+const defaults={year:2026,generalTarget:3600000,superPercent:130,generalBonusPercent:100,superBonusPercent:200,annual:{'FELIPE HENRIQUE ALMEIDA DE OLIVEIRA':2160000,'Danielle':1440000}};
 const number=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
 export async function readGoalSettings(env,user){
   requireRole(user,'admin','coordinator','commercial');

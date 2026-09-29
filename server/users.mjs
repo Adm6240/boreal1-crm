@@ -6,7 +6,7 @@ const ownerEmail='danielle.faria@borealtech.com.br';
 const normalizeEmail=value=>String(value||'').trim().toLowerCase();
 const hashToken=value=>digest(new TextEncoder().encode(value));
 const cookieName='__Host-boreal-session';
-const publicUser=row=>({id:row.id,userCode:row.user_code||row.id,email:row.email,name:row.name,role:row.role,roleName:roleNames[row.role],consultantName:row.consultant_name||'',active:!!row.active,mustChangePassword:!!row.must_change_password});
+const publicUser=row=>({id:row.id,userCode:row.user_code||row.id,email:row.email.includes('@')?row.email:'',name:row.name,role:row.role,roleName:roleNames[row.role],consultantName:row.consultant_name||'',active:!!row.active,mustChangePassword:!!row.must_change_password});
 const cookie=(token,age=28800)=>`${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${age}`;
 function sessionHeaders(token,age=28800){const headers=new Headers({'Content-Type':'application/json','Cache-Control':'no-store'});headers.append('Set-Cookie',cookie(token,age));headers.append('Set-Cookie',`${cookieName}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0`);return headers;}
 const tokenFrom=request=>request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';
@@ -41,18 +41,18 @@ async function ownerBootstrap(request,env){
 export async function currentUser(request,env){
  const token=tokenFrom(request);let row;
  if(token){row=await env.DB.prepare('SELECT u.* FROM app_users u JOIN app_sessions s ON s.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1').bind(await hashToken(token),Date.now()).first();}
- if(!row){const bootstrap=await ownerBootstrap(request,env);if(bootstrap)return {...publicUser(bootstrap),authId:bootstrap.id,bootstrap:true};throw new UserError('Entre com seu e-mail e senha.',401);}
+ if(!row){const bootstrap=await ownerBootstrap(request,env);if(bootstrap)return {...publicUser(bootstrap),authId:bootstrap.id,bootstrap:true};throw new UserError('Entre com seu e-mail ou ID e senha.',401);}
  return {...publicUser(row),authId:row.id};
 }
-export async function login(request,env){const data=await body(request),email=normalizeEmail(data.email);if(email.length>254||typeof data.password!=='string'||new TextEncoder().encode(data.password).length>72)throw new UserError('E-mail ou senha inválidos.',401);
+export async function login(request,env){const data=await body(request);let email=normalizeEmail(data.email);email=({manutencao:'manutenção',expedicao:'expedição'})[email]||email;if(email.length>254||typeof data.password!=='string'||new TextEncoder().encode(data.password).length>72)throw new UserError('E-mail, ID ou senha inválidos.',401);
  await ownerBootstrap(request,env);
  await throttle(env,'ip:'+await hashToken(request.headers.get('cf-connecting-ip')||request.headers.get('oai-authenticated-user-id')||'unknown'),50);
  await throttle(env,'email:'+await hashToken(email));
- const row=await env.DB.prepare('SELECT * FROM app_users WHERE email = ?').bind(email).first();
+ const matches=await env.DB.prepare('SELECT * FROM app_users WHERE lower(email) = ? OR lower(user_code) = ?').bind(email,email).all();const row=matches.results?.length===1?matches.results[0]:null;
  // A fixed dummy hash equalizes password checks for unregistered addresses.
  const hash=row?.password_hash||'$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW';
  const correct=await bcrypt.compare(data.password,hash);
- if(!correct||!row?.active||!row.password_hash)throw new UserError('E-mail ou senha inválidos.',401);
+ if(!correct||!row?.active||!row.password_hash)throw new UserError('E-mail, ID ou senha inválidos.',401);
  await env.DB.prepare('DELETE FROM auth_attempts WHERE key = ?').bind('email:'+await hashToken(email)).run();
  return sessionResponse(env,row);
 }
@@ -78,8 +78,8 @@ async function ensureDefaultPassword(env){
  ]);
 }
 export async function listUsers(env){await ensureDefaultPassword(env);const rows=await env.DB.prepare('SELECT * FROM app_users ORDER BY name COLLATE NOCASE').all();const settings=await env.DB.prepare('SELECT id FROM auth_settings WHERE id = 1').first();return {users:(rows.results||[]).map(publicUser),hasDefaultPassword:!!settings};}
-async function input(request){const data=await body(request),email=normalizeEmail(data.email),name=String(data.name||'').trim(),role=data.role,consultantName=String(data.consultantName||'').trim(),userCode=String(data.userCode||'').trim();
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||!name||name.length>160||!roles.has(role)||consultantName.length>160||userCode.length>60)throw new UserError('Informe nome, e-mail, ID e perfil válidos.');
+async function input(request){const data=await body(request),email=normalizeEmail(data.email||(['stock','maintenance','dispatch'].includes(data.role)?data.userCode:'')),name=String(data.name||'').trim(),role=data.role,consultantName=String(data.consultantName||'').trim(),userCode=String(data.userCode||'').trim();
+ if((!['stock','maintenance','dispatch'].includes(role)&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||!email||email.length>254||!name||name.length>160||!roles.has(role)||consultantName.length>160||userCode.length>60)throw new UserError('Informe nome, e-mail, ID e perfil válidos.');
  if(role==='commercial'&&!consultantName)throw new UserError('Informe o nome do consultor usado nas metas e pedidos.');
  return {email,name,role,consultantName,userCode,active:data.active!==false,password:data.password};}
 async function initialHash(env,password){await ensureDefaultPassword(env);if(password)return passwordHash(password);const setting=await env.DB.prepare('SELECT default_hash FROM auth_settings WHERE id = 1').first();if(!setting)throw new UserError('Defina uma senha inicial ou configure a senha padrão.');return setting.default_hash;}

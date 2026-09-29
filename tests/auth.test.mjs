@@ -84,3 +84,19 @@ test('Requested owner recovery is identity-bound, grants admin login once and pr
  response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,password:personal},session),env);assert.equal(response.status,200);
  assert.equal((await worker.fetch(loginRequest(),env)).status,401);
  });
+
+test('Sector migration creates ID logins with configured password and restricts APIs',async()=>{
+ const env=environment();
+ await worker.fetch(request('/api/users/default-password',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:initial})}),env);
+ env.sqlite.prepare('INSERT INTO goal_settings VALUES (?,?,?,?)').run(2026,JSON.stringify({annual:{'Felipe Henrique':2160000},generalTarget:4500000}),'fixture','2026-09-29');
+ const migration=(await import('node:fs')).readFileSync('drizzle/0006_sector_access.sql','utf8');env.sqlite.exec(migration);env.sqlite.exec(migration);
+ assert.equal(env.sqlite.prepare('SELECT count(*) AS n FROM app_users').get().n,4);
+ const config=JSON.parse(env.sqlite.prepare('SELECT payload FROM goal_settings').get().payload);assert.deepEqual(config.annual,{'FELIPE HENRIQUE ALMEIDA DE OLIVEIRA':2160000});assert.equal(config.generalTarget,4500000);
+ for(const [id,role] of [['Estoque','stock'],['Manutencao','maintenance'],['Expedição','dispatch']]){
+  const response=await worker.fetch(post('/api/auth/login',{email:id,password:initial}),env);assert.equal(response.status,200);const data=await response.clone().json();assert.equal(data.user.role,role);assert.equal(data.user.mustChangePassword,false);const session=cookie(response);
+  assert.equal((await worker.fetch(get('/api/orders/workflow',session),env)).status,200);
+  for(const path of ['/api/users','/api/clients','/api/coverage','/api/goals/config','/api/client-history?client=X&state=MG'])assert.equal((await worker.fetch(get(path,session),env)).status,403,path);
+  const other=role==='stock'?'dispatch':'stock';assert.equal((await worker.fetch(post('/api/orders/workflow/11111111-1111-4111-8111-111111111111',{module:other},session),env)).status,403);
+  assert.equal((await worker.fetch(post('/api/auth/logout',{},session),env)).status,200);assert.equal((await worker.fetch(get('/api/me',session),env)).status,401);
+ }
+});

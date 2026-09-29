@@ -69,6 +69,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/goals/config' && request.method==='PUT')return json(await saveGoalSettings(request,env,auth));
   const cepMatch=url.pathname.match(/^\/api\/cep\/([0-9]{8})$/);
   if(cepMatch && request.method==='GET'){
+    requireRole(auth,'admin','coordinator','commercial');
     let response;
     try{response=await fetch(`https://viacep.com.br/ws/${cepMatch[1]}/json/`,{signal:AbortSignal.timeout(6000)});}catch{throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);}
     if(!response.ok)throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);
@@ -78,7 +79,7 @@ async function api(request,env,url){
     return json({street:address.logradouro||'',district:address.bairro||'',city:address.localidade,state:address.uf});
   }
   if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env)});}
-  if(url.pathname==='/api/coverage' && request.method==='GET')return json(await listCoverage(env));
+  if(url.pathname==='/api/coverage' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listCoverage(env));}
   if(url.pathname==='/api/goals/actuals' && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial');
     const year=Number(url.searchParams.get('year'));
@@ -95,7 +96,7 @@ async function api(request,env,url){
   const clientMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
   if(clientMatch && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,clientMatch[1],ensureClient,user)});}
   if(url.pathname==='/api/client-orders' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');const orders=await listOrders(env,await lookupClient(env,context(url)));return json({orders:auth.role==='commercial'?orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):orders});}
-  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){const result=await listWorkflowOrders(env);return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
+  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
   const workflowMatch=url.pathname.match(/^\/api\/orders\/workflow\/([a-f0-9-]{36})$/);
   if(workflowMatch && request.method==='POST'){
     const actionModule={stock:'stock',maintenance:'maintenance',dispatch:'dispatch'}[auth.role];

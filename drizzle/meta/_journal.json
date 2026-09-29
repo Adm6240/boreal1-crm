@@ -43,6 +43,13 @@
       "when": 1790621641962,
       "tag": "0005_sweet_the_renegades",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1790680800000,
+      "tag": "0006_sector_access",
+      "breakpoints": true
     }
   ]
 }

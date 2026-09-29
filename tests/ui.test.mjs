@@ -278,7 +278,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   assert.equal(doc.querySelector('.detail-status.lost'),null);assert.equal(doc.getElementById('generateOrderBtn').textContent,'Gerar pedido');
   doc.getElementById('generateOrderBtn').focus();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
-  assert.match(doc.getElementById('orderAutoFields').textContent,/Arte de Limpar Ltda/);assert.match(doc.getElementById('orderAutoFields').textContent,/Felipe Henrique/);
+  assert.match(doc.getElementById('orderAutoFields').textContent,/Arte de Limpar Ltda/);assert.match(doc.getElementById('orderAutoFields').textContent,/FELIPE HENRIQUE ALMEIDA DE OLIVEIRA/);
   assert.equal(doc.getElementById('orderSoftware').value,'Não cadastrado');assert.equal(doc.getElementById('orderSoftware').readOnly,true);
   assert.equal(doc.getElementById('orderMovement').value,'');assert.equal(doc.getElementById('orderValue').value,'');
   doc.getElementById('orderMovement').value='Locação com compras (CL200)';doc.getElementById('orderMovement').dispatchEvent(new window.Event('change',{bubbles:true}));
@@ -299,7 +299,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   assert.ok(doc.getElementById('workflowForm').elements.namedItem('orderRef'));
   doc.getElementById('workflowClose').click();
   await until(()=>doc.getElementById('goalRealized').textContent.includes('12.346'));
-  assert.match(doc.getElementById('sellerGoals').textContent,/Felipe Henrique.*12\.346/);
+  assert.match(doc.getElementById('sellerGoals').textContent,/FELIPE HENRIQUE ALMEIDA DE OLIVEIRA.*12\.346/);
   assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);page.dom.window.close();
   page=await createPage(env);const next=page.doc;
   next.querySelector('[data-view="activities"]').click();next.querySelector('[data-open-activity="1"]').click();await until(()=>next.querySelector('[data-open-order]'));next.querySelector('[data-open-order]').click();await until(()=>!next.getElementById('orderFields').disabled);
@@ -390,4 +390,20 @@ test('Screenshot activity keeps its corrected project across cards, editor, orde
 
 test('Order amount formats reais during typing without changing the numeric value',async()=>{
  const page=await createPage(environment());try{const {doc,window}=page;const input=doc.getElementById('orderValue');input.value='500000';input.setSelectionRange(6,6);input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$500.000,00');assert.equal(input.selectionStart,input.value.indexOf(','));input.value='1234,56';input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$1.234,56');}finally{page.dom.window.close();}
+});
+
+test('Sector accounts open only their own page and keep logout available',async()=>{
+ for(const role of ['stock','maintenance','dispatch']){
+  const env=environment();env.sqlite.prepare('UPDATE app_users SET role=?').run(role);
+  const page=await createPage(env),{doc,window}=page;
+  try{
+   assert.deepEqual([...doc.querySelectorAll('.sidebar [data-view]')].filter(n=>!n.hidden).map(n=>n.dataset.view),[role]);
+   assert.equal(doc.querySelector('.view.active').id,role);
+   assert.equal(doc.getElementById('globalSearch').closest('label').hidden,true);
+   window.switchView('overview');assert.equal(doc.querySelector('.view.active').id,role);
+   assert.ok(doc.querySelector('.header-actions .auth-logout'));
+   await window.BorealGeo.refresh();await window.BorealOrderFlow.refresh();await new Promise(resolve=>setTimeout(resolve,100));
+   assert.deepEqual(page.errors,[]);
+  }finally{window.close();}
+ }
 });
