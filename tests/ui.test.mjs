@@ -18,6 +18,22 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   await window.BorealAuth.ready;await window.BorealGoalsReady;
   return {dom,window,errors,doc:window.document};
 }
+test('Commercial requests keep the authenticated consultant from activity through order generation',async()=>{
+  const env=environment(),id='67dac2fe-2030-422e-ba97-0c0ab4710f4e',token='nicholas-session',now='2026-09-29T12:00:00.000Z';
+  env.sqlite.prepare('INSERT INTO app_users (id,user_code,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,0,1,?,?,?)').run(id,'Nicholas','nicholas.penha@borealtech.com.br','Nicholas','commercial','Nicholas','test-hash','test',now,now);
+  env.sqlite.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) VALUES (?,?,?)').run(createHash('sha256').update(token).digest('hex'),id,Date.now()+3600000);
+  const page=await createPage(env,{},token),{doc,window}=page;
+  try{
+    doc.querySelector('[data-view="activities"]').click();doc.getElementById('newActivityBtn').click();
+    assert.equal(doc.getElementById('activityOwner').value,'Nicholas');assert.equal(doc.getElementById('activityOwner').disabled,true);
+    doc.getElementById('activitySubject').value='Teste Nicholas';doc.getElementById('activityClient').value='Cliente Nicholas';doc.getElementById('activityProject').value='Projeto Nicholas';
+    doc.querySelector('#activityEditorForm button[type="submit"]').click();
+    const created=JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(record=>record.subject==='Teste Nicholas');assert.equal(created.owner,'Nicholas');
+    doc.querySelector('[data-open-activity="1"]').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
+    assert.match(doc.getElementById('orderAutoFields').textContent,/ConsultorNicholas/);assert.doesNotMatch(doc.getElementById('orderAutoFields').textContent,/Felipe Henrique/);
+    assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
 test('Navigation separates CRM from order management and opens each new area',async()=>{
   const page=await createPage(environment()),{doc}=page;
   const nav=doc.querySelector('.sidebar-nav'),divider=nav.querySelector('[role="separator"]');
