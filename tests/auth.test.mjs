@@ -11,7 +11,7 @@ async function signIn(env,user,password=initial){return worker.fetch(post('/api/
 async function activate(env,user){let response=await signIn(env,user);assert.equal(response.status,200);response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,password:personal},cookie(response)),env);assert.equal(response.status,200,await response.clone().text());return cookie(response);}
 test('Email login forces initial password change; reset and deactivation invalidate sessions',async()=>{
  const env=environment(),user=await create(env);assert.ok(user.id);assert.equal(user.mustChangePassword,true);assert.equal(user.passwordHash,undefined);assert.equal(env.sqlite.prepare('SELECT password_hash FROM app_users WHERE id=?').get(user.id).password_hash.startsWith('$2b$12$'),true);
- assert.equal((await signIn(env,user,'wrong')).status,401);let response=await signIn(env,user);const temporary=cookie(response);assert.match(response.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);
+ assert.equal((await signIn(env,user,'wrong')).status,401);let response=await signIn(env,user);const temporary=cookie(response);assert.match(response.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=None; Partitioned/);
  assert.equal((await worker.fetch(get('/api/orders/workflow',temporary),env)).status,403);
  const session=await activate(env,user);assert.equal((await worker.fetch(get('/api/orders/workflow',session),env)).status,200);assert.equal((await worker.fetch(get('/api/me',temporary),env)).status,401);
  response=await worker.fetch(request('/api/users/'+user.id+'/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:reset})}),env);assert.equal(response.status,200);assert.equal((await worker.fetch(get('/api/me',session),env)).status,401);assert.equal((await signIn(env,user,personal)).status,401);
@@ -62,3 +62,14 @@ test('Hosted 11-character default creates users without a typed password and req
  await worker.fetch(request('/api/users'),env);
  assert.equal(await (await import('bcryptjs')).default.compare(reset,env.sqlite.prepare('SELECT default_hash FROM auth_settings WHERE id=1').get().default_hash),true);
 });
+
+ test('First access may retain the verified initial password and logout revokes the session',async()=>{
+ const env=environment(),user=await create(env);let response=await signIn(env,user);const first=cookie(response);
+ response=await worker.fetch(post('/api/auth/password',{currentPassword:'wrong',keepCurrent:true},first),env);assert.equal(response.status,403);
+ response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,keepCurrent:true},first),env);assert.equal(response.status,200,await response.clone().text());const session=cookie(response);assert.equal((await response.json()).user.mustChangePassword,false);
+ assert.equal((await worker.fetch(get('/api/orders/workflow',session),env)).status,200);
+ assert.equal((await worker.fetch(get('/api/me',first),env)).status,401);
+ response=await worker.fetch(post('/api/auth/logout',{},session),env);assert.equal(response.status,200);assert.match(response.headers.get('set-cookie'),/Partitioned; Max-Age=0/);
+ assert.equal((await worker.fetch(get('/api/me',session),env)).status,401);
+ assert.equal((await signIn(env,user)).status,200);
+ });

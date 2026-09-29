@@ -8,15 +8,15 @@ Somente a identidade encaminhada e verificada da proprietária pode iniciar o pr
 
 Configurações → Usuários permite adicionar, editar, desativar, definir ID, e-mail, perfil, nome de consultor e senha inicial. Desativar mantém a autoria/histórico. As contas de Felipe, Viviane, consultores e setores precisam ser cadastradas com seus e-mails reais; nenhuma identidade foi presumida. Para Viviane gerenciar usuários, selecionar Administrador; Coordenação comercial permite editar CRM e metas, mas não administrar contas nem movimentar a operação.
 
-A senha padrão é configurável e guardada somente como hash. Novos usuários e redefinições exigem troca no próximo login. A redefinição é feita por outro administrador; o usuário pode alterar a própria senha na aba Conta. Não há envio automático de recuperação por e-mail.
+A senha padrão é configurável e guardada somente como hash. Novos usuários e redefinições exigem confirmação no próximo login, com opção de manter a senha atual ou definir outra. A redefinição é feita por outro administrador; o usuário pode alterar a própria senha na aba Conta. Não há envio automático de recuperação por e-mail.
 
 ## Segurança e permissões
 
 - Hash bcrypt com custo 12; mínimo de 11 caracteres e limite explícito de 72 bytes, sem truncamento silencioso.
-- Sessão opaca de 256 bits, guardada no banco por SHA-256, cookie Secure/HttpOnly/SameSite=Strict e duração máxima de 8 horas.
+- Sessão opaca de 256 bits, guardada no banco por SHA-256, cookie Secure/HttpOnly/SameSite=None e Partitioned e duração máxima de 8 horas.
 - Limite de tentativas por e-mail e origem de rede; mutações verificam a origem.
 - Troca/redefinição de senha e desativação encerram sessões. Alteração de e-mail/perfil também invalida sessões.
-- Todas as APIs de dados exigem sessão ativa e troca da senha inicial concluída.
+- Todas as APIs de dados exigem sessão ativa e confirmação da senha inicial concluída.
 - Comercial: CRM editável; configuração de metas e realizado individual filtrados no servidor; resultado geral agregado; próprios pedidos em consulta operacional. A autoria comercial dos novos pedidos é definida pelo perfil autenticado.
 - Estoque, Manutenção e Expedição: leitura dos pedidos, ações somente do próprio setor. Sem acesso às APIs de CRM, usuários ou metas.
 - Administrador: usuários, CRM, metas e operação. Coordenação comercial: CRM e metas, sem ações operacionais.

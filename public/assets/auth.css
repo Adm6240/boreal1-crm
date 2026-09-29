@@ -8,3 +8,5 @@
 .auth-gate-card form{display:grid;gap:16px;text-align:left}.auth-gate-card label{display:grid;gap:7px;font-size:14px}.auth-gate-card input{width:100%;padding:12px;border:1px solid #cbd7e7;border-radius:8px;font:inherit}.auth-gate-card img{object-fit:contain;margin-bottom:20px}.auth-gate-card button{min-height:42px}.user-form label,.user-row button,.user-form-status{font-size:14px}.user-form p{color:#526780}.user-row{flex-wrap:wrap;gap:12px}.user-row .user-actions{display:flex;gap:8px;margin-left:auto}.user-row small{display:block}.users-list{margin-bottom:24px}#usersStatus,#userFormStatus{color:#365571}details{margin:24px 0}summary{cursor:pointer;font-weight:600}
 
 body[data-auth="locked"] > :not(#authGate){display:none!important}
+
+#headerLogout{min-width:64px;min-height:40px;font-size:14px;flex-shrink:0}#authGate{overflow:auto}.auth-gate-card{margin:auto}

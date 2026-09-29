@@ -7,14 +7,15 @@ const normalizeEmail=value=>String(value||'').trim().toLowerCase();
 const hashToken=value=>digest(new TextEncoder().encode(value));
 const cookieName='__Host-boreal-session';
 const publicUser=row=>({id:row.id,userCode:row.user_code||row.id,email:row.email,name:row.name,role:row.role,roleName:roleNames[row.role],consultantName:row.consultant_name||'',active:!!row.active,mustChangePassword:!!row.must_change_password});
-const cookie=(token,age=28800)=>`${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
+const cookie=(token,age=28800)=>`${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${age}`;
+function sessionHeaders(token,age=28800){const headers=new Headers({'Content-Type':'application/json','Cache-Control':'no-store'});headers.append('Set-Cookie',cookie(token,age));headers.append('Set-Cookie',`${cookieName}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0`);return headers;}
 const tokenFrom=request=>request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';
 export function requireRole(user,...allowed){if(!allowed.includes(user.role))throw new UserError('Seu perfil não tem permissão para esta ação.',403);}
 async function body(request){if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,8192)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Dados inválidos.');}}
 function validPassword(value){if(typeof value!=='string'||value.length<11||new TextEncoder().encode(value).length>72)throw new UserError('Use uma senha de pelo menos 11 caracteres e no máximo 72 bytes.');return value;}
 async function passwordHash(value){return bcrypt.hash(validPassword(value),12);}
 async function throttle(env,key,limit=10){const now=Date.now();const row=await env.DB.prepare('INSERT INTO auth_attempts (key,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN expires_at < ? THEN 1 ELSE attempts + 1 END, expires_at = CASE WHEN expires_at < ? THEN ? ELSE expires_at END RETURNING attempts').bind(key,now+900000,now,now,now+900000).first();if(row.attempts>limit)throw new UserError('Muitas tentativas. Aguarde 15 minutos e tente novamente.',429);}
-async function sessionResponse(env,row){const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');const inserted=await env.DB.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) SELECT ?,id,? FROM app_users WHERE id = ? AND password_hash = ? AND active = 1 RETURNING token_hash').bind(await hashToken(token),Date.now()+28800000,row.id,row.password_hash).first();if(!inserted)throw new UserError('Seu acesso mudou. Entre novamente.',401);return new Response(JSON.stringify({user:publicUser(row)}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token)}});}
+async function sessionResponse(env,row){const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');const inserted=await env.DB.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) SELECT ?,id,? FROM app_users WHERE id = ? AND password_hash = ? AND active = 1 RETURNING token_hash').bind(await hashToken(token),Date.now()+28800000,row.id,row.password_hash).first();if(!inserted)throw new UserError('Seu acesso mudou. Entre novamente.',401);return new Response(JSON.stringify({user:publicUser(row)}),{headers:sessionHeaders(token)});}
 async function ownerBootstrap(request,env){
  const authId=request.headers.get('oai-authenticated-user-id');
  if(!authId||normalizeEmail(request.headers.get('oai-authenticated-user-email'))!==ownerEmail)return null;
@@ -40,11 +41,12 @@ export async function login(request,env){const data=await body(request),email=no
  await env.DB.prepare('DELETE FROM auth_attempts WHERE key = ?').bind('email:'+await hashToken(email)).run();
  return sessionResponse(env,row);
 }
-export async function logout(request,env){const token=tokenFrom(request);if(token)await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash = ?').bind(await hashToken(token)).run();return new Response('{}',{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie('',0)}});}
+export async function logout(request,env){const token=tokenFrom(request);if(token)await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash = ?').bind(await hashToken(token)).run();return new Response('{}',{headers:sessionHeaders('',0)});}
 export async function changePassword(request,env,actor){const data=await body(request),row=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(actor.id).first();
  await throttle(env,'change:'+actor.id);
  if(!actor.bootstrap && !(typeof data.currentPassword==='string'&&await bcrypt.compare(data.currentPassword,row.password_hash)))throw new UserError('A senha atual não confere.',403);
- if(row.password_hash&&await bcrypt.compare(validPassword(data.password),row.password_hash))throw new UserError('Escolha uma senha diferente da inicial ou atual.');
+ if(data.keepCurrent===true){if(actor.bootstrap||!row.must_change_password)throw new UserError('Esta opção está disponível somente no primeiro acesso.');data.password=data.currentPassword;}
+ if(row.password_hash&&!row.must_change_password&&await bcrypt.compare(validPassword(data.password),row.password_hash))throw new UserError('Escolha uma senha diferente da atual.');
  const hash=await passwordHash(data.password);
  const changed=await env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ? AND password_hash IS ? RETURNING id').bind(hash,new Date().toISOString(),actor.id,row.password_hash).first();
  if(!changed)throw new UserError('Seu acesso mudou. Entre novamente.',409);

@@ -376,3 +376,7 @@ test('Commercial UI shows only own goal and read-only workflow; administrator us
  const commercial=await createPage(env,{},'fixture-commercial-session');try{const d=commercial.doc;assert.equal(d.getElementById('authGate').hidden,true);assert.match(d.querySelector('.header-actions').textContent,/Nicholas/);assert.equal(d.querySelector('[data-settings-tab="users"]').hidden,true);assert.equal(d.querySelector('[data-settings-tab="goals"]').hidden,true);assert.match(d.getElementById('sellerGoals').textContent,/Nicholas/);assert.doesNotMatch(d.getElementById('sellerGoals').textContent,/Danielle|Felipe/);assert.equal(commercial.window.BorealAuth.canWorkflow('stock'),false);assert.equal(d.getElementById('activityOwner').value,'Nicholas');assert.deepEqual(commercial.errors,[]);await commercial.window.BorealGeo.refresh();}finally{commercial.dom.window.close();}
  }finally{admin.dom.window.close();}
 });
+
+test('Header logout locks the app and displays login without a reload',async()=>{
+ const page=await createPage(environment());try{const {doc}=page;const button=doc.getElementById('headerLogout');assert.equal(button.textContent,'Sair');button.click();await until(()=>doc.body.dataset.auth==='locked');assert.equal(doc.getElementById('authGate').hidden,false);assert.equal(doc.getElementById('loginForm').hidden,false);assert.match(doc.getElementById('authMessage').textContent,/saiu/);assert.deepEqual(page.errors,[]);}finally{page.dom.window.close();}
+});
