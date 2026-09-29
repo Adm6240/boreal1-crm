@@ -65,6 +65,7 @@
   function showStatus(message,error=false){status.textContent=message;status.classList.toggle('error',error);}
   function setBusy(value){busy=value;fields.disabled=value;['saveClientOrder','closeClientOrder','cancelClientOrder','reloadClientOrder'].forEach(id=>el(id).disabled=value);form.setAttribute('aria-busy',String(value));}
   function projectForRecord(record){
+    if(typeof activityProjectName==='function')return activityProjectName(record);
     const subject=String(record.subject||'').trim();
     // Some activities inherited another project's label when they were created.
     // A distinct project title in the activity identifies its opportunity.
@@ -145,7 +146,7 @@
   form.addEventListener('input',event=>{if(event.target!==projectSelect)projectSelect.disabled=true;});
   el('orderAddEquipment').onclick=()=>{const row=addItem('equipment');if(row){dirty=true;projectSelect.disabled=true;row.querySelector('[data-field="description"]').focus();}};
   el('orderAddAccessory').onclick=()=>{const row=addItem('accessory');if(row){dirty=true;projectSelect.disabled=true;row.querySelector('[data-field="description"]').focus();}};
-  el('orderValue').addEventListener('input',event=>event.target.setCustomValidity(''));
+  el('orderValue').addEventListener('input',event=>{const input=event.target;input.setCustomValidity('');const raw=input.value,position=input.selectionStart??raw.length,value=parseOrderValue(raw);if(value==null||!raw.trim())return;const tokens=raw.slice(0,position).replace(/[^0-9,]/g,'').length;input.value=money(value);let count=0,caret=input.value.indexOf(' ')+1;for(let i=0;i<input.value.length;i++){if(/[0-9,]/.test(input.value[i]))count++;if(count===tokens&&tokens>0){caret=i+1;break;}}input.setSelectionRange(caret,caret);});
   el('orderValue').addEventListener('blur',event=>{const value=parseOrderValue(event.target.value);if(value!=null)event.target.value=money(value);});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy || !current || !snapshot || !form.reportValidity())return;

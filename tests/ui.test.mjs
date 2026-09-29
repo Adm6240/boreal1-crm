@@ -142,7 +142,7 @@ test('Client detail keeps several projects together and filters today, tomorrow 
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   doc.getElementById('detailNewActivity').click();
   assert.equal(doc.getElementById('activityClient').value,'Arte de Limpar Ltda');
-  assert.equal(doc.getElementById('activityProject').value,'Locação 02 DT-40');
+  assert.equal(doc.getElementById('activityProject').value,'');
   assert.ok([...doc.querySelectorAll('#clientProjectOptions option')].some(option=>option.value==='Locação 02 DT-40'));
   doc.getElementById('activitySubject').value='Apresentar outro equipamento';
   doc.getElementById('activityProject').value='Novo projeto 02';
@@ -176,10 +176,10 @@ test('Gerar pedido separates active projects whose activities inherited the same
   const env=environment(),page=await createPage(env),{doc,window}=page;
   try{
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
-  doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';
+  doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';doc.getElementById('activityProject').value='Projeto XM7-40';
   doc.querySelector('#activityEditorForm button[type="submit"]').click();
   doc.getElementById('detailNewActivity').click();doc.getElementById('activitySubject').value='Projeto 100 XM7-40 - Rio de Janeiro';
-  assert.equal(doc.getElementById('activityProject').value,'Projeto XM7-40');
+  assert.equal(doc.getElementById('activityProject').value,'');doc.getElementById('activityProject').value='Projeto 100 XM7-40 - Rio de Janeiro';
   doc.querySelector('#activityEditorForm button[type="submit"]').click();
   doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
   assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,'Projeto 100 XM7-40 - Rio de Janeiro');
@@ -213,10 +213,10 @@ test('Every open client activity appears separately; next due project and comple
     doc.querySelector('[data-view="activities"]').click();
     assert.equal(doc.querySelector('[data-activity-date="Para fazer"]').classList.contains('active'),true);
     doc.querySelector('[data-open-activity="1"]').click();
-    doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';
+    doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';doc.getElementById('activityProject').value='Projeto XM7-40';
     doc.querySelector('#activityEditorForm button[type="submit"]').click();
     for(const [subject,offset] of [['Projeto 100 XM7-40 - RJ',1],['Enviar proposta',2]]){
-      doc.getElementById('detailNewActivity').click();doc.getElementById('activitySubject').value=subject;
+      doc.getElementById('detailNewActivity').click();doc.getElementById('activitySubject').value=subject;doc.getElementById('activityProject').value='Projeto 100 XM7-40 - RJ';
       doc.getElementById('activityDate').value=window.eval(`isoWithOffset(${offset})`);
       doc.querySelector('#activityEditorForm button[type="submit"]').click();
     }
@@ -379,4 +379,15 @@ test('Commercial UI shows only own goal and read-only workflow; administrator us
 
 test('Header logout locks the app and displays login without a reload',async()=>{
  const page=await createPage(environment());try{const {doc}=page;const button=doc.getElementById('headerLogout');assert.equal(button.textContent,'Sair');button.click();await until(()=>doc.body.dataset.auth==='locked');assert.equal(doc.getElementById('authGate').hidden,false);assert.equal(doc.getElementById('loginForm').hidden,false);assert.match(doc.getElementById('authMessage').textContent,/saiu/);assert.deepEqual(page.errors,[]);}finally{page.dom.window.close();}
+});
+
+test('Screenshot activity keeps its corrected project across cards, editor, order and reload',async()=>{
+ const env=environment();const initial=await createPage(env);let records=JSON.parse(initial.window.eval('JSON.stringify(activityRecords)'));initial.dom.window.close();
+ records.push({...records[0],id:990,subject:'100 XM7',description:'teste integração',date:records[0].date});
+ let storage={'boreal-activities-v1':JSON.stringify(records)};
+ for(let pass=0;pass<2;pass++){const page=await createPage(env,storage);try{const {doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="990"]').click();assert.equal(doc.querySelector('[data-focus-id="990"] .client-focus-project').textContent,'Projeto 100 XM7-40');assert.equal(doc.querySelector('[data-focus-id="1"] .client-focus-project').textContent,'Locação 02 DT-40');doc.querySelector('[data-edit-focus="990"]').click();assert.equal(doc.getElementById('activityProject').value,'Projeto 100 XM7-40');doc.getElementById('cancelActivityEditor').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,'Projeto 100 XM7-40');storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};}finally{page.dom.window.close();}}
+});
+
+test('Order amount formats reais during typing without changing the numeric value',async()=>{
+ const page=await createPage(environment());try{const {doc,window}=page;const input=doc.getElementById('orderValue');input.value='500000';input.setSelectionRange(6,6);input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$500.000,00');assert.equal(input.selectionStart,input.value.indexOf(','));input.value='1234,56';input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$1.234,56');}finally{page.dom.window.close();}
 });

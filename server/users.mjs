@@ -21,6 +21,20 @@ async function ownerBootstrap(request,env){
  if(!authId||normalizeEmail(request.headers.get('oai-authenticated-user-email'))!==ownerEmail)return null;
  const now=new Date().toISOString();
  await env.DB.prepare('INSERT INTO app_users (id,email,name,role,consultant_name,auth_user_id,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING').bind(crypto.randomUUID(),ownerEmail,'Danielle de Faria Lopes','admin','Danielle',authId,1,'site-owner',now,now).run();
+ // One-time owner-authorized recovery, bound to the verified platform identity.
+ const recoveryHash=env.BOREAL_OWNER_RECOVERY_HASH;
+ if(recoveryHash&&/^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/.test(recoveryHash)){
+  const pending=await env.DB.prepare('SELECT default_hash FROM auth_settings WHERE id = 3').first();
+  const owner=await env.DB.prepare('SELECT id,auth_user_id FROM app_users WHERE email = ?').bind(ownerEmail).first();
+  if(pending?.default_hash!==recoveryHash&&owner?.auth_user_id===authId){
+   await env.DB.batch([
+    env.DB.prepare('UPDATE app_users SET password_hash = ?, role = ?, active = 1, must_change_password = 0, updated_at = ? WHERE id = ? AND auth_user_id = ?').bind(recoveryHash,'admin',now,owner.id,authId),
+    env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(owner.id),
+    env.DB.prepare('DELETE FROM auth_attempts WHERE key IN (?,?)').bind('email:'+await hashToken(ownerEmail),'change:'+owner.id),
+    env.DB.prepare('INSERT INTO auth_settings (id,default_hash) VALUES (3,?) ON CONFLICT(id) DO UPDATE SET default_hash = excluded.default_hash').bind(recoveryHash)
+   ]);
+  }
+ }
  const row=await env.DB.prepare('SELECT * FROM app_users WHERE email = ?').bind(ownerEmail).first();
  return row.active&&!row.password_hash&&row.auth_user_id===authId?row:null;
 }
@@ -31,6 +45,7 @@ export async function currentUser(request,env){
  return {...publicUser(row),authId:row.id};
 }
 export async function login(request,env){const data=await body(request),email=normalizeEmail(data.email);if(email.length>254||typeof data.password!=='string'||new TextEncoder().encode(data.password).length>72)throw new UserError('E-mail ou senha inválidos.',401);
+ await ownerBootstrap(request,env);
  await throttle(env,'ip:'+await hashToken(request.headers.get('cf-connecting-ip')||request.headers.get('oai-authenticated-user-id')||'unknown'),50);
  await throttle(env,'email:'+await hashToken(email));
  const row=await env.DB.prepare('SELECT * FROM app_users WHERE email = ?').bind(email).first();

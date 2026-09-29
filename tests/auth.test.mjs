@@ -73,3 +73,14 @@ test('Hosted 11-character default creates users without a typed password and req
  assert.equal((await worker.fetch(get('/api/me',session),env)).status,401);
  assert.equal((await signIn(env,user)).status,200);
  });
+
+test('Requested owner recovery is identity-bound, grants admin login once and preserves subsequent passwords',async()=>{
+ const env=environment({emptyUsers:true});await worker.fetch(request('/api/me'),env);
+ env.BOREAL_OWNER_RECOVERY_HASH=await (await import('bcryptjs')).default.hash(initial,12);
+ const loginRequest=()=>request('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'danielle.faria@borealtech.com.br',password:initial})});
+ assert.equal((await worker.fetch(post('/api/auth/login',{email:'danielle.faria@borealtech.com.br',password:initial}),env)).status,401);
+ let response=await worker.fetch(loginRequest(),env);assert.equal(response.status,200,await response.clone().text());const session=cookie(response);const user=(await response.json()).user;assert.equal(user.role,'admin');assert.equal(user.mustChangePassword,false);
+ assert.equal((await worker.fetch(get('/api/users',session),env)).status,200);
+ response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,password:personal},session),env);assert.equal(response.status,200);
+ assert.equal((await worker.fetch(loginRequest(),env)).status,401);
+ });
