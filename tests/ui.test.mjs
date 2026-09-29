@@ -7,10 +7,10 @@ import worker from '../server/index.mjs';
 import {environment,eml,upload,request} from './helpers.mjs';
 
 async function until(check){for(let i=0;i<300;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
-async function createPage(env,savedStorage={},sessionToken="fixture-admin-session"){
+async function createPage(env,savedStorage={},sessionToken="fixture-admin-session",hostname='boreal.test'){
   const errors=[];const virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError',error=>errors.push(error.message));
   const html=fs.readFileSync('public/index.html','utf8');const scriptPaths=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(match=>match[1]);
-  const dom=new JSDOM(html.replace(/<script src="[^"]+"><\/script>/g,''),{url:'https://boreal.test/',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole});
+  const dom=new JSDOM(html.replace(/<script src="[^"]+"><\/script>/g,''),{url:`https://${hostname}/`,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole});
   const {window}=dom;window.structuredClone=structuredClone;window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;window.AbortController=AbortController;window.scrollTo=()=>{};
   for(const [key,value] of Object.entries(savedStorage))window.localStorage.setItem(key,value);
   window.fetch=async(input,options={})=>{const url=new URL(input,window.location.href);const headers=new Headers(options.headers || {});headers.set('cookie','__Host-boreal-session='+sessionToken);headers.set('oai-authenticated-user-id','authorized-test-user');headers.set('oai-authenticated-user-email','danielle.faria@borealtech.com.br');const response=await worker.fetch(new Request(url,{...options,headers}),env);const blob=response.blob.bind(response);response.blob=async()=>new window.Blob([await (await blob()).arrayBuffer()],{type:response.headers.get('content-type')});return response;};
@@ -407,4 +407,19 @@ test('Sector accounts open only their own page and keep logout available',async(
    assert.deepEqual(page.errors,[]);
   }finally{window.close();}
  }
+});
+
+test('Published beta starts without demonstration clients, opportunities or activities',async()=>{
+ const env=environment(),legacy={'boreal-activities-v1':JSON.stringify([{id:1,client:'Cliente de demonstração'}])};
+ const page=await createPage(env,legacy,'fixture-admin-session','boreal-workstation.example');
+ try{
+  const {doc,window}=page;
+  assert.equal(window.deals?.length||0,0);
+  assert.equal(window.clients?.length||0,0);
+  assert.equal(doc.querySelectorAll('.deal-card').length,0);
+  assert.equal(doc.querySelectorAll('#clientRows tr[data-edit-legacy]').length,0);
+  assert.equal(doc.querySelectorAll('#taskRows .activity-table-row').length,0);
+  assert.equal(window.localStorage.getItem('boreal-beta-clean-v1'),'2026-09-29');
+  assert.equal(window.localStorage.getItem('boreal-activities-v1'),null);
+ }finally{page.dom.window.close();}
 });
