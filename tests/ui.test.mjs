@@ -390,7 +390,10 @@ test('Screenshot activity keeps its corrected project across cards, editor, orde
 });
 
 test('Order amount formats reais during typing without changing the numeric value',async()=>{
- const page=await createPage(environment());try{const {doc,window}=page;const input=doc.getElementById('orderValue');input.value='500000';input.setSelectionRange(6,6);input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$500.000,00');assert.equal(input.selectionStart,input.value.indexOf(','));input.value='1234,56';input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$1.234,56');}finally{page.dom.window.close();}
+ const page=await createPage(environment());try{const {doc,window}=page;const input=doc.getElementById('orderValue');input.value='500000';input.setSelectionRange(6,6);input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$500.000,00');assert.equal(input.selectionStart,input.value.indexOf(','));input.value='1234,56';input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$1.234,56');
+ const type=digits=>{input.value='';for(const digit of digits){const start=input.selectionStart??input.value.length,end=input.selectionEnd??start;input.value=input.value.slice(0,start)+digit+input.value.slice(end);input.setSelectionRange(start+1,start+1);input.dispatchEvent(new window.Event('input',{bubbles:true}));}};
+ type('1100000000');assert.equal(input.value.replace(/\s/g,''),'R$1.100.000.000,00');assert.equal(input.selectionStart,input.value.indexOf(','));
+ }finally{page.dom.window.close();}
 });
 
 test('Sector accounts open only their own page and keep logout available',async()=>{

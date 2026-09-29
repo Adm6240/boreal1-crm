@@ -8,8 +8,9 @@
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   function parseOrderValue(raw){
     const value=String(raw||'').trim().replace(/^R\$\s*/i,'').replace(/\s/g,'');
-    if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(value))return null;
-    const [whole,cents='']=value.split(','),amount=Number(whole.replace(/\./g,''))+Number(cents.padEnd(2,'0'))/100;
+    const normalized=value.replace(/\./g,'');
+    if(!/^\d+(?:,\d{1,2})?$/.test(normalized))return null;
+    const [whole,cents='']=normalized.split(','),amount=Number(whole)+Number(cents.padEnd(2,'0'))/100;
     return Number.isFinite(amount)&&amount<=1e12?Math.round(amount*100)/100:null;
   }
   const states='AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
