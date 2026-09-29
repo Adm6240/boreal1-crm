@@ -202,6 +202,7 @@ test('Gerar pedido separates active projects whose activities inherited the same
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,2);
   const saved=env.sqlite.prepare('SELECT payload FROM client_orders').all().map(row=>JSON.parse(row.payload).snapshot.project);
   assert.deepEqual(new Set(saved),new Set(['Projeto XM7-40','Projeto 100 XM7-40 - Rio de Janeiro']));
+  await window.BorealGeo.refresh();await window.BorealGoals.refresh();
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
   assert.deepEqual(page.errors,[]);
   }finally{page.dom.window.close();}
