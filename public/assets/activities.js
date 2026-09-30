@@ -34,6 +34,8 @@ function setActivityOwnerValue(value,locked=false){
   owner.value=name;owner.disabled=locked;
 }
 function updateActivityClientOptions(){const profiles=window.BorealClients?.all?.()||[];document.getElementById('activityClientOptions').innerHTML=profiles.map(profile=>`<option value="${safe(profile.legalName)}"></option>`).join('')}
+function linkActivityClients(){const profiles=window.BorealClients?.all?.()||[];let changed=false;for(const record of activityRecords){const sameName=profiles.filter(profile=>normalizeOwnerValue(profile.legalName)===normalizeOwnerValue(record.client)),profile=profiles.find(item=>item.id===record.clientProfileId)||sameName.find(item=>item.state===record.state)||(sameName.length===1?sameName[0]:null);if(!profile)continue;const linked={clientProfileId:profile.id,state:profile.state,segment:profile.segment||record.segment||'Não informado',software:profile.software||record.software||null,contact:profile.commercial?.name||record.contact||'',email:profile.commercial?.email||record.email||'',phone:profile.commercial?.phone||record.phone||'',organization:profile.tradeName||profile.legalName};if(Object.entries(linked).some(([field,value])=>record[field]!==value)){Object.assign(record,linked);changed=true;}}if(changed){persistActivities();renderActivities();}updateActivityClientOptions();return changed}
+window.BorealLinkActivityClients=linkActivityClients;
 async function loadActivityOwners(){
   const current=signedInActivityOwner(),filter=document.getElementById('activityOwnerFilter'),owner=document.getElementById('activityOwner');let names=current?[current]:[];
   try{const response=await fetch('/api/consultants');if(response.ok){const data=await response.json();if(Array.isArray(data.consultants))names=data.consultants;}}catch{}
