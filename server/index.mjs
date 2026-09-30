@@ -4,7 +4,7 @@ import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
 import {listProfiles,saveProfile} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
-import {currentUser,requireRole,listUsers,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword} from './users.mjs';
+import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword} from './users.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -62,6 +62,7 @@ async function api(request,env,url){
   const resetMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/password$/);
   if(resetMatch && request.method==='POST')return json(await resetPassword(request,env,resetMatch[1],auth));
   if(url.pathname==='/api/users' && request.method==='GET'){requireRole(auth,'admin');return json(await listUsers(env));}
+  if(url.pathname==='/api/consultants' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listConsultants(env));}
   if(url.pathname==='/api/users' && request.method==='POST')return json({user:await createUser(request,env,auth)},201);
   const userMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})$/);
   if(userMatch && request.method==='PUT')return json({user:await updateUser(request,env,userMatch[1],auth)});

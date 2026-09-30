@@ -20,8 +20,8 @@
           ${field('segment','Segmento','text','maxlength="100" list="clientSegments"')}
           <datalist id="clientSegments"><option value="Concessionárias"><option value="Varejo"><option value="Parceiros"><option value="Instituições"><option value="Logística"></datalist>
           ${stateSelect('state','UF da empresa')}
-          <label class="client-field">Isento de CNPJ?<select name="isCnpjExempt" required><option value="">Selecione</option><option value="no">Não</option><option value="yes">Sim</option></select></label>
-          ${field('cnpj','CNPJ','text','inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00"')}
+          <label class="client-field">Situação perante o ICMS<select name="icmsStatus" required><option value="">Selecione</option><option value="taxpayer">Contribuinte</option><option value="exempt">Isento de ICMS</option></select></label>
+          ${field('cnpj','CNPJ','text','required inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00"')}
           ${field('stateRegistration','Inscrição estadual','text','maxlength="40"')}
           ${field('municipalRegistration','Inscrição municipal','text','maxlength="40"')}
         </div></section>
@@ -59,15 +59,21 @@
   async function api(path,options={}){const response=await fetch(path,{credentials:'same-origin',...options});let data;try{data=await response.json();}catch{throw new Error('Não foi possível acessar os cadastros. Entre novamente no Boreal.');}if(!response.ok){const error=new Error(data.error||'Não foi possível salvar o cliente.');error.status=response.status;throw error;}return data;}
   const value=name=>form.elements.namedItem(name).value.trim();
   const set=(name,val)=>{form.elements.namedItem(name).value=val ?? '';};
-  const demo=c=>({legalName:c[0],tradeName:'',segment:c[1],state:c[3],isCnpjExempt:'',cnpj:'',stateRegistration:'',municipalRegistration:'',delivery:{recipient:c[0],postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:c[3]},commercial:{name:c[2],email:'',phone:''},financial:{name:'',email:'',phone:''},equipment:'',software:'',hasBought:'',lastSaleDate:'',lastSaleDescription:''});
+  const demo=c=>({legalName:c[0],tradeName:'',segment:c[1],state:c[3],icmsStatus:'',cnpj:'',stateRegistration:'',municipalRegistration:'',delivery:{recipient:c[0],postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:c[3]},commercial:{name:c[2],email:'',phone:''},financial:{name:'',email:'',phone:''},equipment:'',software:'',hasBought:'',lastSaleDate:'',lastSaleDescription:''});
   function syncIdentity(oldName,oldState,profile){
     let changed=false;
     for(const c of clients)if(key(c[0],c[3])===key(oldName,oldState)){c[0]=profile.legalName;c[3]=profile.state;c[1]=profile.segment||c[1];c[2]=profile.commercial.name||c[2];changed=true;}
     if(!clients.some(c=>key(c[0],c[3])===key(profile.legalName,profile.state)))clients.push([profile.legalName,profile.segment,profile.commercial.name,profile.state,'—','Contato']);
-    for(const a of activityRecords)if(key(a.client,a.state)===key(oldName,oldState)){a.client=profile.legalName;a.state=profile.state;a.contact=profile.commercial.name||a.contact;a.phone=profile.commercial.phone||a.phone;a.email=profile.commercial.email||a.email;changed=true;}
+    for(const a of activityRecords)if(key(a.client,a.state)===key(oldName,oldState)){a.clientProfileId=profile.id;a.client=profile.legalName;a.state=profile.state;a.contact=profile.commercial.name||a.contact;a.phone=profile.commercial.phone||a.phone;a.email=profile.commercial.email||a.email;changed=true;}
     for(const d of deals)if(key(d.client,d.state)===key(oldName,oldState)){d.client=profile.legalName;d.state=profile.state;d.contact=profile.commercial.name||d.contact;d.phone=profile.commercial.phone||d.phone;}
     if(changed){persistActivities();renderActivities();}
     renderKanban();renderDashboard();
+  }
+  function createInitialActivity(profile){
+    if(activityRecords.some(record=>key(record.client,record.state)===key(profile.legalName,profile.state)))return false;
+    const user=window.BorealAuth?.user,owner=String(user?.consultantName||user?.name||'').trim();
+    activityRecords.push({id:Date.now()+Math.floor(Math.random()*1000),clientProfileId:profile.id,subject:'Realizar primeiro contato',client:profile.legalName,project:'Primeiro contato',projectExplicit:true,value:0,stage:'Contato',segment:profile.segment||'Não informado',state:profile.state,software:profile.software||null,type:'Tarefa',priority:'Normal',contact:profile.commercial?.name||'',email:profile.commercial?.email||'',phone:profile.commercial?.phone||'',organization:profile.tradeName||profile.legalName,owner,date:isoWithOffset(0),time:'09:00',endTime:'09:30',description:'Cliente cadastrado no CRM. Registrar o primeiro contato e definir o próximo passo.',completed:false,notes:[]});
+    persistActivities();renderActivities();return true;
   }
   function visibleRows(){
     const covered=new Set(profiles.flatMap(p=>[key(p.legalName,p.state),...(p.origin?[key(p.origin.name,p.origin.state)]:[])]));
@@ -79,16 +85,16 @@
     const needle=String(filter||'').normalize('NFC').toLocaleLowerCase('pt-BR').trim();
     const all=visibleRows(),rows=all.filter(item=>{const p=item.profile||demo(item.legacy);return [p.legalName,p.tradeName,p.cnpj,p.software,p.commercial.name,p.equipment].join(' ').toLocaleLowerCase('pt-BR').includes(needle)});
     el('clientCount').textContent=`${all.length} ${all.length===1?'cliente':'clientes'}`;
-    el('clientRows').innerHTML=rows.length?rows.map(item=>{const p=item.profile||demo(item.legacy),cnpj=p.isCnpjExempt==='yes'?'Isento':p.cnpj?`${p.cnpj.slice(0,2)}.${p.cnpj.slice(2,5)}.${p.cnpj.slice(5,8)}/${p.cnpj.slice(8,12)}-${p.cnpj.slice(12)}`:'A completar',sale=p.hasBought==='no'?'Sem compras':p.lastSaleDate?new Date(`${p.lastSaleDate}T12:00:00`).toLocaleDateString('pt-BR'):'—',ident=item.profile?`data-edit-profile="${item.profile.id}"`:`data-edit-legacy="${item.index}"`;
+    el('clientRows').innerHTML=rows.length?rows.map(item=>{const p=item.profile||demo(item.legacy),cnpj=p.cnpj?`${p.cnpj.slice(0,2)}.${p.cnpj.slice(2,5)}.${p.cnpj.slice(5,8)}/${p.cnpj.slice(8,12)}-${p.cnpj.slice(12)}`:'A completar',sale=p.hasBought==='no'?'Sem compras':p.lastSaleDate?new Date(`${p.lastSaleDate}T12:00:00`).toLocaleDateString('pt-BR'):'—',ident=item.profile?`data-edit-profile="${item.profile.id}"`:`data-edit-legacy="${item.index}"`;
       return `<tr ${ident} tabindex="0" role="button" aria-label="Editar cadastro de ${escape(p.legalName)}"><td><b>${escape(p.legalName)}</b>${!item.profile?'<small>Cadastro a completar</small>':p.tradeName?`<small>${escape(p.tradeName)}</small>`:''}</td><td>${escape(cnpj)}</td><td>${escape(p.state)}</td><td>${escape(p.commercial.name||'—')}</td><td>${escape(p.equipment||'—')}</td><td>${escape(p.software||'—')}</td><td>${escape(sale)}</td><td><button type="button" class="secondary" aria-label="Editar cadastro de ${escape(p.legalName)}">Editar</button></td></tr>`;}).join(''):'<tr><td colspan="8" class="client-empty">Nenhum cliente encontrado.</td></tr>';
     el('clientRows').querySelectorAll('[data-edit-profile],[data-edit-legacy]').forEach(row=>{const open=()=>row.dataset.editProfile?openProfile(profiles.find(p=>p.id===row.dataset.editProfile)):openLegacy(clients[Number(row.dataset.editLegacy)]);row.onclick=open;row.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}};});
   }
   async function load(){const version=++loadVersion;listStatus.hidden=false;listStatus.textContent='Carregando cadastros…';try{const data=await api('/api/clients');if(version!==loadVersion)return false;profiles=data.clients;for(const p of profiles)syncIdentity(p.origin?.name||p.legalName,p.origin?.state||p.state,p);render(el('clientSearch').value);listStatus.hidden=true;return true;}catch(error){if(version!==loadVersion)return false;listStatus.hidden=false;listStatus.textContent=`${error.message} `;const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=load;listStatus.appendChild(retry);return false;}}
   function show(message,error=false){status.textContent=message;status.classList.toggle('error',error);}
   function setBusy(state){busy=state;fields.disabled=state;el('saveProfile').disabled=state;el('closeProfile').disabled=state;el('cancelProfile').disabled=state;form.setAttribute('aria-busy',String(state));}
-  function refreshConditional(){const exempt=value('isCnpjExempt')==='yes';form.elements.namedItem('cnpj').disabled=exempt;form.elements.namedItem('cnpj').required=value('isCnpjExempt')==='no';if(exempt)form.elements.namedItem('cnpj').value='';const bought=value('hasBought')==='yes';el('lastSaleFields').hidden=!bought;for(const name of ['lastSaleDate','lastSaleDescription'])form.elements.namedItem(name).required=bought;}
+  function refreshConditional(){const bought=value('hasBought')==='yes';el('lastSaleFields').hidden=!bought;for(const name of ['lastSaleDate','lastSaleDescription'])form.elements.namedItem(name).required=bought;}
   function populate(p){
-    for(const name of ['legalName','tradeName','segment','state','isCnpjExempt','cnpj','stateRegistration','municipalRegistration','equipment','software','hasBought','lastSaleDate','lastSaleDescription'])set(name,p[name]);
+    for(const name of ['legalName','tradeName','segment','state','icmsStatus','cnpj','stateRegistration','municipalRegistration','equipment','software','hasBought','lastSaleDate','lastSaleDescription'])set(name,p[name]);
     for(const name of contactNames){const [group,part]=name.split('.');set(name,p[group]?.[part]);}
     for(const name of deliveryNames)set('delivery.'+name,p.delivery?.[name]);refreshConditional();
   }
@@ -100,20 +106,20 @@
   function openLegacy(c){if(c)openBase(demo(c),{name:c[0],state:c[3]});}
   function openProfile(p){if(p)openBase(p,p.origin);}
   function close(force=false){if(busy)return;if(dirty && !force){el('profileDiscard').hidden=false;el('keepProfile').focus();return;}modal.hidden=true;for(const [node,was] of inertNodes)node.inert=was;inertNodes=[];dirty=false;previousFocus?.focus();}
-  function collect(){const p={};for(const name of ['legalName','tradeName','segment','state','isCnpjExempt','cnpj','stateRegistration','municipalRegistration','equipment','software','hasBought','lastSaleDate','lastSaleDescription'])p[name]=value(name);p.commercial={};p.financial={};p.delivery={};for(const name of contactNames){const [group,part]=name.split('.');p[group][part]=value(name);}for(const name of deliveryNames)p.delivery[name]=value('delivery.'+name);return p;}
+  function collect(){const p={};for(const name of ['legalName','tradeName','segment','state','icmsStatus','cnpj','stateRegistration','municipalRegistration','equipment','software','hasBought','lastSaleDate','lastSaleDescription'])p[name]=value(name);p.commercial={};p.financial={};p.delivery={};for(const name of contactNames){const [group,part]=name.split('.');p[group][part]=value(name);}for(const name of deliveryNames)p.delivery[name]=value('delivery.'+name);return p;}
   form.addEventListener('input',()=>{dirty=true;el('profileDiscard').hidden=true;});
-  form.addEventListener('change',event=>{dirty=true;el('profileDiscard').hidden=true;if(['isCnpjExempt','hasBought'].includes(event.target.name))refreshConditional();if(event.target.name==='state' && !value('delivery.state'))set('delivery.state',value('state'));});
+  form.addEventListener('change',event=>{dirty=true;el('profileDiscard').hidden=true;if(event.target.name==='hasBought')refreshConditional();if(event.target.name==='state' && !value('delivery.state'))set('delivery.state',value('state'));});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy || !form.reportValidity())return;
     const savedBefore=current,submitted=collect();setBusy(true);show('Salvando cadastro…');
     try{
       const data=await api(current?.id?`/api/clients/${current.id}`:'/api/clients',{method:current?.id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:current?.revision||0,origin:initial,profile:submitted})});
-      const p=data.client,oldName=savedBefore?.legalName||p.legalName,oldState=savedBefore?.state||p.state;
+      const p=data.client,oldName=savedBefore?.legalName||p.legalName,oldState=savedBefore?.state||p.state,isNew=!savedBefore?.id;
       const index=profiles.findIndex(other=>other.id===p.id);if(index>=0)profiles[index]=p;else profiles.unshift(p);
-      syncIdentity(oldName,oldState,p);render(el('clientSearch').value);dirty=false;setBusy(false);close(true);toast('Cadastro do cliente salvo.');
+      syncIdentity(oldName,oldState,p);const activityCreated=isNew&&createInitialActivity(p);render(el('clientSearch').value);dirty=false;setBusy(false);close(true);toast(activityCreated?'Cadastro salvo e atividade inicial criada.':'Cadastro do cliente salvo.');
     }catch(error){setBusy(false);show(error.message,true);}
   });
   el('newClientBtn').onclick=()=>openBase(null,null);el('closeProfile').onclick=()=>close();el('cancelProfile').onclick=()=>close();el('discardProfile').onclick=()=>close(true);el('keepProfile').onclick=()=>{el('profileDiscard').hidden=true;el('saveProfile').focus();};
   document.addEventListener('keydown',event=>{if(modal.hidden)return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();close();}if(event.key==='Tab'){const focusable=[...modal.querySelectorAll('button,input,select,textarea')].filter(node=>!node.matches(':disabled') && !node.closest('[hidden]'));if(!focusable.length){event.preventDefault();return;}const first=focusable[0],last=focusable.at(-1);if(event.shiftKey && (document.activeElement===first || document.activeElement===modal.querySelector('[role="dialog"]'))){event.preventDefault();last.focus();}else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first.focus();}}},true);
-  window.BorealClients={render,get:(name,state)=>profiles.find(p=>key(p.legalName,p.state)===key(name,state))||null,reload:load,ready:load()};
+  window.BorealClients={render,get:(name,state)=>profiles.find(p=>key(p.legalName,p.state)===key(name,state))||null,getById:id=>profiles.find(p=>p.id===id)||null,all:()=>[...profiles],reload:load,ready:load()};
 })();

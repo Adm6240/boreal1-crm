@@ -18,12 +18,11 @@ function date(value){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const re
 function validate(body){
   if(!record(body) || !record(body.profile))throw new UserError('Preencha o cadastro do cliente.');
   const p=body.profile;
-  const profile={legalName:clean(p.legalName,'Razão social',180,true),tradeName:clean(p.tradeName,'Nome fantasia',180),segment:clean(p.segment,'Segmento',100),state:clean(p.state,'UF da empresa',2,true).toUpperCase(),isCnpjExempt:p.isCnpjExempt,cnpj:String(p.cnpj||'').replace(/\D/g,''),stateRegistration:clean(p.stateRegistration,'Inscrição estadual',40),municipalRegistration:clean(p.municipalRegistration,'Inscrição municipal',40),commercial:contact(p.commercial,'comercial'),financial:contact(p.financial,'financeiro'),equipment:clean(p.equipment,'Equipamentos em uso',1500),software:clean(p.software,'Software em uso',200),hasBought:p.hasBought,lastSaleDate:clean(p.lastSaleDate,'Data da última venda',10),lastSaleDescription:clean(p.lastSaleDescription,'Descrição da última venda',400)};
+  const profile={legalName:clean(p.legalName,'Razão social',180,true),tradeName:clean(p.tradeName,'Nome fantasia',180),segment:clean(p.segment,'Segmento',100),state:clean(p.state,'UF da empresa',2,true).toUpperCase(),icmsStatus:p.icmsStatus,cnpj:String(p.cnpj||'').replace(/\D/g,''),stateRegistration:clean(p.stateRegistration,'Inscrição estadual',40),municipalRegistration:clean(p.municipalRegistration,'Inscrição municipal',40),commercial:contact(p.commercial,'comercial'),financial:contact(p.financial,'financeiro'),equipment:clean(p.equipment,'Equipamentos em uso',1500),software:clean(p.software,'Software em uso',200),hasBought:p.hasBought,lastSaleDate:clean(p.lastSaleDate,'Data da última venda',10),lastSaleDescription:clean(p.lastSaleDescription,'Descrição da última venda',400)};
   profile.legalName=profile.legalName.replace(/\s+/g,' ');
   if(!states.has(profile.state))throw new UserError('Selecione uma UF válida para a empresa.');
-  if(!['yes','no'].includes(profile.isCnpjExempt))throw new UserError('Selecione se a empresa é isenta de CNPJ.');
-  if(profile.isCnpjExempt==='yes')profile.cnpj='';
-  else if(!isCnpj(profile.cnpj))throw new UserError('Informe um CNPJ válido ou marque a empresa como isenta.');
+  if(!['taxpayer','exempt'].includes(profile.icmsStatus))throw new UserError('Selecione se o cliente é contribuinte ou isento de ICMS.');
+  if(!isCnpj(profile.cnpj))throw new UserError('Informe um CNPJ válido.');
   if(!['yes','no'].includes(profile.hasBought))throw new UserError('Informe se a empresa já comprou da Boreal.');
   if(profile.hasBought==='yes' && (!date(profile.lastSaleDate) || !profile.lastSaleDescription))throw new UserError('Informe a data e o que foi vendido na última compra.');
   if(profile.hasBought==='no'){profile.lastSaleDate='';profile.lastSaleDescription='';}
@@ -40,7 +39,7 @@ function origin(body,profile){
   const name=clean(body.origin.name,'Cliente original',180,true).replace(/\s+/g,' '),state=clean(body.origin.state,'UF original',2,true).toUpperCase();
   if(!states.has(state))throw new UserError('UF original inválida.');return {name,state};
 }
-export function profileData(row){return {id:row.id,revision:row.revision,origin:row.origin_name?{name:row.origin_name,state:row.origin_state}:null,createdAt:row.created_at,updatedAt:row.updated_at,...JSON.parse(row.payload)};}
+export function profileData(row){const payload=JSON.parse(row.payload);if(!payload.icmsStatus)payload.icmsStatus=payload.isCnpjExempt==='yes'?'exempt':'taxpayer';delete payload.isCnpjExempt;return {id:row.id,revision:row.revision,origin:row.origin_name?{name:row.origin_name,state:row.origin_state}:null,createdAt:row.created_at,updatedAt:row.updated_at,...payload};}
 export async function listProfiles(env){const rows=await env.DB.prepare('SELECT * FROM client_profiles ORDER BY created_at DESC, id DESC').all();return (rows.results||[]).map(profileData);}
 export async function saveProfile(request,env,id,ensureClient,user){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do cadastro inválido.',415);
