@@ -15,6 +15,7 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   for(const [key,value] of Object.entries(savedStorage))window.localStorage.setItem(key,value);
   window.fetch=async(input,options={})=>{const url=new URL(input,window.location.href);const headers=new Headers(options.headers || {});headers.set('cookie','__Host-boreal-session='+sessionToken);headers.set('oai-authenticated-user-id','authorized-test-user');headers.set('oai-authenticated-user-email','danielle.faria@borealtech.com.br');const response=await worker.fetch(new Request(url,{...options,headers}),env);const blob=response.blob.bind(response);response.blob=async()=>new window.Blob([await (await blob()).arrayBuffer()],{type:response.headers.get('content-type')});return response;};
   for(const scriptPath of scriptPaths){const script=window.document.createElement('script');script.textContent=fs.readFileSync('public/'+scriptPath,'utf8')+'\n//# sourceURL='+scriptPath;window.document.body.appendChild(script);}
+  window.eval('window.dashboardRenderCount=0;const originalDashboardRender=renderDashboard;renderDashboard=function(){window.dashboardRenderCount++;return originalDashboardRender(...arguments)}');
   await window.BorealAuth.ready;await window.BorealGoalsReady;await window.BorealImportsReady;
   return {dom,window,errors,doc:window.document};
 }
@@ -451,4 +452,23 @@ test('Administrator import tab loads linked durable activities and projects',asy
  await applyImport(env,{filename:'base.xlsx',rows:[{kind:'Clientes',row:{importar:'SIM',cliente_id:'CLI-IMPORT',nome:'Cliente importado',estado:'MG',consultor_destino:'Danielle'}},{kind:'Atividades',row:{importar:'SIM',atividade_id:'ATI-IMPORT',cliente_id:'CLI-IMPORT',assunto:'Atividade importada',consultor_destino:'Danielle',concluida:'NÃO',data_vencimento:'2026-10-02'}},{kind:'Negócios',row:{importar:'SIM',negocio_id:'NEG-IMPORT',cliente_id:'CLI-IMPORT',titulo:'Projeto importado',consultor_destino:'Danielle',status:'Aberto',etapa:'Projeto'}}]},{role:'admin',authId:'fixture'});
  const page=await createPage(env),{doc,window}=page;
  try{await until(()=>doc.getElementById('taskRows').textContent.includes('Atividade importada'));assert.equal(doc.querySelector('[data-settings-tab="imports"]').hidden,false);doc.querySelector('[data-settings-tab="imports"]').click();assert.equal(doc.querySelector('[data-settings-pane="imports"]').classList.contains('active'),true);assert.match(doc.getElementById('kanban').textContent,/Projeto importado/);doc.querySelector('[data-complete-activity^="800000"]').click();await until(()=>JSON.parse(env.sqlite.prepare("SELECT payload FROM import_records WHERE kind='Atividades'").get().payload).activity?.completed===true);assert.deepEqual(page.errors,[]);}finally{window.close();}
+});
+
+ test('Large imported client base updates dashboard once per load and yields to the browser',async()=>{
+  const env=environment(),now='2026-10-01T18:38:00.000Z';
+  const insert=env.sqlite.prepare('INSERT INTO client_profiles (id,cnpj,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,NULL,?,1,?,?,?,?)');
+  const base={tradeName:'',segment:'Varejo',state:'MG',cnpj:'',commercial:{name:'Contato',email:'',phone:''},financial:{},delivery:{},equipment:'',software:'',hasBought:'no',imported:true};
+  for(let index=0;index<2000;index++){
+    const id=crypto.randomUUID(),name='Cliente importado '+index;
+    env.sqlite.prepare('INSERT INTO history_clients VALUES (?,?,?,?,?,?)').run(id,'MG|'+name,name,'MG',crypto.randomUUID(),now);
+    insert.run(id,JSON.stringify({...base,legalName:name}),'fixture','fixture',now,now);
+  }
+  const page=await createPage(env,{},'fixture-admin-session','boreal.production.test');
+  try{
+    assert.equal(page.window.BorealClients.all().length,2000);
+    assert.equal(page.doc.querySelectorAll('#clientRows [data-edit-profile]').length,2000);
+    assert.equal(page.window.dashboardRenderCount,1,'Client loading must not repaint the dashboard for each imported row');
+    assert.equal(page.doc.querySelectorAll('#activityClientOptions option').length,2000);
+    assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
 });
