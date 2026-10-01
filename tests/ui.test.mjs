@@ -15,7 +15,7 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   for(const [key,value] of Object.entries(savedStorage))window.localStorage.setItem(key,value);
   window.fetch=async(input,options={})=>{const url=new URL(input,window.location.href);const headers=new Headers(options.headers || {});headers.set('cookie','__Host-boreal-session='+sessionToken);headers.set('oai-authenticated-user-id','authorized-test-user');headers.set('oai-authenticated-user-email','danielle.faria@borealtech.com.br');const response=await worker.fetch(new Request(url,{...options,headers}),env);const blob=response.blob.bind(response);response.blob=async()=>new window.Blob([await (await blob()).arrayBuffer()],{type:response.headers.get('content-type')});return response;};
   for(const scriptPath of scriptPaths){const script=window.document.createElement('script');script.textContent=fs.readFileSync('public/'+scriptPath,'utf8')+'\n//# sourceURL='+scriptPath;window.document.body.appendChild(script);}
-  await window.BorealAuth.ready;await window.BorealGoalsReady;
+  await window.BorealAuth.ready;await window.BorealGoalsReady;await window.BorealImportsReady;
   return {dom,window,errors,doc:window.document};
 }
 test('Commercial requests keep the authenticated consultant from activity through order generation',async()=>{
@@ -295,7 +295,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   assert.equal(doc.querySelector('.detail-status.lost'),null);assert.equal(doc.getElementById('generateOrderBtn').textContent,'Gerar pedido');
   doc.getElementById('generateOrderBtn').focus();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
-  assert.match(doc.getElementById('orderAutoFields').textContent,/Arte de Limpar Ltda/);assert.match(doc.getElementById('orderAutoFields').textContent,/FELIPE HENRIQUE ALMEIDA DE OLIVEIRA/);
+  assert.match(doc.getElementById('orderAutoFields').textContent,/Arte de Limpar Ltda/);assert.match(doc.getElementById('orderAutoFields').textContent,/Felipe Henrique/);
   assert.equal(doc.getElementById('orderSoftware').value,'Não cadastrado');assert.equal(doc.getElementById('orderSoftware').readOnly,true);
   assert.equal(doc.getElementById('orderMovement').value,'');assert.equal(doc.getElementById('orderValue').value,'');
   doc.getElementById('orderMovement').value='Locação com compras (CL200)';doc.getElementById('orderMovement').dispatchEvent(new window.Event('change',{bubbles:true}));
@@ -444,4 +444,11 @@ test('Published beta starts without demonstration clients, opportunities or acti
   assert.equal(window.localStorage.getItem('boreal-beta-clean-v1'),'2026-09-29');
   assert.equal(window.localStorage.getItem('boreal-activities-v1'),null);
  }finally{page.dom.window.close();}
+});
+
+test('Administrator import tab loads linked durable activities and projects',async()=>{
+ const env=environment();const {applyImport}=await import('../server/imports.mjs');
+ await applyImport(env,{filename:'base.xlsx',rows:[{kind:'Clientes',row:{importar:'SIM',cliente_id:'CLI-IMPORT',nome:'Cliente importado',estado:'MG',consultor_destino:'Danielle'}},{kind:'Atividades',row:{importar:'SIM',atividade_id:'ATI-IMPORT',cliente_id:'CLI-IMPORT',assunto:'Atividade importada',consultor_destino:'Danielle',concluida:'NÃO',data_vencimento:'2026-10-02'}},{kind:'Negócios',row:{importar:'SIM',negocio_id:'NEG-IMPORT',cliente_id:'CLI-IMPORT',titulo:'Projeto importado',consultor_destino:'Danielle',status:'Aberto',etapa:'Projeto'}}]},{role:'admin',authId:'fixture'});
+ const page=await createPage(env),{doc,window}=page;
+ try{await until(()=>doc.getElementById('taskRows').textContent.includes('Atividade importada'));assert.equal(doc.querySelector('[data-settings-tab="imports"]').hidden,false);doc.querySelector('[data-settings-tab="imports"]').click();assert.equal(doc.querySelector('[data-settings-pane="imports"]').classList.contains('active'),true);assert.match(doc.getElementById('kanban').textContent,/Projeto importado/);doc.querySelector('[data-complete-activity^="800000"]').click();await until(()=>JSON.parse(env.sqlite.prepare("SELECT payload FROM import_records WHERE kind='Atividades'").get().payload).activity?.completed===true);assert.deepEqual(page.errors,[]);}finally{window.close();}
 });

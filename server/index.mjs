@@ -1,3 +1,4 @@
+import {importBody,planImport,applyImport,importHistory,importedData,updateImported} from './imports.mjs';
 import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
 import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
@@ -68,6 +69,12 @@ async function api(request,env,url){
   if(userMatch && request.method==='PUT')return json({user:await updateUser(request,env,userMatch[1],auth)});
   if(url.pathname==='/api/goals/config' && request.method==='GET')return json(await readGoalSettings(env,auth));
   if(url.pathname==='/api/goals/config' && request.method==='PUT')return json(await saveGoalSettings(request,env,auth));
+  if(url.pathname==='/api/imports/preview' && request.method==='POST'){const p=await planImport(env,await importBody(request),auth);return json({counts:p.counts,issues:p.issues,ready:p.ready.map(i=>({kind:i.kind,key:i.key,line:i.line,label:i.label,owner:i.owner}))});}
+  if(url.pathname==='/api/imports/apply' && request.method==='POST')return json(await applyImport(env,await importBody(request),auth));
+  if(url.pathname==='/api/imports/history' && request.method==='GET')return json(await importHistory(env,auth));
+  if(url.pathname==='/api/imports/data' && request.method==='GET')return json(await importedData(env,auth));
+  const importedMatch=url.pathname.match(/^\/api\/imports\/activities\/(\d+)$/);
+  if(importedMatch && request.method==='PUT')return json(await updateImported(env,Number(importedMatch[1]),await importBody(request),auth));
   const cepMatch=url.pathname.match(/^\/api\/cep\/([0-9]{8})$/);
   if(cepMatch && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial');

@@ -139,3 +139,24 @@ document.querySelectorAll('[data-activity-date]').forEach(button=>button.onclick
 document.querySelectorAll('[data-calendar-nav]').forEach(button=>button.onclick=()=>{calendarWeekOffset+=Number(button.dataset.calendarNav);syncCalendarQuickFilter();renderActivities()});
 document.querySelector('[data-calendar-today]').onclick=()=>{calendarWeekOffset=0;syncCalendarQuickFilter();renderActivities()};
 document.addEventListener('keydown',event=>{if(event.key==='Escape'){if(document.getElementById('activityEditor').classList.contains('open'))closeActivityEditor();else if(document.getElementById('activityDetail').classList.contains('open'))closeActivityDetail()}});setActivityView('list');
+
+const importedActivitySnapshots=new Map();
+let importedSaveQueue=Promise.resolve();
+window.BorealApplyImportedActivities=records=>{
+ activityRecords=activityRecords.filter(r=>!r.importRecordId).concat(records);
+ importedActivitySnapshots.clear();for(const r of records)importedActivitySnapshots.set(r.importRecordId,JSON.stringify(r));
+ renderActivities();updateActivityClientOptions();
+};
+const persistOriginalActivities=persistActivities;
+persistActivities=function(){
+ const local=activityRecords.filter(r=>!r.importRecordId);localStorage.setItem(activityStorageKey,JSON.stringify(local));
+ for(const record of activityRecords.filter(r=>r.importRecordId)){
+  const key=record.importRecordId,snapshot=JSON.stringify(record);if(importedActivitySnapshots.get(key)===snapshot)continue;
+  importedActivitySnapshots.set(key,snapshot);
+  const activity=structuredClone(record);
+  importedSaveQueue=importedSaveQueue.then(async()=>{const current=activityRecords.find(r=>r.importRecordId===key);if(!current)return;
+   try{const result=await window.BorealImportApi(`/api/imports/activities/${key}`,{activity,revision:current.revision},'PUT');current.revision=result.revision;importedActivitySnapshots.set(key,JSON.stringify(current));}
+   catch(error){toast('Não foi possível salvar a atividade importada: '+error.message);await window.BorealReloadImported?.();}
+  });
+ }
+};

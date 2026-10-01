@@ -104,3 +104,15 @@ export const authSettings = sqliteTable('auth_settings', {
   id: integer('id').primaryKey(),
   defaultHash: text('default_hash').notNull(),
 });
+
+export const importRecords = sqliteTable('import_records', {
+ id: integer('id').primaryKey({autoIncrement:true}),
+ kind: text('kind').notNull(), sourceKey: text('source_key').notNull(),
+ clientId: text('client_id').references(()=>historyClients.id),
+ payload: text('payload').notNull(), revision: integer('revision').notNull().default(1),
+ authorId: text('author_id').notNull(), createdAt: text('created_at').notNull(),
+}, t=>[uniqueIndex('idx_import_source').on(t.kind,t.sourceKey)]);
+export const importBatches = sqliteTable('import_batches', {
+ id: text('id').primaryKey(), filename:text('filename').notNull(),
+ summary:text('summary').notNull(), authorId:text('author_id').notNull(), createdAt:text('created_at').notNull(),
+});

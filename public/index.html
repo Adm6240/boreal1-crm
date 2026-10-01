@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=28"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
+  <link rel="stylesheet" href="assets/imports.css?v=44"><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=28"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
 <link rel="stylesheet" href="assets/client-history.css?v=13"><link rel="stylesheet" href="assets/client-orders.css?v=27"><link rel="stylesheet" href="assets/clients.css?v=15"><link rel="stylesheet" href="assets/order-workflow.css?v=27"><link rel="stylesheet" href="assets/postal-code.css?v=31"><link rel="stylesheet" href="assets/coverage.css?v=32">
 <link rel="stylesheet" href="assets/auth.css?v=35"><link rel="stylesheet" href="assets/header-layout.css?v=36"></head>
 <body data-role="" data-auth="locked">
@@ -168,13 +168,20 @@
   <section id="settings" class="view">
     <div class="title-row"><div><p class="eyebrow">ADMINISTRAÇÃO</p><h1>Configurações</h1><p class="muted">Gerencie a conta, os acessos e as regras comerciais.</p></div><div class="role-chip">Acesso: Administradora</div></div>
     <div class="settings-layout panel">
-      <nav class="settings-tabs" aria-label="Configurações da conta">
+      <nav class="settings-tabs" aria-label="Configurações da conta"><button type="button" data-settings-tab="imports" hidden><span>⇧</span><div><b>Importação</b><small>Excel e CSV</small></div></button>
         <button type="button" data-settings-tab="account"><span>◎</span><div><b>Conta</b><small>Empresa e perfil</small></div></button>
         <button type="button" data-settings-tab="users"><span>♙</span><div><b>Usuários</b><small>Perfis e permissões</small></div></button>
         <button type="button" class="active" data-settings-tab="goals"><span>◇</span><div><b>Metas</b><small>Objetivos e bônus</small></div></button>
       </nav>
       <div class="settings-content">
-        <section class="settings-pane" data-settings-pane="account">
+        <section class="settings-pane" data-settings-pane="imports">
+<div class="settings-section-head"><div><h2>Importação de dados</h2><p>Clientes, contatos, negócios e atividades do Pipedrive.</p></div><span class="access-badge">Somente administrador</span></div>
+<p id="importDenied" hidden>Apenas administradores podem importar dados.</p>
+<div id="importControls" hidden><div class="settings-card"><h3>1. Selecionar arquivo</h3><p>Use a base preparada para o Boreal, com as colunas originais e “SIM” em importar. Excel lê todas as abas; CSV importa um tipo por vez. Importe clientes antes dos demais arquivos.</p><label>Arquivo Excel (.xlsx) ou CSV<input id="importFile" type="file" accept=".xlsx,.csv"></label><label>Tipo de registro para CSV<select id="importCsvKind"><option>Clientes</option><option>Contatos</option><option>Negócios</option><option>Atividades</option></select></label><p>Linhas marcadas REVISAR ou NÃO serão ignoradas. Negócios sem valor permanecem com R$ 0,00; esta base não importa valores de vendas.</p></div>
+<div class="settings-card"><h3>2. Conferir consultores</h3><div id="importMappings" class="import-mappings"></div></div>
+<div class="settings-card"><h3>3. Revisar e importar</h3><button id="importPreview" class="secondary" type="button">Gerar prévia</button> <button id="importApply" class="primary" type="button" disabled>Confirmar importação dos registros válidos</button><p id="importStatus" role="status">Selecione o arquivo para começar.</p><div id="importResults"></div></div>
+<div class="settings-card"><h3>Histórico de importações</h3><p>Arquivos grandes são gravados em lotes de até 100 registros.</p><div id="importHistory"></div></div></div></section>
+<section class="settings-pane" data-settings-pane="account">
           <div class="settings-section-head"><div><p class="eyebrow">CADASTRO DA CONTA</p><h2>Boreal Technologies</h2><p>Informações principais da empresa e do usuário conectado.</p></div></div>
           <div class="account-summary"><div><span>Empresa</span><b>Boreal Technologies</b></div><div><span>Usuária conectada</span><b id="connectedUserName">—</b></div><div><span>Perfil</span><b id="connectedUserRole">—</b></div><div><span>Fuso horário</span><b>Brasília (GMT-3)</b></div></div>
           <p id="connectedUserEmail"></p><button type="button" class="secondary auth-logout">Sair da conta</button>
@@ -231,6 +238,6 @@
 <div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
 <div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
-<script src="assets/auth.js?v=35"></script><script src="assets/app.js?v=33"></script><script src="assets/goals-dashboard.js?v=33"></script><script src="assets/settings.js?v=33"></script><script src="assets/rich-notes.js?v=18"></script><script src="assets/activities.js?v=40"></script><script src="assets/geo-dashboard.js?v=33"></script>
-<script src="assets/purify.min.js"></script><script src="assets/client-history.js?v=16"></script><script src="assets/order-workflow.js?v=33"></script><script src="assets/postal-code.js?v=31"></script><script src="assets/client-orders.js?v=38"></script><script src="assets/clients.js?v=35"></script>
-<script src="assets/users.js?v=35"></script></body></html>
+<script src="assets/auth.js?v=35"></script><script src="assets/app.js?v=33"></script><script src="assets/goals-dashboard.js?v=33"></script><script src="assets/settings.js?v=33"></script><script src="assets/rich-notes.js?v=18"></script><script src="assets/activities.js?v=44"></script><script src="assets/geo-dashboard.js?v=33"></script>
+<script src="assets/purify.min.js"></script><script src="assets/client-history.js?v=16"></script><script src="assets/order-workflow.js?v=33"></script><script src="assets/postal-code.js?v=31"></script><script src="assets/client-orders.js?v=38"></script><script src="assets/clients.js?v=44"></script>
+<script src="assets/users.js?v=35"></script><script src="assets/imports.js?v=44"></script></body></html>
