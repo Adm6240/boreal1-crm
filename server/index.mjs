@@ -156,5 +156,5 @@ export default {async fetch(request,env){const url=new URL(request.url);try{
   if(!['GET','HEAD'].includes(request.method))return new Response('Método não permitido',{status:405});
   const asset=assets[url.pathname==='/'?'/index.html':url.pathname];if(!asset)return new Response('Página não encontrada',{status:404});
   const data=request.method==='HEAD'?null:Uint8Array.from(atob(asset.data),char=>char.charCodeAt(0));
-  return new Response(data,{headers:{'Content-Type':asset.type,'Cache-Control':asset.type.startsWith('text/html')?'no-cache':'public, max-age=3600','X-Content-Type-Options':'nosniff'}});
+  return new Response(data,{headers:{'Content-Type':asset.type,'Cache-Control':/^(text\/html|text\/javascript|text\/css)/.test(asset.type)?'no-cache, must-revalidate':'public, max-age=3600','X-Content-Type-Options':'nosniff'}});
 }catch(error){if(error instanceof UserError)return json({error:error.message},error.status);console.error('Client history request failed',{path:url.pathname,error:error.name});return json({error:'Não foi possível concluir agora. Seus dados não foram alterados; tente novamente.'},503);}}};
