@@ -2,6 +2,22 @@ import {UserError,limitedBody,clientKey} from './email.mjs';
 import {requireRole,listConsultants} from './users.mjs';
 const norm=v=>String(v||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ');
 const str=(v,max=200)=>String(v??'').trim().slice(0,max);
+// Keep paragraph boundaries while removing empty lines accumulated by Pipedrive exports.
+function importedNoteText(value){
+ const entities={nbsp:' ',amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
+ return String(value??'').replace(/\r\n?/g,'\n')
+  .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
+  .replace(/<br\s*\/?\s*>|<\/?(?:div|p|li|blockquote|tr|h[1-6])\b[^>]*>/gi,'\n')
+  .replace(/<[^>]*>/g,'')
+  .replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot|apos);/gi,(match,entity)=>{
+   if(entity[0]!=='#')return entities[entity.toLowerCase()];
+   const code=entity[1].toLowerCase()==='x'?parseInt(entity.slice(2),16):Number(entity.slice(1));
+   return code>0&&code<=0x10ffff?String.fromCodePoint(code):match;
+  })
+  .replace(/\u00a0/g,' ').replace(/[ \t]+\n/g,'\n').replace(/\n[ \t]+/g,'\n')
+  .replace(/\n{3,}/g,'\n\n').trim().slice(0,50000);
+}
+const compactNoteText=value=>String(value??'').replace(/\r\n?/g,'\n').replace(/[ \t\u00a0]+\n/g,'\n').replace(/\n[ \t\u00a0]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 const kinds=['Clientes','Contatos','Negócios','Atividades'];
 const fields={Clientes:['nome','cliente_id'],Contatos:['nome','contato_id'],Negócios:['titulo','negocio_id'],Atividades:['assunto','atividade_id']};
 const external={Clientes:'id_pipedrive_organizacao',Contatos:'id_pipedrive_pessoa',Negócios:'id_pipedrive_negocio',Atividades:'id_pipedrive_atividade'};
@@ -71,7 +87,7 @@ export async function importedData(env,auth){
  if(auth.role==='commercial'&&norm(saved.owner)!==norm(auth.consultantName))continue;
  const contactRows=contacts.filter(c=>c.client_id===r.client_id).map(c=>JSON.parse(c.payload).row),contact=contactRows.find(c=>norm(c.nome)===norm(row.contato_nome))||contactRows[0]||{};
  const common={client:p.legalName,state:p.state,clientProfileId:r.client_id,owner:saved.owner,segment:p.segment||'Não informado',software:p.software||str(row.software)||null,contact:str(row.contato_nome||contact.nome),phone:contact.celular||contact.telefone||p.commercial?.phone||'',email:contact.email||p.commercial?.email||'',organization:p.legalName};
- if(r.kind==='Atividades')activities.push({...common,id:8000000000000+r.id,importRecordId:r.id,revision:r.revision,subject:saved.label,project:str(row.negocio_titulo),projectExplicit:true,type:str(row.tipo)||'Tarefa',date:str(row.data_vencimento,10),time:str(row.hora_vencimento,5),endTime:'',priority:['Alta','Urgente'].includes(row.prioridade)?row.prioridade:'Normal',description:str(row.nota,50000).replace(/<[^>]*>/g,' '),descriptionHtml:'',notes:[],completed:norm(row.concluida)==='sim',stage:'Contato',value:0,...saved.activity});
+ if(r.kind==='Atividades'){const activity={...common,id:8000000000000+r.id,importRecordId:r.id,revision:r.revision,subject:saved.label,project:str(row.negocio_titulo),projectExplicit:true,type:str(row.tipo)||'Tarefa',date:str(row.data_vencimento,10),time:str(row.hora_vencimento,5),endTime:'',priority:['Alta','Urgente'].includes(row.prioridade)?row.prioridade:'Normal',description:importedNoteText(row.nota),descriptionHtml:'',notes:[],completed:norm(row.concluida)==='sim',stage:'Contato',value:0,...saved.activity};if(!activity.descriptionHtml&&!activity.descriptionSegments?.length)activity.description=compactNoteText(activity.description);activities.push(activity);}
  else if(norm(row.status)!=='perdido')projects.push({...common,id:r.id,stage:norm(row.status)==='ganho'?'Concluído':norm(row.etapa).includes('proposta')?'Proposta':norm(row.etapa).includes('projeto')?'Projeto':'Contato',project:saved.label,value:0,date:str(row.proxima_atividade,10),ownerName:saved.owner,note:'Importado do Pipedrive. Valor não informado.',owner:saved.owner.split(' ').map(v=>v[0]).slice(0,2).join('')});
  }
  return {activities,projects};

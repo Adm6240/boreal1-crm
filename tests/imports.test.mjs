@@ -13,3 +13,19 @@ test('preview is read only, reports unresolved clients and owners',async()=>{con
 test('imports link contacts and activities, preserve missing fiscal data and ignore duplicates',async()=>{const env=environment();const body={filename:'base.xlsx',rows:[activity,contact,client]};const p=await applyImport(env,body,admin);assert.equal(p.counts.ready,3);const profiles=await listProfiles(env);assert.equal(profiles.length,1);assert.equal(profiles[0].cnpj,'');assert.equal(profiles[0].state,'');assert.equal(profiles[0].commercial.name,'Contato');const d=await importedData(env,admin);assert.equal(d.activities.length,1);assert.equal(d.activities[0].clientProfileId,profiles[0].id);assert.equal(d.activities[0].email,'contato@example.test');const again=await applyImport(env,body,admin);assert.equal(again.counts.ready,0);assert.equal(again.counts.duplicates,3);});
 test('updates persist with revision conflict and owner protection',async()=>{const env=environment();await applyImport(env,{rows:[client,activity]},admin);const a=(await importedData(env,admin)).activities[0];assert.equal((await updateImported(env,a.importRecordId,{activity:{...a,completed:true},revision:1},admin)).revision,2);assert.equal((await importedData(env,admin)).activities[0].completed,true);await assert.rejects(updateImported(env,a.importRecordId,{activity:a,revision:1},admin),e=>e.status===409);await assert.rejects(updateImported(env,a.importRecordId,{activity:a,revision:2},{role:'commercial',consultantName:'Outro'}),e=>e.status===403);});
 test('excluded rows and failed batches do not write partial clients',async()=>{const env=environment();const p=await applyImport(env,{rows:[{...client,row:{...client.row,importar:'REVISAR'}}]},admin);assert.equal(p.counts.excluded,1);assert.equal(env.sqlite.prepare('SELECT count(*) AS n FROM client_profiles').get().n,0);const bad={...activity,row:{...activity.row,nota:'x'.repeat(65000)}};await assert.rejects(applyImport(env,{rows:[client,bad]},admin));assert.equal(env.sqlite.prepare('SELECT count(*) AS n FROM client_profiles').get().n,0);});
+
+test('Existing imported descriptions compact excessive blank lines and preserve edited rich notes',async()=>{
+ const env=environment();
+ const source='18/01 Feito contato pelo site'+ '\n'.repeat(19)+'<div>01/02 Apresentação enviada&nbsp;ao contato</div>'+ '\n'.repeat(17)+'<div>02/03 novo e-mail enviado<br><div>15/03 Retornar depois</div></div>';
+ const imported={...activity,row:{...activity.row,nota:source}};
+ await applyImport(env,{rows:[client,imported]},admin);
+ const a=(await importedData(env,admin)).activities[0];
+ assert.equal(a.description,'18/01 Feito contato pelo site\n\n01/02 Apresentação enviada ao contato\n\n02/03 novo e-mail enviado\n\n15/03 Retornar depois');
+ assert.equal(a.descriptionHtml,'');
+ const raw=JSON.parse(env.sqlite.prepare("SELECT payload FROM import_records WHERE kind='Atividades'").get().payload);
+ assert.equal(raw.row.nota,source,'Source history remains intact');
+ const edited={...a,description:'Histórico corrigido no Farid\nPróximo contato',descriptionHtml:'<div>Histórico <strong>corrigido</strong> no Farid</div><div>Próximo contato</div>'};
+ await updateImported(env,a.importRecordId,{activity:edited,revision:a.revision},admin);
+ const reload=(await importedData(env,admin)).activities[0];
+ assert.equal(reload.description,edited.description);assert.equal(reload.descriptionHtml,edited.descriptionHtml);
+});
