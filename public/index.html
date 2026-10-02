@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/imports.css?v=44"><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=28"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
+  <link rel="stylesheet" href="assets/imports.css?v=48"><link rel="stylesheet" href="assets/market-analysis.css?v=48"><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=28"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
 <link rel="stylesheet" href="assets/client-history.css?v=13"><link rel="stylesheet" href="assets/client-orders.css?v=27"><link rel="stylesheet" href="assets/clients.css?v=15"><link rel="stylesheet" href="assets/order-workflow.css?v=27"><link rel="stylesheet" href="assets/postal-code.css?v=31"><link rel="stylesheet" href="assets/coverage.css?v=32">
 <link rel="stylesheet" href="assets/auth.css?v=35"><link rel="stylesheet" href="assets/header-layout.css?v=36"></head>
 <body data-role="" data-auth="locked">
@@ -20,6 +20,7 @@
   <div class="brandmark" role="img" aria-label="Boreal Technologies"></div>
   <nav class="sidebar-nav" aria-label="Navegação principal">
     <button class="nav active" data-view="overview" title="Visão geral">⌂<span>Visão geral</span></button>
+    <button class="nav" data-view="market-analysis" title="Análise de Mercado">⌖<span>Análise de Mercado</span></button>
     <button class="nav" data-view="pipeline" title="Oportunidades">◫<span>Oportunidades</span></button>
     <button class="nav" data-view="clients" title="Clientes">♙<span>Clientes</span></button>
     <button class="nav" data-view="activities" title="Atividades">✓<span>Atividades</span><b class="badge" id="activityBadge">5</b></button>
@@ -110,6 +111,26 @@
     </div>
   </section>
 
+  <section id="market-analysis" class="view">
+    <div class="title-row market-title-row"><div><p class="eyebrow">INTELIGÊNCIA TERRITORIAL</p><h1>Análise de Mercado</h1><p class="muted">Mapeie as companhias que atuam em cada município. Piloto inicial: Minas Gerais.</p></div><button type="button" class="primary" id="marketPresentation">▣ Modo apresentação</button></div>
+    <div class="market-filters">
+      <label>Estado<select id="marketState"><option value="MG">Minas Gerais · piloto</option></select></label>
+      <label>Companhia<select id="marketCompany"><option value="">Todas as companhias</option></select></label>
+      <label>Buscar município<input id="marketMunicipality" list="marketMunicipalities" placeholder="Ex.: Belo Horizonte"></label><datalist id="marketMunicipalities"></datalist>
+      <button type="button" class="filter-btn" id="marketClear">Limpar filtros</button>
+    </div>
+    <div class="market-kpis">
+      <article><span>Companhias mapeadas</span><strong id="marketCompanyCount">0</strong><small>empresas na base</small></article>
+      <article><span>Municípios com atuação</span><strong id="marketCoveredCount">0</strong><small>de 853 em Minas Gerais</small></article>
+      <article><span>Municípios disponíveis</span><strong id="marketOpenCount">853</strong><small>sem companhia cadastrada</small></article>
+      <article class="multiple"><span>Atuação compartilhada</span><strong id="marketMultipleCount">0</strong><small>municípios com 2 ou mais companhias</small></article>
+    </div>
+    <article class="market-board panel" id="marketBoard">
+      <header class="market-board-head"><div><p class="eyebrow">COBERTURA POR MUNICÍPIO</p><h2 id="marketMapTitle">Brasil</h2><p id="marketMapSubtitle">Selecione Minas Gerais para abrir a malha municipal oficial.</p></div><div class="market-board-actions"><div class="market-legend"><span><i class="covered"></i>Com atuação</span><span><i class="multiple"></i>Mais de uma</span><span><i class="empty"></i>Sem cadastro</span></div><button type="button" class="secondary" id="marketBackBrazil" hidden>← Brasil</button></div></header>
+      <div class="market-board-body"><div class="market-map-wrap"><div id="marketMap" class="market-map" role="img" aria-label="Mapa de atuação das companhias"></div><p class="market-source">Malha territorial: IBGE · dados empresariais importados pela Boreal</p></div><aside id="marketDetail" class="market-detail" aria-live="polite"></aside></div>
+    </article>
+  </section>
+
   <section id="pipeline" class="view">
     <div class="title-row"><div><p class="eyebrow">OPORTUNIDADES</p><h1>Funil comercial</h1><p class="muted">Mova as oportunidades conforme a negociação avança.</p></div><button class="primary" data-open="deal">＋ Nova oportunidade</button></div>
     <div class="filters compact"><label>Segmento<select id="pipelineSegmentFilter"><option>Todos</option><option>Concessionárias</option><option>Varejo</option><option>Parceiros</option><option>Instituições</option><option>Logística</option></select></label><label>Responsável<select id="pipelineOwnerFilter"><option>Todos</option><option>FELIPE HENRIQUE ALMEIDA DE OLIVEIRA</option><option>Danielle</option></select></label><button class="filter-btn" id="pipelineApplyFilters">☷ Filtrar</button><span class="total" id="pipelineTotal" aria-live="polite"></span></div>
@@ -180,7 +201,11 @@
 <div id="importControls" hidden><div class="settings-card"><h3>1. Selecionar arquivo</h3><p>Use a base preparada para o Boreal, com as colunas originais e “SIM” em importar. Excel lê todas as abas; CSV importa um tipo por vez. Importe clientes antes dos demais arquivos.</p><label>Arquivo Excel (.xlsx) ou CSV<input id="importFile" type="file" accept=".xlsx,.csv"></label><label>Tipo de registro para CSV<select id="importCsvKind"><option>Clientes</option><option>Contatos</option><option>Negócios</option><option>Atividades</option></select></label><p>Linhas marcadas REVISAR ou NÃO serão ignoradas. Negócios sem valor permanecem com R$ 0,00; esta base não importa valores de vendas.</p></div>
 <div class="settings-card"><h3>2. Conferir consultores</h3><div id="importMappings" class="import-mappings"></div></div>
 <div class="settings-card"><h3>3. Revisar e importar</h3><button id="importPreview" class="secondary" type="button">Gerar prévia</button> <button id="importApply" class="primary" type="button" disabled>Confirmar importação dos registros válidos</button><p id="importStatus" role="status">Selecione o arquivo para começar.</p><div id="importResults"></div></div>
-<div class="settings-card"><h3>Histórico de importações</h3><p>Arquivos grandes são gravados em lotes de até 100 registros.</p><div id="importHistory"></div></div></div></section>
+<div class="settings-card"><h3>Histórico de importações</h3><p>Arquivos grandes são gravados em lotes de até 100 registros.</p><div id="importHistory"></div></div>
+<div class="market-import-divider"><p class="eyebrow">ANÁLISE DE MERCADO</p><h2>Atuação de companhias por município</h2><p>Importe a relação real de companhias por município. Nesta primeira etapa, o mapa aceita somente municípios de Minas Gerais.</p></div>
+<div class="settings-card market-import-card"><div><h3>1. Preparar a base territorial</h3><p>Colunas obrigatórias: <b>estado</b>, <b>municipio</b> e <b>companhia</b>. Você também pode informar codigo_ibge, segmento e observacao.</p></div><button id="marketTemplate" class="secondary" type="button">Baixar modelo CSV</button><label>Arquivo Excel (.xlsx) ou CSV<input id="marketImportFile" type="file" accept=".xlsx,.csv"></label></div>
+<div class="settings-card"><h3>2. Validar e importar</h3><button id="marketImportPreview" class="secondary" type="button">Gerar prévia do mapa</button> <button id="marketImportApply" class="primary" type="button" disabled>Confirmar importação</button><p id="marketImportStatus" role="status">Selecione o arquivo de atuação municipal.</p><div id="marketImportResults"></div></div>
+<div class="settings-card"><h3>Histórico da análise de mercado</h3><div id="marketImportHistory"></div></div></div></section>
 <section class="settings-pane" data-settings-pane="account">
           <div class="settings-section-head"><div><p class="eyebrow">CADASTRO DA CONTA</p><h2>Boreal Technologies</h2><p>Informações principais da empresa e do usuário conectado.</p></div></div>
           <div class="account-summary"><div><span>Empresa</span><b>Boreal Technologies</b></div><div><span>Usuária conectada</span><b id="connectedUserName">—</b></div><div><span>Perfil</span><b id="connectedUserRole">—</b></div><div><span>Fuso horário</span><b>Brasília (GMT-3)</b></div></div>
@@ -240,4 +265,4 @@
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
 <script src="assets/auth.js?v=35"></script><script src="assets/app.js?v=33"></script><script src="assets/goals-dashboard.js?v=33"></script><script src="assets/settings.js?v=33"></script><script src="assets/rich-notes.js?v=18"></script><script src="assets/activities.js?v=44"></script><script src="assets/geo-dashboard.js?v=33"></script>
 <script src="assets/purify.min.js"></script><script src="assets/client-history.js?v=16"></script><script src="assets/order-workflow.js?v=33"></script><script src="assets/postal-code.js?v=31"></script><script src="assets/client-orders.js?v=38"></script><script src="assets/clients.js?v=44"></script>
-<script src="assets/users.js?v=35"></script><script src="assets/imports.js?v=44"></script></body></html>
+<script src="assets/users.js?v=35"></script><script src="assets/imports.js?v=44"></script><script src="assets/market-analysis.js?v=48"></script><script src="assets/market-import.js?v=48"></script></body></html>

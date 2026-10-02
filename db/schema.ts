@@ -116,3 +116,14 @@ export const importBatches = sqliteTable('import_batches', {
  id: text('id').primaryKey(), filename:text('filename').notNull(),
  summary:text('summary').notNull(), authorId:text('author_id').notNull(), createdAt:text('created_at').notNull(),
 });
+
+export const marketPresence = sqliteTable('market_presence', {
+ id: integer('id').primaryKey({autoIncrement:true}),
+ state: text('state').notNull(), municipalityCode: text('municipality_code'), municipality: text('municipality').notNull(), municipalityKey: text('municipality_key').notNull(),
+ company: text('company').notNull(), companyKey: text('company_key').notNull(), sector: text('sector').notNull().default(''), note: text('note').notNull().default(''),
+ authorId: text('author_id').notNull(), createdAt: text('created_at').notNull(), updatedAt: text('updated_at').notNull(),
+}, t=>[uniqueIndex('idx_market_presence_unique').on(t.state,t.municipalityKey,t.companyKey),index('idx_market_presence_state_city').on(t.state,t.municipalityKey),index('idx_market_presence_company').on(t.companyKey)]);
+
+export const marketImportBatches = sqliteTable('market_import_batches', {
+ id: text('id').primaryKey(), filename:text('filename').notNull(), state:text('state').notNull(), summary:text('summary').notNull(), authorId:text('author_id').notNull(), createdAt:text('created_at').notNull(),
+}, t=>[index('idx_market_import_created').on(t.createdAt)]);

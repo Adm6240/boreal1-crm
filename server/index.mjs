@@ -1,4 +1,5 @@
 import {importBody,planImport,applyImport,importHistory,importedData,updateImported} from './imports.mjs';
+import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from './market-analysis.mjs';
 import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
 import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
@@ -73,6 +74,11 @@ async function api(request,env,url){
   if(url.pathname==='/api/imports/apply' && request.method==='POST')return json(await applyImport(env,await importBody(request),auth));
   if(url.pathname==='/api/imports/history' && request.method==='GET')return json(await importHistory(env,auth));
   if(url.pathname==='/api/imports/data' && request.method==='GET')return json(await importedData(env,auth));
+  if(url.pathname==='/api/market/import/preview' && request.method==='POST')return json(await marketPreview(request,env,auth));
+  if(url.pathname==='/api/market/import/apply' && request.method==='POST')return json(await marketApply(request,env,auth));
+  if(url.pathname==='/api/market/import/complete' && request.method==='POST')return json(await marketComplete(request,env,auth));
+  if(url.pathname==='/api/market/import/history' && request.method==='GET')return json(await marketHistory(env,auth));
+  if(url.pathname==='/api/market-analysis' && request.method==='GET')return json(await marketData(env,auth,url.searchParams.get('state')||'MG'));
   const importedMatch=url.pathname.match(/^\/api\/imports\/activities\/(\d+)$/);
   if(importedMatch && request.method==='PUT')return json(await updateImported(env,Number(importedMatch[1]),await importBody(request),auth));
   const cepMatch=url.pathname.match(/^\/api\/cep\/([0-9]{8})$/);
