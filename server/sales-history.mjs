@@ -1,9 +1,10 @@
+import {cleanGoalSettings} from './goals-settings.mjs';
 import {UserError,limitedBody} from './email.mjs';
 import {requireRole,listConsultants} from './users.mjs';
 export const salesNameKey=value=>String(value??'').normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 export async function salesHistory(env,auth){
  requireRole(auth,'admin');const {consultants}=await listConsultants(env);const goals=await env.DB.prepare('SELECT payload FROM goal_settings ORDER BY year DESC LIMIT 1').first();
- const names=[...new Map([...consultants,...Object.keys(goals?JSON.parse(goals.payload).annual:{})].map(name=>[salesNameKey(name),name])).values()];
+ const names=[...new Map([...consultants,...Object.keys(goals?cleanGoalSettings(JSON.parse(goals.payload)).annual:{})].map(name=>[salesNameKey(name),name])).values()];
  const rows=(await env.DB.prepare('SELECT year,consultant,month,amount_cents AS amountCents,filename,updated_at AS updatedAt FROM sales_history ORDER BY year DESC,consultant,month').all()).results||[];
  return {consultants:names,rows};
 }

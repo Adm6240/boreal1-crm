@@ -267,7 +267,7 @@ test('A round annual goal saves even before allocation and dashboard filters use
   const env=environment(),page=await createPage(env),{doc,window}=page;
   doc.querySelector('[data-view="settings"]').click();const input=doc.getElementById('settingsGeneralGoal');
   input.value='4000000';input.dispatchEvent(new window.Event('input',{bubbles:true}));
-  assert.equal(input.checkValidity(),true);assert.match(doc.getElementById('allocationStatus').textContent,/400.000 ainda não distribuídos/);
+  assert.equal(input.checkValidity(),true);assert.match(doc.getElementById('allocationStatus').textContent,/2.560.000 ainda não distribuídos/);
   doc.querySelector('#goalsSettingsForm button[type="submit"]').click();
   await until(()=>window.getSalesGoals().generalTarget===4000000);
   assert.equal(window.getSalesGoals().generalTarget,4000000);assert.match(doc.getElementById('goalAnnual').textContent,/5\.200\.000/);assert.match(doc.getElementById('bonusGeneralValue').textContent,/4\.000\.000/);
@@ -317,7 +317,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   assert.ok(doc.getElementById('workflowForm').elements.namedItem('orderRef'));
   doc.getElementById('workflowClose').click();
   await until(()=>doc.getElementById('goalRealized').textContent.includes('12.346'));
-  assert.match(doc.getElementById('sellerGoals').textContent,/FELIPE HENRIQUE ALMEIDA DE OLIVEIRA.*12\.346/);
+  assert.match(doc.getElementById('sellerGoals').textContent,/Felipe Henrique.*12\.346/);
   assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);page.dom.window.close();
   page=await createPage(env);const next=page.doc;
   next.querySelector('[data-view="activities"]').click();next.querySelector('[data-open-activity="1"]').click();await until(()=>next.querySelector('[data-open-order]'));next.querySelector('[data-open-order]').click();await until(()=>!next.getElementById('orderFields').disabled);

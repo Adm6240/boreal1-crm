@@ -31,3 +31,15 @@ test('Homologated months override overlapping orders and subsequent system sales
  for(const [id,created,value] of [['old','2026-10-01T01:00:00Z',500],['new','2026-10-02T12:00:00Z',1500.25]])insert.run(id,'c',id,JSON.stringify({movement:'Venda',orderValue:value,snapshot:{consultant:'nicholas'}}),'test','test',created,created);
  const result=await listGoalActuals(env,2026);assert.equal(result.monthly.Nicholas[8],78799.37);assert.equal(result.monthly.Nicholas[9],1500.25);assert.equal(result.orderCount,1);assert.equal(result.coveredOrderCount,1);assert.equal(result.historicalMonthCount,1);assert.equal(Object.keys(result.monthly).length,1);
 });
+
+test('Retired test goal is removed durably without touching the real Felipe or homologated sales',async()=>{
+ const env=environment(),{readGoalSettings,saveGoalSettings}=await import('../server/goals-settings.mjs'),{salesHistory}=await import('../server/sales-history.mjs');
+ const original={year:2026,generalTarget:4560000,superPercent:130,generalBonusPercent:100,superBonusPercent:200,annual:{'FELIPE HENRIQUE ALMEIDA DE OLIVEIRA':2160000,'Felipe Henrique':500000,Nicholas:1280000,Danielle:1440000}};
+ env.sqlite.prepare('INSERT INTO goal_settings (year,payload,updated_by,updated_at) VALUES (?,?,?,?)').run(2026,JSON.stringify(original),'test','2026-01-01');
+ assert.ok(!(await salesHistory(env,admin)).consultants.includes('FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'));
+ await applySalesHistory(body({year:2026,filename:'Metas.xlsx',rows:[{consultant:'Felipe Henrique',month:9,amount:143066}]}),env,admin);
+ const read=await readGoalSettings(env,admin);assert.equal(read.settings.annual['FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'],undefined);assert.equal(read.settings.annual['Felipe Henrique'],500000);assert.equal(read.settings.generalTarget,4560000);
+ assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM goal_settings').get().payload).annual['FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'],undefined);
+ const saved=await saveGoalSettings(body(original),env,admin);assert.equal(saved.settings.annual['FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'],undefined);
+ assert.equal((await listGoalActuals(env,2026)).monthly['Felipe Henrique'][8],143066);
+});
