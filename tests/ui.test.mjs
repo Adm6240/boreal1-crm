@@ -517,3 +517,23 @@ test('Boreal customer filter colors only served cities and shows equipment at co
  assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
+
+test('Large prospect list stays in its scroll panel while map and relevant legend remain visible',async()=>{
+ const env=environment(),{marketApply}=await import('../server/market-analysis.mjs');
+ const rows=Array.from({length:146},(_,i)=>({estado:'MG',municipio:'Belo Horizonte',companhia:`Companhia alvo ${i+1}`}));
+ for(let offset=0;offset<rows.length;offset+=100)await marketApply(new Request('https://boreal.test/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rows:rows.slice(offset,offset+100)})}),env,{role:'admin',authId:'11111111-1111-4111-8111-111111111111'});
+ const page=await createPage(env),{doc,window}=page;
+ try{
+  const style=doc.createElement('style');style.textContent=fs.readFileSync('public/assets/market-analysis.css','utf8');doc.head.append(style);
+  doc.querySelector('[data-view="market-analysis"]').click();await until(()=>doc.querySelector('#marketMap [data-uf="MG"]'));
+  const filter=doc.getElementById('marketBorealClient');filter.value='no';filter.dispatchEvent(new window.Event('change'));
+  await until(()=>doc.querySelectorAll('#marketDetail .market-company-card').length===146);
+  assert.equal(doc.querySelectorAll('#marketMap [data-city]').length,853);
+  const bodyStyle=window.getComputedStyle(doc.querySelector('.market-board-body')),detailStyle=window.getComputedStyle(doc.getElementById('marketDetail')),mapStyle=window.getComputedStyle(doc.querySelector('#marketMap svg'));
+  assert.equal(bodyStyle.height,'clamp(560px,70vh,720px)');assert.equal(bodyStyle.minHeight,'0');assert.equal(detailStyle.overflowY,'auto');assert.equal(detailStyle.minHeight,'0');assert.equal(mapStyle.position,'absolute');assert.equal(mapStyle.height,'100%');
+  assert.equal(window.getComputedStyle(doc.querySelector('.market-board-head')).position,'static');
+  assert.equal(doc.querySelectorAll('[data-market-legend="no"]:not([hidden])').length,2);assert.equal(doc.querySelectorAll('[data-market-legend="all"]:not([hidden])').length,0);
+  filter.value='yes';filter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('[data-market-legend="yes"]:not([hidden])').length,1);assert.equal(doc.querySelectorAll('[data-market-legend="no"]:not([hidden])').length,0);
+  assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});
