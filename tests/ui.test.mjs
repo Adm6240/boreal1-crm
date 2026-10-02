@@ -510,10 +510,12 @@ test('Boreal customer filter colors only served cities and shows equipment at co
  doc.querySelector('#marketMap [data-city="Belo Horizonte"]').dispatchEvent(new window.Event('click'));
  assert.match(doc.getElementById('marketDetail').textContent,/800 impressoras XM7-40/);assert.match(doc.getElementById('marketDetail').textContent,/não representa uma distribuição por município/);
  filter.value='no';filter.dispatchEvent(new window.Event('change'));
- assert.equal(doc.querySelectorAll('#marketMap .market-target').length,1);assert.equal(doc.querySelectorAll('#marketMap .market-shared').length,1);assert.equal(doc.getElementById('marketCompanyCount').textContent,'2');
- assert.match(doc.getElementById('marketDetail').textContent,/já atendida por outra companhia/);assert.doesNotMatch(doc.getElementById('marketDetail').textContent,/800 impressoras/);
+ assert.equal(doc.querySelectorAll('#marketMap .market-target').length,1);assert.equal(doc.querySelectorAll('#marketMap .market-shared').length,0);assert.equal(doc.getElementById('marketCompanyCount').textContent,'1');assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
+ assert.match(doc.getElementById('marketDetail').textContent,/já atendida por uma companhia/);assert.doesNotMatch(doc.getElementById('marketDetail').textContent,/800 impressoras/);
  doc.getElementById('marketClear').click();await until(()=>doc.querySelector('#marketMap .market-covered'));assert.equal(filter.value,'');assert.equal(doc.getElementById('marketCoveredCount').textContent,'2');assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,0);
- filter.value='no';filter.dispatchEvent(new window.Event('change'));assert.match(doc.getElementById('marketDetail').textContent,/Companhias para atuação/);assert.match(doc.getElementById('marketDetail').textContent,/Companhia Compartilhada/);assert.match(doc.getElementById('marketDetail').textContent,/0 sem cliente Boreal/);
+ filter.value='no';filter.dispatchEvent(new window.Event('change'));assert.match(doc.getElementById('marketDetail').textContent,/Companhias para atuação/);assert.doesNotMatch(doc.getElementById('marketDetail').textContent,/Companhia Compartilhada/);assert.match(doc.getElementById('marketDetail').textContent,/Outra Companhia/);assert.match(doc.getElementById('marketDetail').textContent,/1 sem cliente Boreal/);
+ const companyFilter=doc.getElementById('marketCompany');companyFilter.value='companhia compartilhada';companyFilter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-target').length,0);assert.equal(doc.getElementById('marketCoveredCount').textContent,'0');
+ filter.value='yes';filter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,1);assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
  assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
@@ -532,7 +534,7 @@ test('Large prospect list stays in its scroll panel while map and relevant legen
   const bodyStyle=window.getComputedStyle(doc.querySelector('.market-board-body')),detailStyle=window.getComputedStyle(doc.getElementById('marketDetail')),mapStyle=window.getComputedStyle(doc.querySelector('#marketMap svg'));
   assert.equal(bodyStyle.height,'clamp(560px,70vh,720px)');assert.equal(bodyStyle.minHeight,'0');assert.equal(detailStyle.overflowY,'auto');assert.equal(detailStyle.minHeight,'0');assert.equal(mapStyle.position,'absolute');assert.equal(mapStyle.height,'100%');
   assert.equal(window.getComputedStyle(doc.querySelector('.market-board-head')).position,'static');
-  assert.equal(doc.querySelectorAll('[data-market-legend="no"]:not([hidden])').length,2);assert.equal(doc.querySelectorAll('[data-market-legend="all"]:not([hidden])').length,0);
+  assert.equal(doc.querySelectorAll('[data-market-legend="no"]:not([hidden])').length,1);assert.equal(doc.querySelectorAll('[data-market-legend="all"]:not([hidden])').length,0);
   filter.value='yes';filter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('[data-market-legend="yes"]:not([hidden])').length,1);assert.equal(doc.querySelectorAll('[data-market-legend="no"]:not([hidden])').length,0);
   assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}

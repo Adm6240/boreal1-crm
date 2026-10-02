@@ -116,7 +116,7 @@
     <div class="market-filters">
       <label>Estado<select id="marketState"><option value="MG">Minas Gerais · piloto</option></select></label>
       <label>Companhia<select id="marketCompany"><option value="">Todas as companhias</option></select></label>
-      <label>Cliente Boreal<select id="marketBorealClient"><option value="">Todos</option><option value="yes">Sim · já comprou da Boreal</option><option value="no">Não · alvos comerciais</option></select></label>
+      <label>Cobertura Boreal<select id="marketBorealClient"><option value="">Todos</option><option value="yes">Sim · localidade atendida</option><option value="no">Não · alvos de atuação</option></select></label>
       <label>Buscar município<input id="marketMunicipality" list="marketMunicipalities" placeholder="Ex.: Belo Horizonte"></label><datalist id="marketMunicipalities"></datalist>
       <button type="button" class="filter-btn" id="marketClear">Limpar filtros</button>
     </div>
@@ -127,7 +127,7 @@
       <article class="multiple"><span>Atuação compartilhada</span><strong id="marketMultipleCount">0</strong><small>municípios com 2 ou mais companhias</small></article>
     </div>
     <article class="market-board panel" id="marketBoard">
-      <header class="market-board-head"><div><p class="eyebrow">COBERTURA POR MUNICÍPIO</p><h2 id="marketMapTitle">Brasil</h2><p id="marketMapSubtitle">Selecione Minas Gerais para abrir a malha municipal oficial.</p></div><div class="market-board-actions"><div class="market-legend"><span data-market-legend="all"><i class="covered"></i>Com atuação</span><span data-market-legend="all"><i class="multiple"></i>Mais de uma companhia</span><span data-market-legend="yes" hidden><i class="boreal"></i>Cliente Boreal</span><span data-market-legend="no" hidden><i class="target"></i>Localidade sem cliente Boreal</span><span data-market-legend="no" hidden><i class="shared"></i>Alvo em localidade já atendida</span><span><i class="empty"></i>Fora do filtro</span></div><button type="button" class="secondary" id="marketBackBrazil" hidden>← Brasil</button></div></header>
+      <header class="market-board-head"><div><p class="eyebrow">COBERTURA POR MUNICÍPIO</p><h2 id="marketMapTitle">Brasil</h2><p id="marketMapSubtitle">Selecione Minas Gerais para abrir a malha municipal oficial.</p></div><div class="market-board-actions"><div class="market-legend"><span data-market-legend="all"><i class="covered"></i>Com atuação</span><span data-market-legend="all"><i class="multiple"></i>Mais de uma companhia</span><span data-market-legend="yes" hidden><i class="boreal"></i>Cliente Boreal</span><span data-market-legend="no" hidden><i class="target"></i>Localidade sem cliente Boreal</span><span><i class="empty"></i>Fora do filtro</span></div><button type="button" class="secondary" id="marketBackBrazil" hidden>← Brasil</button></div></header>
       <div class="market-board-body"><div class="market-map-wrap"><div id="marketMap" class="market-map" role="img" aria-label="Mapa de atuação das companhias"></div><p class="market-source">Malha territorial: IBGE · dados empresariais importados pela Boreal</p></div><aside id="marketDetail" class="market-detail" aria-live="polite"></aside></div>
     </article>
   </section>
