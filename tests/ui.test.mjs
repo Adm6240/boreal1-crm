@@ -497,7 +497,7 @@ test('Administrator selects company import mode and imports headerless water com
 test('Boreal customer filter colors only served cities and shows equipment at company level',async()=>{
  const env=environment();
  const {marketApply}=await import('../server/market-analysis.mjs');
- await marketApply(new Request('https://boreal.test/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rows:[{estado:'MG',municipio:'Belo Horizonte',companhia:'Companhia de Saneamento de Minas Gerais',sigla:'COPASA'},{estado:'MG',municipio:'Água Boa',companhia:'Outra Companhia'}]})}),env,{role:'admin',authId:'11111111-1111-4111-8111-111111111111'});
+ await marketApply(new Request('https://boreal.test/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rows:[{estado:'MG',municipio:'Belo Horizonte',companhia:'Companhia de Saneamento de Minas Gerais',sigla:'COPASA'},{estado:'MG',municipio:'Água Boa',companhia:'Outra Companhia'},{estado:'MG',municipio:'Belo Horizonte',companhia:'Companhia Compartilhada'}]})}),env,{role:'admin',authId:'11111111-1111-4111-8111-111111111111'});
  const profile={legalName:'COPASA',state:'MG',commercial:{name:''},hasBought:'yes',equipment:'800 impressoras XM7-40',lastSaleDate:'2026-09-30',lastSaleDescription:'800 impressoras XM7-40'};
  env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run('copasa','copasa|mg','COPASA','MG','copasa-route','2026-01-01');
  env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run('copasa',JSON.stringify(profile),'test','test','2026-01-01','2026-01-01');
@@ -509,7 +509,11 @@ test('Boreal customer filter colors only served cities and shows equipment at co
  assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,1);assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
  doc.querySelector('#marketMap [data-city="Belo Horizonte"]').dispatchEvent(new window.Event('click'));
  assert.match(doc.getElementById('marketDetail').textContent,/800 impressoras XM7-40/);assert.match(doc.getElementById('marketDetail').textContent,/não representa uma distribuição por município/);
- doc.getElementById('marketClear').click();assert.equal(filter.value,'');assert.equal(doc.getElementById('marketCoveredCount').textContent,'2');assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,0);
+ filter.value='no';filter.dispatchEvent(new window.Event('change'));
+ assert.equal(doc.querySelectorAll('#marketMap .market-target').length,1);assert.equal(doc.querySelectorAll('#marketMap .market-shared').length,1);assert.equal(doc.getElementById('marketCompanyCount').textContent,'2');
+ assert.match(doc.getElementById('marketDetail').textContent,/já atendida por outra companhia/);assert.doesNotMatch(doc.getElementById('marketDetail').textContent,/800 impressoras/);
+ doc.getElementById('marketClear').click();await until(()=>doc.querySelector('#marketMap .market-covered'));assert.equal(filter.value,'');assert.equal(doc.getElementById('marketCoveredCount').textContent,'2');assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,0);
+ filter.value='no';filter.dispatchEvent(new window.Event('change'));assert.match(doc.getElementById('marketDetail').textContent,/Companhias para atuação/);assert.match(doc.getElementById('marketDetail').textContent,/Companhia Compartilhada/);assert.match(doc.getElementById('marketDetail').textContent,/0 sem cliente Boreal/);
  assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
