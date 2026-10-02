@@ -41,3 +41,16 @@ test('Company import preserves seven-column data, first row and shared municipal
  await marketApply(body({rows:preview.records}),env,admin);assert.equal((await marketData(env,admin,'MG')).entries.length,3);
  const headers=window.BorealCompanyParser.parse([['Município','UF','Nome da companhia','Sigla','Natureza jurídica','Abrangência'],['Abadia dos Dourados','MG','Companhia de Saneamento de Minas Gerais','COPASA','Sociedade de economia mista','Regional']]);assert.equal(headers.rows[0].sigla,'COPASA');assert.equal(headers.rows[0].line,2);
 });
+
+test('Market matches company identities, rejects ambiguous acronyms and reflects purchases from saved profiles',async()=>{
+ const {companyProfiles}=await import('../server/market-analysis.mjs');
+ const profile={id:'copasa',legalName:'COPASA',tradeName:'Companhia de Saneamento de Minas Gerais',hasBought:'yes',equipment:'800 impressoras XM7-40',lastSaleDescription:'800 impressoras XM7-40',lastSaleDate:'2026-09-30'};
+ const entries=[{company:'Companhia de Saneamento de Minas Gerais',acronym:'COPASA'},{company:'COPASA Serviços de Saneamento Integrado',acronym:'COPANOR'},{company:'Serviço A',acronym:'SAAE'}];
+ let result=companyProfiles(entries,[profile,{id:'a',legalName:'Empresa A',tradeName:'SAAE',hasBought:'yes'},{id:'b',legalName:'Empresa B',tradeName:'SAAE',hasBought:'yes'}]);
+ assert.equal(result[0].borealClient,true);assert.equal(result[0].client.equipment,'800 impressoras XM7-40');assert.equal(result[1].client,null);assert.equal(result[2].client,null);
+ result=companyProfiles(entries,[{...profile,hasBought:'no'}]);assert.equal(result[0].borealClient,false);
+ const env=environment();await marketApply(body({rows:[{estado:'MG',municipio:'Belo Horizonte',companhia:entries[0].company,sigla:'COPASA'}]}),env,admin);
+ env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run('copasa','copasa|mg','COPASA','MG','copasa-route','2026-01-01');
+ env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run('copasa',JSON.stringify(profile),admin.authId,admin.authId,'2026-01-01','2026-01-01');
+ const data=await marketData(env,{role:'commercial'},'MG');assert.equal(data.entries[0].client.lastSaleDescription,'800 impressoras XM7-40');assert.equal(data.entries[0].borealClient,true);
+});

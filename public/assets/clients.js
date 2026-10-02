@@ -132,7 +132,7 @@
       const data=await api(current?.id?`/api/clients/${current.id}`:'/api/clients',{method:current?.id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:current?.revision||0,origin:initial,profile:submitted})});
       const p=data.client,oldName=savedBefore?.legalName||p.legalName,oldState=savedBefore?.state||p.state,isNew=!savedBefore?.id;
       const index=profiles.findIndex(other=>other.id===p.id);if(index>=0)profiles[index]=p;else profiles.unshift(p);
-      syncIdentity(oldName,oldState,p);const activityCreated=isNew&&createInitialActivity(p);render(el('clientSearch').value);dirty=false;setBusy(false);close(true);toast(activityCreated?'Cadastro salvo e atividade inicial criada.':'Cadastro do cliente salvo.');
+      syncIdentity(oldName,oldState,p);const activityCreated=isNew&&createInitialActivity(p);render(el('clientSearch').value);dirty=false;setBusy(false);close(true);document.dispatchEvent(new CustomEvent('boreal:clients-updated'));toast(activityCreated?'Cadastro salvo e atividade inicial criada.':'Cadastro do cliente salvo.');
     }catch(error){setBusy(false);show(error.message,true);}
   });
   el('newClientBtn').onclick=()=>openBase(null,null);el('closeProfile').onclick=()=>close();el('cancelProfile').onclick=()=>close();el('discardProfile').onclick=()=>close(true);el('keepProfile').onclick=()=>{el('profileDiscard').hidden=true;el('saveProfile').focus();};

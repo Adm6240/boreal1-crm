@@ -14,4 +14,20 @@ export async function marketComplete(request,env,auth){requireRole(auth,'admin')
 
 export async function marketHistory(env,auth){requireRole(auth,'admin');const rows=await env.DB.prepare('SELECT filename,state,summary,created_at FROM market_import_batches ORDER BY created_at DESC LIMIT 30').all();return {batches:rows.results||[]};}
 
-export async function marketData(env,auth,state){requireRole(auth,'admin','coordinator','commercial');const uf=clean(state,2).toUpperCase();if(uf!=='MG')return {state:uf,entries:[],pilotState:'MG'};const rows=await env.DB.prepare('SELECT municipality_code AS municipalityCode,municipality,company,sector,note,region,acronym,legal_nature AS legalNature,scope,updated_at AS updatedAt FROM market_presence WHERE state=? ORDER BY municipality COLLATE NOCASE,company COLLATE NOCASE').bind(uf).all();return {state:uf,entries:rows.results||[],pilotState:'MG'};}
+// Match exact identities only: a shared acronym must never join different companies.
+export function companyProfiles(entries,profiles){
+ const index=new Map();
+ for(const profile of profiles){for(const name of new Set([profile.legalName,profile.tradeName,profile.originName].map(norm).filter(Boolean))){if(!index.has(name))index.set(name,[]);index.get(name).push(profile);}}
+ return entries.map(row=>{
+  const find=name=>{const candidates=index.get(norm(name))||[];return candidates.length===1?candidates[0]:null;};
+  const profile=find(row.company)||find(row.acronym);
+  return {...row,borealClient:profile?.hasBought==='yes',client:profile?{id:profile.id,name:profile.legalName,hasBought:profile.hasBought||'',equipment:profile.equipment||'',software:profile.software||'',lastSaleDate:profile.lastSaleDate||'',lastSaleDescription:profile.lastSaleDescription||''}:null};
+ });
+}
+export async function marketData(env,auth,state){
+ requireRole(auth,'admin','coordinator','commercial');const uf=clean(state,2).toUpperCase();if(uf!=='MG')return {state:uf,entries:[],pilotState:'MG'};
+ const rows=await env.DB.prepare('SELECT municipality_code AS municipalityCode,municipality,company,sector,note,region,acronym,legal_nature AS legalNature,scope,updated_at AS updatedAt FROM market_presence WHERE state=? ORDER BY municipality COLLATE NOCASE,company COLLATE NOCASE').bind(uf).all();
+ const saved=(await env.DB.prepare('SELECT id,payload,origin_name FROM client_profiles').all()).results||[];
+ const profiles=saved.map(row=>({...JSON.parse(row.payload),id:row.id,originName:row.origin_name}));
+ return {state:uf,entries:companyProfiles(rows.results||[],profiles),pilotState:'MG'};
+}
