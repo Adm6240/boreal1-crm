@@ -1,3 +1,4 @@
+import {salesHistory,previewSalesHistory,applySalesHistory} from './sales-history.mjs';
 import {importBody,planImport,applyImport,importHistory,importedData,updateImported} from './imports.mjs';
 import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from './market-analysis.mjs';
 import assets from './static-assets.generated.mjs';
@@ -68,6 +69,9 @@ async function api(request,env,url){
   if(url.pathname==='/api/users' && request.method==='POST')return json({user:await createUser(request,env,auth)},201);
   const userMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})$/);
   if(userMatch && request.method==='PUT')return json({user:await updateUser(request,env,userMatch[1],auth)});
+  if(url.pathname==='/api/sales-history' && request.method==='GET')return json(await salesHistory(env,auth));
+  if(url.pathname==='/api/sales-history/preview' && request.method==='POST')return json(await previewSalesHistory(request,env,auth));
+  if(url.pathname==='/api/sales-history/apply' && request.method==='POST')return json(await applySalesHistory(request,env,auth));
   if(url.pathname==='/api/goals/config' && request.method==='GET')return json(await readGoalSettings(env,auth));
   if(url.pathname==='/api/goals/config' && request.method==='PUT')return json(await saveGoalSettings(request,env,auth));
   if(url.pathname==='/api/imports/preview' && request.method==='POST'){const p=await planImport(env,await importBody(request),auth);return json({counts:p.counts,issues:p.issues,ready:p.ready.map(i=>({kind:i.kind,key:i.key,line:i.line,label:i.label,owner:i.owner}))});}
@@ -102,7 +106,7 @@ async function api(request,env,url){
     if(auth.role==='commercial'){
       const matched=Object.keys(result.monthly).find(name=>name.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR'));
       const companyMonthly=Array.from({length:12},(_,index)=>Object.values(result.monthly).reduce((total,months)=>total+(months[index]||0),0));
-      return json({year,monthly:matched?{[matched]:result.monthly[matched]}:{},companyMonthly,orderCount:result.orderCount});
+      return json({year,monthly:matched?{[matched]:result.monthly[matched]}:{},companyMonthly,orderCount:result.orderCount,historicalMonthCount:result.historicalMonthCount,coveredOrderCount:result.coveredOrderCount});
     }
     return json(result);
   }

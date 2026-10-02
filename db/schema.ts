@@ -128,3 +128,7 @@ export const marketPresence = sqliteTable('market_presence', {
 export const marketImportBatches = sqliteTable('market_import_batches', {
  id: text('id').primaryKey(), filename:text('filename').notNull(), state:text('state').notNull(), summary:text('summary').notNull(), authorId:text('author_id').notNull(), createdAt:text('created_at').notNull(),
 }, t=>[index('idx_market_import_created').on(t.createdAt)]);
+
+export const salesHistory = sqliteTable('sales_history', {
+ year:integer('year').notNull(), consultantKey:text('consultant_key').notNull(), consultant:text('consultant').notNull(),month:integer('month').notNull(),amountCents:integer('amount_cents').notNull(),filename:text('filename').notNull(),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
+}, t=>[uniqueIndex('idx_sales_history_period').on(t.year,t.consultantKey,t.month)]);

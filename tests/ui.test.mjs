@@ -539,3 +539,21 @@ test('Large prospect list stays in its scroll panel while map and relevant legen
   assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
+
+test('Administrator homologates prior monthly sales and dashboard includes them after reload',async()=>{
+ const env=environment(),settings={year:2026,generalTarget:4560000,superPercent:130,generalBonusPercent:100,superBonusPercent:200,annual:{Felipe:0,Nicholas:1280000,Talita:1280000,Viviane:2000000}};
+ env.sqlite.prepare('INSERT INTO goal_settings (year,payload,updated_by,updated_at) VALUES (?,?,?,?)').run(2026,JSON.stringify(settings),'test','2026-01-01');
+ const page=await createPage(env),{window,doc}=page,XLSX=(await import('xlsx')).default;
+ try{
+  const mode=doc.getElementById('importMode');mode.value='sales-history';mode.dispatchEvent(new window.Event('change'));
+  assert.equal(doc.getElementById('pipedriveImportPanel').hidden,true);assert.equal(doc.getElementById('companyImportPanel').hidden,true);assert.equal(doc.getElementById('salesHistoryPanel').hidden,false);
+  window.XLSX=XLSX;const workbook=XLSX.utils.book_new();XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['Time Comercial 2026'],['','Felipe','Nicholas','Talita','Viviane','Meta geral'],['Referência:','-',1280000,1280000,2000000],['Janeiro',0,7710,35690,490231],['Setembro',143066,78799.37,209284.78,235519],['Outubro',null,null,null,null,0]]),'Metas 2025');const bytes=XLSX.write(workbook,{type:'array',bookType:'xlsx'});
+  Object.defineProperty(doc.getElementById('salesHistoryFile'),'files',{configurable:true,value:[{name:'Metas 2026.xlsx',size:bytes.byteLength,arrayBuffer:async()=>bytes}]});doc.getElementById('salesHistoryFile').dispatchEvent(new window.Event('change'));
+  await until(()=>doc.querySelectorAll('#salesHistoryMappings select').length===4);assert.equal(doc.getElementById('salesHistoryYear').value,'2026');
+  doc.getElementById('salesHistoryPreview').click();await until(()=>!doc.getElementById('salesHistoryApply').disabled);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM sales_history').get().n,0);assert.match(doc.getElementById('salesHistoryResults').textContent,/Felipe/);
+  doc.getElementById('salesHistoryApply').click();await until(()=>doc.getElementById('salesHistoryStatus').textContent.includes('homologado')&&doc.getElementById('goalDataStatus').textContent.includes('8 valores mensais homologados'));
+  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM sales_history').get().n,8);assert.equal(window.getSalesGoals().monthly.Nicholas[8],78799.37);assert.equal(window.getSalesGoals().monthly.Nicholas[9],0);assert.match(doc.getElementById('salesHistorySaved').textContent,/Viviane/);
+  const reopened=await createPage(env);assert.equal(reopened.window.getSalesGoals().monthly.Nicholas[8],78799.37);assert.deepEqual(reopened.errors,[]);reopened.dom.window.close();
+  assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});

@@ -1,3 +1,4 @@
+import {salesNameKey} from './sales-history.mjs';
 import {UserError,limitedBody} from './email.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
@@ -48,7 +49,10 @@ export async function listGoalActuals(env,year){
   const end=new Date(Date.UTC(year+1,0,2)).toISOString();
   const rows=await env.DB.prepare('SELECT payload, created_at FROM client_orders WHERE created_at >= ? AND created_at < ?').bind(start,end).all();
   const centsByConsultant=Object.create(null);
-  let orderCount=0;
+  const historical=(await env.DB.prepare('SELECT consultant,month,amount_cents FROM sales_history WHERE year=?').bind(year).all()).results||[];
+  const covered=new Set(),canonicalNames=new Map();
+  for(const row of historical){const key=salesNameKey(row.consultant);covered.add(key+'|'+row.month);canonicalNames.set(key,row.consultant);(centsByConsultant[row.consultant] ||= Array(12).fill(0))[row.month-1]=row.amount_cents;}
+  let orderCount=0,coveredOrderCount=0;
   for(const row of rows.results||[]){
     let order;try{order=JSON.parse(row.payload);}catch{continue;}
     const consultant=order?.snapshot?.consultant?.trim(),value=order?.orderValue;
@@ -57,11 +61,13 @@ export async function listGoalActuals(env,year){
     const parts=Object.fromEntries(brazilMonth.formatToParts(date).map(part=>[part.type,part.value]));
     if(Number(parts.year)!==year)continue;
     const month=Number(parts.month)-1;
-    (centsByConsultant[consultant] ||= Array(12).fill(0))[month]+=Math.round(value*100);
+    if(covered.has(salesNameKey(consultant)+'|'+(month+1))){coveredOrderCount++;continue;}
+    const name=canonicalNames.get(salesNameKey(consultant))||consultant;
+    (centsByConsultant[name] ||= Array(12).fill(0))[month]+=Math.round(value*100);
     orderCount++;
   }
   const monthly=Object.fromEntries(Object.entries(centsByConsultant).map(([name,months])=>[name,months.map(cents=>cents/100)]));
-  return {year,monthly,orderCount};
+  return {year,monthly,orderCount,historicalMonthCount:historical.length,coveredOrderCount};
 }
 export async function saveOrder(request,env,context,ensureClient,user,actor=null){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do pedido inválido.',415);
