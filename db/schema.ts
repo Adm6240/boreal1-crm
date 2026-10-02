@@ -120,6 +120,7 @@ export const importBatches = sqliteTable('import_batches', {
 export const marketPresence = sqliteTable('market_presence', {
  id: integer('id').primaryKey({autoIncrement:true}),
  state: text('state').notNull(), municipalityCode: text('municipality_code'), municipality: text('municipality').notNull(), municipalityKey: text('municipality_key').notNull(),
+ region:text('region').notNull().default(''), acronym:text('acronym').notNull().default(''), legalNature:text('legal_nature').notNull().default(''), scope:text('scope').notNull().default(''),
  company: text('company').notNull(), companyKey: text('company_key').notNull(), sector: text('sector').notNull().default(''), note: text('note').notNull().default(''),
  authorId: text('author_id').notNull(), createdAt: text('created_at').notNull(), updatedAt: text('updated_at').notNull(),
 }, t=>[uniqueIndex('idx_market_presence_unique').on(t.state,t.municipalityKey,t.companyKey),index('idx_market_presence_state_city').on(t.state,t.municipalityKey),index('idx_market_presence_company').on(t.companyKey)]);

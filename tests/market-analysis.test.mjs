@@ -28,3 +28,16 @@ test('municipal market data keeps multiple companies and safely updates an exist
   await marketComplete(body({filename:'atuacao.xlsx',summary:{ready:2}}),env,admin);
   assert.equal((await marketHistory(env,admin)).batches[0].filename,'atuacao.xlsx');
 });
+
+test('Company import preserves seven-column data, first row and shared municipal service',async()=>{
+ const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');const window={};
+ runInNewContext(readFileSync('public/assets/company-import-parser.js','utf8'),{window});
+ const matrix=[['Sudeste','Abadia dos Dourados','MG','Sociedade de economia mista','Regional','Companhia de Saneamento de Minas Gerais ','COPASA'],['Sudeste','Água Boa','MG','Empresa pública','Regional','COPASA Serviços de Saneamento Integrado','COPANOR'],['Sudeste','Água Boa','MG','Autarquia','Local','Serviço Autônomo de Água e Esgoto','SAAE']];
+ const parsed=window.BorealCompanyParser.parse(matrix);assert.equal(parsed.rows.length,3);assert.equal(parsed.rows[0].municipio,'Abadia dos Dourados');assert.equal(parsed.rows[0].line,1);
+ const env=environment(),preview=await marketPreview(body({rows:parsed.rows}),env,admin);
+ assert.equal(preview.counts.ready,3);await marketApply(body({rows:preview.records}),env,admin);
+ const data=await marketData(env,{role:'commercial'},'MG');assert.equal(data.entries.length,3);assert.equal(data.entries.filter(r=>r.municipality==='Água Boa').length,2);
+ const copasa=data.entries.find(r=>r.acronym==='COPASA');assert.equal(copasa.legalNature,'Sociedade de economia mista');assert.equal(copasa.scope,'Regional');assert.equal(copasa.region,'Sudeste');assert.equal(copasa.sector,'Saneamento');
+ await marketApply(body({rows:preview.records}),env,admin);assert.equal((await marketData(env,admin,'MG')).entries.length,3);
+ const headers=window.BorealCompanyParser.parse([['Município','UF','Nome da companhia','Sigla','Natureza jurídica','Abrangência'],['Abadia dos Dourados','MG','Companhia de Saneamento de Minas Gerais','COPASA','Sociedade de economia mista','Regional']]);assert.equal(headers.rows[0].sigla,'COPASA');assert.equal(headers.rows[0].line,2);
+});

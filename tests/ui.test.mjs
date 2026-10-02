@@ -472,3 +472,24 @@ test('Administrator import tab loads linked durable activities and projects',asy
     assert.deepEqual(page.errors,[]);
   }finally{page.dom.window.close();}
 });
+
+test('Administrator selects company import mode and imports headerless water company data into the map',async()=>{
+ const page=await createPage(environment()),{window,doc}=page;const XLSX=(await import('xlsx')).default;
+ try{
+  const mode=doc.getElementById('importMode');mode.value='companies';mode.dispatchEvent(new window.Event('change'));
+  assert.equal(doc.getElementById('pipedriveImportPanel').hidden,true);assert.equal(doc.getElementById('companyImportPanel').hidden,false);
+  window.XLSX=XLSX;const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([
+   ['Sudeste','Abadia dos Dourados','MG','Sociedade de economia mista','Regional','Companhia de Saneamento de Minas Gerais','COPASA'],
+   ['Sudeste','Dona Eusébia','MG','Autarquia','Local','Serviço Autônomo de Água e Esgoto','SAAE']
+  ]),'Planilha1');const bytes=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+  Object.defineProperty(doc.getElementById('marketImportFile'),'files',{configurable:true,value:[{name:'base.xlsx',size:bytes.byteLength,arrayBuffer:async()=>bytes}]});
+  doc.getElementById('marketImportFile').dispatchEvent(new window.Event('change'));
+  await until(()=>doc.getElementById('marketImportStatus').textContent.includes('válida'));
+  assert.match(doc.getElementById('marketImportStatus').textContent,/2 linha/);
+  doc.getElementById('marketImportPreview').click();await until(()=>!doc.getElementById('marketImportApply').disabled);
+  assert.match(doc.getElementById('marketImportResults').textContent,/COPASA/);assert.match(doc.getElementById('marketImportResults').textContent,/Dona Euzébia/);
+  doc.getElementById('marketImportApply').click();await until(()=>doc.getElementById('marketImportStatus').textContent.includes('Importação concluída'));
+  const response=await window.fetch('/api/market-analysis?state=MG'),data=await response.json();assert.equal(data.entries.length,2);assert.equal(data.entries.find(r=>r.acronym==='SAAE').legalNature,'Autarquia');
+  assert.deepEqual(page.errors,[]);
+ }finally{window.close();}
+});
