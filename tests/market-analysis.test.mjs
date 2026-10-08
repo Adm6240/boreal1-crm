@@ -6,11 +6,11 @@ import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from 
 const admin={role:'admin',authId:'11111111-1111-4111-8111-111111111111'};
 const body=value=>new Request('https://boreal.test/api/market/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
 
-test('market import is admin-only and validates the Minas Gerais pilot',async()=>{
+test('market import is admin-only and validates Brazilian UF and IBGE prefixes',async()=>{
   const env=environment(),valid={estado:'MG',codigo_ibge:'3106200',municipio:'Belo Horizonte',companhia:'Companhia A'};
   await assert.rejects(marketPreview(body({rows:[valid]}),env,{role:'commercial'}),error=>error.status===403);
-  const preview=await marketPreview(body({rows:[valid,{...valid,estado:'SP',municipio:'São Paulo'}]}),env,admin);
-  assert.deepEqual(preview.counts,{rows:2,ready:1,issues:1,duplicates:0,updates:0,newRecords:1});
+  const preview=await marketPreview(body({rows:[valid,{...valid,estado:'SP',municipio:'São Paulo'},{...valid,estado:'XX'}]}),env,admin);
+  assert.deepEqual(preview.counts,{rows:3,ready:1,issues:2,duplicates:0,updates:0,newRecords:1});
   assert.equal(env.sqlite.prepare('SELECT count(*) AS count FROM market_presence').get().count,0,'preview must not write data');
 });
 
@@ -53,4 +53,21 @@ test('Market matches company identities, rejects ambiguous acronyms and reflects
  env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run('copasa','copasa|mg','COPASA','MG','copasa-route','2026-01-01');
  env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run('copasa',JSON.stringify(profile),admin.authId,admin.authId,'2026-01-01','2026-01-01');
  const data=await marketData(env,{role:'commercial'},'MG');assert.equal(data.entries[0].client.lastSaleDescription,'800 impressoras XM7-40');assert.equal(data.entries[0].borealClient,true);
+});
+
+test('National import validates all 27 UFs, keeps same-name cities separate and reimports without duplicates',async()=>{
+ const fs=await import('node:fs'),{JSDOM}=await import('jsdom'),{runInNewContext}=await import('node:vm'),window={};runInNewContext(fs.readFileSync('public/assets/company-import-parser.js','utf8'),{window});const parser=window.BorealCompanyParser,rows=[];
+ for(const uf of parser.states){const dom=new JSDOM(fs.readFileSync(`public/assets/municipal/${uf}.svg`,'utf8'),{contentType:'image/svg+xml'}),path=dom.window.document.querySelector('[data-city]');rows.push({estado:uf,municipio:path.dataset.city,codigo_ibge:path.dataset.code,companhia:'Companhia nacional'});dom.window.close();}
+ rows.push({estado:'MG',municipio:'Água Boa',companhia:'Companhia compartilhada'},{estado:'MT',municipio:'Água Boa',companhia:'Companhia compartilhada'});
+ const env=environment(),preview=await marketPreview(body({rows}),env,admin);assert.equal(preview.counts.ready,29);assert.equal(preview.counts.duplicates,0);await marketApply(body({rows:preview.records}),env,admin);
+ const national=await marketData(env,admin,'BR');assert.equal(new Set(national.entries.map(row=>row.state)).size,27);assert.equal(national.entries.length,29);
+ const repeated=await marketPreview(body({rows}),env,admin);assert.equal(repeated.counts.updates,29);assert.equal(repeated.counts.newRecords,0);assert.equal((await marketData(env,admin,'MT')).entries.filter(row=>row.municipality==='Água Boa').length,1);
+ await marketComplete(body({filename:'Base Brasil.xlsx',summary:{ready:29,states:parser.states}}),env,admin);assert.equal((await marketHistory(env,admin)).batches[0].state,'BR');
+ const first=parser.parse([['Norte','Alta Floresta D Oeste','RO','Autarquia','Local','Serviço de Água','SAAE']]);assert.equal(first.rows.length,1);assert.equal(first.rows[0].line,1);
+ await assert.rejects(marketData(env,admin,'XX'),/UF válida/);
+});
+
+test('Shared local names and acronyms do not assign another municipality to a Boreal customer',async()=>{
+ const {companyProfiles}=await import('../server/market-analysis.mjs'),entries=[{state:'MG',municipality:'Água Boa',company:'Serviço Autônomo de Água e Esgoto',acronym:'SAAE',scope:'Local'},{state:'MT',municipality:'Água Boa',company:'Serviço Autônomo de Água e Esgoto',acronym:'SAAE',scope:'Local'},{state:'SP',municipality:'São Paulo',company:'Outro Serviço',acronym:'SAAE',scope:'Local'}];
+ const result=companyProfiles(entries,[{legalName:'Serviço Autônomo de Água e Esgoto',tradeName:'SAAE',state:'MG',delivery:{city:'Água Boa'},hasBought:'yes'}]);assert.deepEqual(result.map(row=>row.borealClient),[true,false,false]);
 });
