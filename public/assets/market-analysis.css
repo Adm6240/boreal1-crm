@@ -5,7 +5,7 @@
 .market-legend i.target,.market-map .municipalities path.market-target{background:#9064c9;fill:#9064c9}.market-legend i.shared,.market-map .municipalities path.market-shared{background:#f39a32;fill:#f39a32}
 
 /* Bound the map independently of the number of prospect cards. */
-#market-analysis .market-filters{grid-template-columns:170px minmax(0,1.5fr) minmax(0,1.1fr) minmax(0,1.1fr) auto;gap:16px;margin:24px 0 20px}
+#market-analysis .market-filters{grid-template-columns:150px 180px minmax(0,1.35fr) minmax(0,1.05fr) minmax(0,1.1fr) auto;gap:14px;margin:24px 0 20px}
 #market-analysis .market-filters label{min-width:0}
 #market-analysis .market-filters select,#market-analysis .market-filters input{width:100%;box-sizing:border-box;height:44px;min-width:0}
 #market-analysis .market-filters button{height:44px;white-space:nowrap}
@@ -51,7 +51,7 @@
 }
 
 .market-map .states path.market-covered{fill:#2584c5}.market-map .states path.market-boreal{fill:#25996c}.market-map .states path.market-target{fill:#8d5ac7}
-@media(min-width:1101px){#market-analysis .market-filters{grid-template-columns:minmax(200px,1fr) minmax(180px,1fr) minmax(180px,1fr) minmax(200px,1fr) auto}}
+@media(min-width:1101px){#market-analysis .market-filters{grid-template-columns:minmax(170px,.85fr) minmax(170px,.9fr) minmax(190px,1.2fr) minmax(180px,1fr) minmax(200px,1.1fr) auto}}
 
 /* Keep the same live filters available while the board is in presentation mode. */
 #marketBoard:fullscreen>.market-filters{flex:0 0 auto;width:auto;margin:0;padding:14px 22px 16px;border-bottom:1px solid #dfe6ef;background:#eef3f8;box-sizing:border-box}

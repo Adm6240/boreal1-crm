@@ -489,7 +489,7 @@ test('Administrator selects company import mode and imports headerless water com
   doc.getElementById('marketImportPreview').click();await until(()=>!doc.getElementById('marketImportApply').disabled);
   assert.match(doc.getElementById('marketImportResults').textContent,/COPASA/);assert.match(doc.getElementById('marketImportResults').textContent,/Dona Euzébia/);
   doc.getElementById('marketImportApply').click();await until(()=>doc.getElementById('marketImportStatus').textContent.includes('Importação concluída'));
-  const response=await window.fetch('/api/market-analysis?state=MG'),data=await response.json();assert.equal(data.entries.length,2);assert.equal(data.entries.find(r=>r.acronym==='SAAE').legalNature,'Autarquia');
+  const response=await window.fetch('/api/market-analysis?state=MG'),data=await response.json();assert.equal(data.entries.length,2);assert.equal(data.entries.find(r=>r.acronym==='SAAE').legalNature,'Autarquia');assert.equal(data.entries.every(r=>r.sector==='Saneamento'),true);
   assert.deepEqual(page.errors,[]);
  }finally{window.close();}
 });
@@ -517,6 +517,19 @@ test('Boreal customer filter colors only served cities and shows equipment at co
  const companyFilter=doc.getElementById('marketCompany');companyFilter.value='companhia compartilhada';companyFilter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-target').length,0);assert.equal(doc.getElementById('marketCoveredCount').textContent,'0');
  filter.value='yes';filter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,1);assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
  assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});
+
+test('Market sector filter separates water from energy and keeps Boreal coverage sector-specific',async()=>{
+ const env=environment(),{marketApply}=await import('../server/market-analysis.mjs'),admin={role:'admin',authId:'11111111-1111-4111-8111-111111111111'};
+ await marketApply(new Request('https://boreal.test/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rows:[{estado:'MG',municipio:'Belo Horizonte',companhia:'Companhia de Água',segmento:'Saneamento'},{estado:'MG',municipio:'Belo Horizonte',companhia:'Companhia de Energia BH',segmento:'Energia elétrica'},{estado:'MG',municipio:'Uberlândia',companhia:'Companhia de Energia Triângulo',segmento:'Energia'}]})}),env,admin);
+ env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run('water-client','agua|mg','Companhia de Água','MG','water-route','2026-01-01');env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run('water-client',JSON.stringify({legalName:'Companhia de Água',state:'MG',commercial:{name:''},financial:{name:''},delivery:{},hasBought:'yes'}),'test','test','2026-01-01','2026-01-01');
+ const page=await createPage(env),{doc,window}=page;try{
+  doc.querySelector('[data-view="market-analysis"]').click();await until(()=>doc.querySelector('#marketMap [data-uf="MG"]'));doc.querySelector('#marketMap [data-uf="MG"]').dispatchEvent(new window.Event('click'));await until(()=>doc.querySelector('#marketMap [data-city="Belo Horizonte"]'));
+  const sector=doc.getElementById('marketSector'),coverage=doc.getElementById('marketBorealClient');sector.value='water';sector.dispatchEvent(new window.Event('change'));assert.equal(doc.getElementById('marketCompanyCount').textContent,'1');assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');assert.equal(doc.getElementById('marketCompany').options.length,2);
+  sector.value='energy';sector.dispatchEvent(new window.Event('change'));assert.equal(doc.getElementById('marketCompanyCount').textContent,'2');assert.equal(doc.getElementById('marketCoveredCount').textContent,'2');assert.equal(doc.getElementById('marketCompany').options.length,3);
+  coverage.value='no';coverage.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-target').length,2,'a water customer must not mark energy coverage');
+  doc.getElementById('marketClear').click();await until(()=>doc.querySelector('#marketMap [data-city="Belo Horizonte"]'));assert.equal(sector.value,'');assert.equal(doc.getElementById('marketCoveredCount').textContent,'2');assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
 
@@ -549,7 +562,7 @@ test('Presentation mode keeps all market filters inside fullscreen and restores 
   doc.exitFullscreen=()=>{fullscreen=null;doc.dispatchEvent(new window.Event('fullscreenchange'));return Promise.resolve();};
   doc.getElementById('marketPresentation').click();
   assert.equal(filters.parentElement,board);assert.equal(filters.nextElementSibling.classList.contains('market-board-body'),true);
-  for(const id of ['marketState','marketCompany','marketBorealClient','marketMunicipality','marketClear'])assert.equal(board.contains(doc.getElementById(id)),true);
+  for(const id of ['marketState','marketSector','marketCompany','marketBorealClient','marketMunicipality','marketClear'])assert.equal(board.contains(doc.getElementById(id)),true);
   assert.equal(doc.getElementById('marketExitPresentation').hidden,false);
   doc.getElementById('marketExitPresentation').click();
   assert.equal(filters.parentElement,section);assert.equal(filters.nextElementSibling.classList.contains('market-kpis'),true);assert.equal(doc.getElementById('marketExitPresentation').hidden,true);
