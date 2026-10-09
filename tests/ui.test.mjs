@@ -588,3 +588,15 @@ test('National market opens other states and isolates Boreal coverage for same-n
  doc.getElementById('marketBackBrazil').click();await until(()=>doc.querySelector('#marketMap [data-uf="MT"]'));assert.equal(doc.getElementById('marketState').value,'BR');assert.equal(doc.querySelector('#marketMap [data-uf="MT"]').classList.contains('market-target'),true);assert.equal(doc.querySelector('#marketMap [data-uf="MG"]').classList.contains('market-target'),false);assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
+
+test('Company import accepts files above 20 MB and previews large data in batches with cross-batch deduplication',async()=>{
+ const env=environment(),page=await createPage(env),{window,doc}=page,XLSX=(await import('xlsx')).default;
+ try{
+ window.XLSX=XLSX;const matrix=[['estado','municipio','companhia','observacao'],...Array.from({length:1200},(_,i)=>['MG','Belo Horizonte',`Companhia grande ${i}`,'Descrição extensa '.repeat(240)])];matrix.push(matrix[1]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(matrix),'Base nacional');const bytes=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+ const batches=[],fetch=window.fetch;window.fetch=(url,options)=>{if(String(url)==='/api/market/import/preview'){const payload=JSON.parse(options.body);batches.push({rows:payload.rows.length,bytes:new TextEncoder().encode(options.body).length});}return fetch(url,options);};
+ Object.defineProperty(doc.getElementById('marketImportFile'),'files',{configurable:true,value:[{name:'base-grande.xlsx',size:25*1024*1024,arrayBuffer:async()=>bytes}]});doc.getElementById('marketImportFile').dispatchEvent(new window.Event('change'));await until(()=>doc.getElementById('marketImportStatus').textContent.includes('válida'));assert.match(doc.getElementById('marketImportStatus').textContent,/1.201 linha/);
+ doc.getElementById('marketImportPreview').click();await until(()=>!doc.getElementById('marketImportApply').disabled);assert.deepEqual(batches.map(batch=>batch.rows),[500,500,201]);assert.ok(batches.every(batch=>batch.bytes<4*1024*1024));assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM market_presence').get().n,0);
+ const summary=[...doc.querySelectorAll('#marketImportResults .import-summary b')].map(item=>item.textContent);assert.deepEqual(summary,['1.200','1.200','0','1']);doc.getElementById('marketImportApply').click();await until(()=>doc.getElementById('marketImportStatus').textContent.includes('Importação concluída'));assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM market_presence').get().n,1200);
+ Object.defineProperty(doc.getElementById('marketImportFile'),'files',{configurable:true,value:[{name:'acima-do-limite.xlsx',size:51*1024*1024,arrayBuffer:async()=>{throw new Error('Oversized file must not be read');}}]});doc.getElementById('marketImportFile').dispatchEvent(new window.Event('change'));assert.match(doc.getElementById('marketImportStatus').textContent,/50 MB/);assert.equal(doc.getElementById('marketImportApply').disabled,true);assert.deepEqual(page.errors,[]);
+ }finally{window.close();}
+});

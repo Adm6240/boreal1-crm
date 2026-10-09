@@ -42,9 +42,10 @@ export async function parseEmail(raw, filename) {
 }
 
 export async function limitedBody(request, max=MAX_FILE+1024*1024) {
-  if(Number(request.headers.get('content-length'))>max) throw new UserError('O arquivo ultrapassa o limite de 10 MB.',413);
+  const limitMessage=`O arquivo ultrapassa o limite de ${max===MAX_FILE+1024*1024?10:max/(1024*1024)} MB.`;
+  if(Number(request.headers.get('content-length'))>max) throw new UserError(limitMessage,413);
   const reader=request.body?.getReader(); if(!reader) throw new UserError('Nenhuma mensagem recebida.');
   const chunks=[];let length=0;
-  while(true){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>max){await reader.cancel();throw new UserError('O arquivo ultrapassa o limite de 10 MB.',413);}chunks.push(value);}
+  while(true){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>max){await reader.cancel();throw new UserError(limitMessage,413);}chunks.push(value);}
   const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}return bytes;
 }
