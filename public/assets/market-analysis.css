@@ -52,3 +52,10 @@
 
 .market-map .states path.market-covered{fill:#2584c5}.market-map .states path.market-boreal{fill:#25996c}.market-map .states path.market-target{fill:#8d5ac7}
 @media(min-width:1101px){#market-analysis .market-filters{grid-template-columns:minmax(200px,1fr) minmax(180px,1fr) minmax(180px,1fr) minmax(200px,1fr) auto}}
+
+/* Keep the same live filters available while the board is in presentation mode. */
+#marketBoard:fullscreen>.market-filters{flex:0 0 auto;width:auto;margin:0;padding:14px 22px 16px;border-bottom:1px solid #dfe6ef;background:#eef3f8;box-sizing:border-box}
+#marketBoard:fullscreen #marketExitPresentation{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+#marketBoard:fullscreen .market-board-head{flex:0 0 auto}
+@media(max-width:1100px){#marketBoard:fullscreen>.market-filters{grid-template-columns:repeat(2,minmax(0,1fr));max-height:230px;overflow:auto}}
+@media(max-width:700px){#marketBoard:fullscreen>.market-filters{grid-template-columns:1fr;max-height:310px;padding:12px 16px}}

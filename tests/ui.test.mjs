@@ -540,6 +540,23 @@ test('Large prospect list stays in its scroll panel while map and relevant legen
  }finally{page.dom.window.close();}
 });
 
+test('Presentation mode keeps all market filters inside fullscreen and restores them on exit',async()=>{
+ const page=await createPage(environment()),{doc,window}=page;
+ try{
+  const board=doc.getElementById('marketBoard'),filters=doc.querySelector('#market-analysis>.market-filters'),section=doc.getElementById('market-analysis');let fullscreen=null;
+  Object.defineProperty(doc,'fullscreenElement',{configurable:true,get:()=>fullscreen});
+  board.requestFullscreen=()=>{fullscreen=board;doc.dispatchEvent(new window.Event('fullscreenchange'));return Promise.resolve();};
+  doc.exitFullscreen=()=>{fullscreen=null;doc.dispatchEvent(new window.Event('fullscreenchange'));return Promise.resolve();};
+  doc.getElementById('marketPresentation').click();
+  assert.equal(filters.parentElement,board);assert.equal(filters.nextElementSibling.classList.contains('market-board-body'),true);
+  for(const id of ['marketState','marketCompany','marketBorealClient','marketMunicipality','marketClear'])assert.equal(board.contains(doc.getElementById(id)),true);
+  assert.equal(doc.getElementById('marketExitPresentation').hidden,false);
+  doc.getElementById('marketExitPresentation').click();
+  assert.equal(filters.parentElement,section);assert.equal(filters.nextElementSibling.classList.contains('market-kpis'),true);assert.equal(doc.getElementById('marketExitPresentation').hidden,true);
+  assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});
+
 test('Administrator homologates prior monthly sales and dashboard includes them after reload',async()=>{
  const env=environment(),settings={year:2026,generalTarget:4560000,superPercent:130,generalBonusPercent:100,superBonusPercent:200,annual:{Felipe:0,Nicholas:1280000,Talita:1280000,Viviane:2000000}};
  env.sqlite.prepare('INSERT INTO goal_settings (year,payload,updated_by,updated_at) VALUES (?,?,?,?)').run(2026,JSON.stringify(settings),'test','2026-01-01');
