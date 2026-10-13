@@ -75,13 +75,13 @@
   }
   function syncIdentity(oldName,oldState,profile,deferRender=false,index=null){
     let changed=false;const oldKey=key(oldName,oldState),newKey=key(profile.legalName,profile.state);
-    for(const c of (index?index.clients.get(oldKey)||[]:clients))if(key(c[0],c[3])===key(oldName,oldState)){c[0]=profile.legalName;c[3]=profile.state;c[1]=profile.segment||c[1];c[2]=profile.commercial.name||c[2];changed=true;}
+    for(const c of (index?index.clients.get(oldKey)||[]:clients))if(key(c[0],c[3])===key(oldName,oldState)){c[0]=profile.legalName;c[3]=profile.state;c[1]=profile.segment||'';c[2]=profile.commercial.name||c[2];changed=true;}
     if(index&&oldKey!==newKey&&index.clients.has(oldKey)){const moved=index.clients.get(oldKey);index.clients.delete(oldKey);index.clients.set(newKey,[...(index.clients.get(newKey)||[]),...moved]);}
     if(index?!index.clients.has(newKey):!clients.some(c=>key(c[0],c[3])===newKey)){
       const row=[profile.legalName,profile.segment,profile.commercial.name,profile.state,'—','Contato'];clients.push(row);index?.clients.set(newKey,[row]);
     }
-    for(const a of (index?index.activities.get(oldKey)||[]:activityRecords))if(key(a.client,a.state)===key(oldName,oldState)){a.clientProfileId=profile.id;a.client=profile.legalName;a.state=profile.state;a.contact=profile.commercial.name||a.contact;a.phone=profile.commercial.phone||a.phone;a.email=profile.commercial.email||a.email;changed=true;}
-    for(const d of (index?index.deals.get(oldKey)||[]:deals))if(key(d.client,d.state)===key(oldName,oldState)){d.client=profile.legalName;d.state=profile.state;d.contact=profile.commercial.name||d.contact;d.phone=profile.commercial.phone||d.phone;}
+    for(const a of (index?index.activities.get(oldKey)||[]:activityRecords))if(key(a.client,a.state)===key(oldName,oldState)){a.clientProfileId=profile.id;a.client=profile.legalName;a.state=profile.state;a.segment=profile.segment||'Não informado';a.contact=profile.commercial.name||a.contact;a.phone=profile.commercial.phone||a.phone;a.email=profile.commercial.email||a.email;changed=true;}
+    for(const d of (index?index.deals.get(oldKey)||[]:deals))if(key(d.client,d.state)===key(oldName,oldState)){d.client=profile.legalName;d.state=profile.state;d.segment=profile.segment||'Não informado';d.contact=profile.commercial.name||d.contact;d.phone=profile.commercial.phone||d.phone;}
     if(!deferRender){
       if(changed){persistActivities();renderActivities();}
       renderKanban();renderDashboard();

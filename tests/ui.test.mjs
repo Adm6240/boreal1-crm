@@ -263,6 +263,24 @@ test('Every open client activity appears separately; next due project and comple
   }finally{page.dom.window.close();}
 });
 
+test('Activity owner filter scopes open and overdue totals and keeps client name prominent',async()=>{
+  const page=await createPage(environment()),{doc,window}=page;
+  try{
+    await until(()=>[...doc.getElementById('activityOwnerFilter').options].some(option=>option.value==='Danielle'));
+    window.eval(`activityRecords=[
+      {id:901,subject:'Retorno Danielle',client:'Cliente Danielle',project:'Projeto D',projectExplicit:true,value:0,stage:'Contato',segment:'Indústria',state:'MG',type:'Tarefa',priority:'Normal',contact:'',email:'',phone:'',organization:'Cliente Danielle',owner:'Danielle',date:isoWithOffset(-1),time:'09:00',completed:false,notes:[]},
+      {id:902,subject:'Retorno Felipe',client:'Cliente Felipe',project:'Projeto F',projectExplicit:true,value:0,stage:'Contato',segment:'Empreiteiro',state:'MG',type:'Tarefa',priority:'Normal',contact:'',email:'',phone:'',organization:'Cliente Felipe',owner:'Felipe Henrique',date:isoWithOffset(-1),time:'10:00',completed:false,notes:[]},
+      {id:903,subject:'Cadastro invertido',client:'Varejo',project:'Nova Log',projectExplicit:true,value:0,stage:'Contato',segment:'Varejo',state:'MG',type:'Tarefa',priority:'Normal',contact:'',email:'',phone:'',organization:'Varejo',owner:'Danielle',date:isoWithOffset(0),time:'11:00',completed:false,notes:[]}
+    ];renderActivities()`);
+    doc.getElementById('activityOwnerFilter').value='Danielle';doc.getElementById('activityOwnerFilter').dispatchEvent(new window.Event('change',{bubbles:true}));
+    assert.equal(doc.getElementById('activityOpenCount').textContent,'2');assert.equal(doc.getElementById('overdueCount').textContent,'1');
+    doc.querySelector('[data-activity-date="Vencido"]').click();assert.equal(doc.querySelectorAll('#taskRows .activity-table-row').length,1);assert.match(doc.getElementById('taskRows').textContent,/Cliente Danielle/);
+    doc.querySelector('[data-activity-date="Para fazer"]').click();const corrected=doc.querySelector('[data-activity-id="903"]');assert.equal(corrected.querySelector('.activity-client-cell b').textContent,'Nova Log');assert.equal(corrected.querySelector('.activity-client-cell small').textContent,'Varejo');assert.match(corrected.textContent,/Nova Log/);
+    doc.getElementById('activityOwnerFilter').value='Todos os responsáveis';doc.getElementById('activityOwnerFilter').dispatchEvent(new window.Event('change',{bubbles:true}));
+    assert.equal(doc.getElementById('activityOpenCount').textContent,'3');assert.equal(doc.getElementById('overdueCount').textContent,'2');assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
+
 test('A round annual goal saves even before allocation and dashboard filters use it after reload',async()=>{
   const env=environment(),page=await createPage(env),{doc,window}=page;
   doc.querySelector('[data-view="settings"]').click();const input=doc.getElementById('settingsGeneralGoal');
@@ -397,7 +415,10 @@ test('Administrator can delete a client from the list after an explicit confirma
   const page=await createPage(env,{'boreal-activities-v1':JSON.stringify([activity])}),{doc,window}=page;
   try{
     await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
+    window.eval("deals.push({id:999,stage:'Projeto',segment:'Varejo',client:'Cliente para excluir',project:'Projeto classificação',value:1000,date:'13 out.',owner:'D',ownerName:'Danielle',state:'MG',period:'Este mês',contact:'Contato',phone:'',note:''})");
+    assert.deepEqual([...doc.getElementById('pipelineSegmentFilter').options].map(option=>option.value),['Todos','Concessionária','Indústria','Varejo','Empreiteiro']);
     const classification=doc.querySelector('[data-classify-profile]');assert.ok(classification);classification.value='Indústria';classification.dispatchEvent(new window.Event('change',{bubbles:true}));await until(()=>JSON.parse(env.sqlite.prepare('SELECT payload FROM client_profiles WHERE id = ?').get(id).payload).segment==='Indústria');assert.equal(doc.getElementById('clientProfileModal').hidden,true);assert.equal(doc.querySelector('[data-classify-profile]').value,'Indústria');
+    assert.equal(window.eval("activityRecords.find(record=>record.id===765).segment"),'Indústria');assert.equal(window.eval("deals.find(deal=>deal.id===999).segment"),'Indústria');doc.getElementById('pipelineSegmentFilter').value='Indústria';doc.getElementById('pipelineSegmentFilter').dispatchEvent(new window.Event('change',{bubbles:true}));assert.match(doc.getElementById('kanban').textContent,/Projeto classificação/);
     assert.equal(window.BorealAuth.user.role,'admin');assert.equal(doc.querySelectorAll('[data-edit-profile]').length,1);const remove=doc.querySelector('[data-delete-profile]');assert.ok(remove,doc.getElementById('clientRows').innerHTML);assert.equal(remove.textContent,'Excluir');remove.click();
     assert.equal(doc.getElementById('clientDeleteModal').hidden,false);assert.match(doc.getElementById('deleteClientDescription').textContent,/Cliente para excluir/);
     doc.getElementById('cancelDeleteClient').click();assert.equal(doc.getElementById('clientDeleteModal').hidden,true);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,1);
