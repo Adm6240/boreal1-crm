@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import worker from '../server/index.mjs';
 import {environment,request,upload,eml} from './helpers.mjs';
 
@@ -24,6 +25,22 @@ test('Client registration rejects invalid CNPJ and last sale, stores ICMS exempt
   assert.equal((await write(env,'/api/clients',{revision:0,profile:{...base,lastSaleDate:'',lastSaleDescription:''}})).status,400);
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,0);
   const exempt={...base,legalName:'Órgão isento',icmsStatus:'exempt',cnpj:'45.723.174/0001-10',hasBought:'no',lastSaleDate:'',lastSaleDescription:''};const response=await write(env,'/api/clients',{revision:0,profile:exempt});assert.equal(response.status,201,await response.clone().text());const saved=await response.json();assert.equal(saved.client.cnpj,'45723174000110');assert.equal(saved.client.icmsStatus,'exempt');
+});
+test('Only administrators can permanently delete a client and all linked server data',async()=>{
+  const env=environment();assert.equal((await worker.fetch(upload(eml('delete-fixture'),'mail.eml','Arte de Limpar Ltda'),env)).status,201);
+  const created=await write(env,'/api/clients',{revision:0,origin:{name:'Arte de Limpar Ltda',state:'MG'},profile:profile()});const {client}=await created.json();
+  const now='2026-10-13T00:00:00.000Z';
+  env.sqlite.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?,?,?)').run('order-delete',client.id,'projeto',JSON.stringify({snapshot:{project:'Projeto'}}),'awaiting_setup','fixture','fixture',now,now);
+  env.sqlite.prepare('INSERT INTO import_records (kind,source_key,client_id,payload,author_id,created_at) VALUES (?,?,?,?,?,?)').run('Atividades','activity-delete',client.id,'{}','fixture',now);
+  const commercialId='22222222-2222-4222-8222-222222222222',token='fixture-commercial-session';
+  env.sqlite.prepare("INSERT INTO app_users (id,email,name,role,consultant_name,active,must_change_password,password_hash,created_by,created_at,updated_at) VALUES (?,?,?,?,?,1,0,?,?,?,?)").run(commercialId,'consultor@example.test','Consultor','commercial','Consultor','hash','fixture',now,now);
+  env.sqlite.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(token).digest('hex'),commercialId,Date.now()+3600000);
+  const body=JSON.stringify({revision:client.revision}),headers={'Content-Type':'application/json',cookie:`__Host-boreal-session=${token}`,'oai-authenticated-user-id':'commercial-test','oai-authenticated-user-email':'consultor@example.test'};
+  assert.equal((await worker.fetch(new Request(`https://boreal.test/api/clients/${client.id}`,{method:'DELETE',headers,body}),env)).status,403);
+  const deleted=await worker.fetch(request(`/api/clients/${client.id}`,{method:'DELETE',headers:{'Content-Type':'application/json'},body}),env);assert.equal(deleted.status,200,await deleted.clone().text());assert.equal((await deleted.json()).deleted,true);
+  for(const table of ['history_attachments','history_emails','client_orders','import_records','client_profiles','history_clients'])assert.equal(env.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n,0,table);
+  assert.equal(env.objects.size,0);
+  assert.equal((await worker.fetch(request(`/api/clients/${client.id}`,{method:'DELETE',headers:{'Content-Type':'application/json'},body}),env)).status,404);
 });
 test('CEP lookup returns only address fields and handles missing or unavailable postal codes',async()=>{
   const env=environment(),original=globalThis.fetch;

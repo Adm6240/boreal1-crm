@@ -388,6 +388,24 @@ test('Client registration is editable, survives reload and supplies software plu
   assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
 
+test('Administrator can delete a client from the list after an explicit confirmation',async()=>{
+  const env=environment(),id='33333333-3333-4333-8333-333333333333',now='2026-10-13T00:00:00.000Z';
+  const profile={legalName:'Cliente para excluir',tradeName:'Exclusão teste',segment:'Varejo',state:'MG',icmsStatus:'taxpayer',cnpj:'11222333000181',stateRegistration:'',municipalRegistration:'',delivery:{recipient:'',postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:'MG'},commercial:{name:'Contato',email:'',phone:''},financial:{name:'',email:'',phone:''},equipment:'',software:'',hasBought:'no',lastSaleDate:'',lastSaleDescription:''};
+  env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(id,'mg|cliente para excluir',profile.legalName,'MG','delete-route',now);
+  env.sqlite.prepare('INSERT INTO client_profiles (id,cnpj,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,1,?,?,?,?)').run(id,profile.cnpj,JSON.stringify(profile),'fixture','fixture',now,now);
+  const activity={id:765,clientProfileId:id,client:profile.legalName,state:'MG',subject:'Atividade vinculada',project:'Projeto',projectExplicit:true,value:0,stage:'Contato',segment:'Varejo',software:null,type:'Tarefa',priority:'Normal',contact:'Contato',email:'',phone:'',organization:profile.legalName,owner:'Danielle',date:'2026-10-13',time:'09:00',endTime:'09:30',description:'Atividade de teste.',completed:false,notes:[]};
+  const page=await createPage(env,{'boreal-activities-v1':JSON.stringify([activity])}),{doc,window}=page;
+  try{
+    await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
+    assert.equal(window.BorealAuth.user.role,'admin');assert.equal(doc.querySelectorAll('[data-edit-profile]').length,1);const remove=doc.querySelector('[data-delete-profile]');assert.ok(remove,doc.getElementById('clientRows').innerHTML);assert.equal(remove.textContent,'Excluir');remove.click();
+    assert.equal(doc.getElementById('clientDeleteModal').hidden,false);assert.match(doc.getElementById('deleteClientDescription').textContent,/Cliente para excluir/);
+    doc.getElementById('cancelDeleteClient').click();assert.equal(doc.getElementById('clientDeleteModal').hidden,true);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,1);
+    doc.querySelector('[data-delete-profile]').click();doc.getElementById('confirmDeleteClient').click();
+    await until(()=>doc.getElementById('clientDeleteModal').hidden && !doc.querySelector('[data-edit-profile]'));
+    assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,0);assert.deepEqual(JSON.parse(window.localStorage.getItem('boreal-activities-v1')),[]);assert.doesNotMatch(doc.getElementById('clientRows').textContent,/Cliente para excluir/);assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
+
 test('Commercial UI shows only own goal and read-only workflow; administrator user form persists new access',async()=>{
  const env=environment(),admin=await createPage(env);try{
  const {doc,window}=admin;doc.querySelector('[data-view="settings"]').click();doc.querySelector('[data-settings-tab="users"]').click();await until(()=>doc.querySelector('[data-edit-user]'));

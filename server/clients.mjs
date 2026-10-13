@@ -74,3 +74,25 @@ export async function saveProfile(request,env,id,ensureClient,user){
   }catch(error){if(/unique|constraint/i.test(error.message))throw new UserError('Já existe um cliente com este CNPJ ou com esta razão social e UF.',409);throw error;}
   return profileData(await env.DB.prepare('SELECT * FROM client_profiles WHERE id = ?').bind(original.id).first());
 }
+
+export async function deleteProfile(request,env,id){
+  if(!uuid.test(id))throw new UserError('Cliente não encontrado.',404);
+  if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Confirmação de exclusão inválida.',415);
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,8*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Confirmação de exclusão inválida.');}
+  if(!record(body) || !Number.isSafeInteger(body.revision) || body.revision<1)throw new UserError('Reabra o cadastro antes de excluir.');
+  const existing=await env.DB.prepare('SELECT * FROM client_profiles WHERE id = ?').bind(id).first();
+  if(!existing)throw new UserError('Cliente não encontrado.',404);
+  if(existing.revision!==body.revision)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra o cadastro antes de excluir.',409);
+  const attachments=(await env.DB.prepare('SELECT object_key FROM history_attachments WHERE email_id IN (SELECT id FROM history_emails WHERE client_id = ?) UNION ALL SELECT original_key AS object_key FROM history_emails WHERE client_id = ?').bind(id,id).all()).results||[];
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM history_attachments WHERE email_id IN (SELECT id FROM history_emails WHERE client_id = ?) AND EXISTS (SELECT 1 FROM client_profiles WHERE id = ? AND revision = ?)').bind(id,id,body.revision),
+    env.DB.prepare('DELETE FROM history_emails WHERE client_id = ? AND EXISTS (SELECT 1 FROM client_profiles WHERE id = ? AND revision = ?)').bind(id,id,body.revision),
+    env.DB.prepare('DELETE FROM client_orders WHERE client_id = ? AND EXISTS (SELECT 1 FROM client_profiles WHERE id = ? AND revision = ?)').bind(id,id,body.revision),
+    env.DB.prepare('DELETE FROM import_records WHERE client_id = ? AND EXISTS (SELECT 1 FROM client_profiles WHERE id = ? AND revision = ?)').bind(id,id,body.revision),
+    env.DB.prepare('DELETE FROM client_profiles WHERE id = ? AND revision = ?').bind(id,body.revision),
+    env.DB.prepare('DELETE FROM history_clients WHERE id = ? AND NOT EXISTS (SELECT 1 FROM client_profiles WHERE id = ?)').bind(id,id),
+  ]);
+  if(await env.DB.prepare('SELECT id FROM client_profiles WHERE id = ?').bind(id).first())throw new UserError('Este cliente foi atualizado em outra sessão. Reabra o cadastro antes de excluir.',409);
+  if(attachments.length){try{await env.BUCKET.delete(attachments.map(row=>row.object_key));}catch{/* Private orphaned objects remain inaccessible. */}}
+  return {deleted:true,id};
+}

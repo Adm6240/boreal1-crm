@@ -53,6 +53,14 @@
     <footer class="profile-footer"><button type="button" class="secondary" id="cancelProfile">Cancelar</button><button type="submit" class="primary" id="saveProfile">Salvar cadastro</button></footer></form>
   </section>`;
   document.body.appendChild(modal);
+  const deleteModal=document.createElement('div');deleteModal.id='clientDeleteModal';deleteModal.className='client-delete-overlay';deleteModal.hidden=true;
+  deleteModal.innerHTML=`<section class="client-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="deleteClientTitle" aria-describedby="deleteClientDescription" tabindex="-1">
+    <div class="client-delete-icon" aria-hidden="true">!</div><h2 id="deleteClientTitle">Excluir cliente?</h2>
+    <p id="deleteClientDescription">Esta ação é permanente.</p><p class="client-delete-warning">O cadastro e seus dados vinculados serão removidos definitivamente.</p>
+    <div class="client-delete-actions"><button type="button" class="secondary" id="cancelDeleteClient">Cancelar</button><button type="button" class="client-danger" id="confirmDeleteClient">Excluir definitivamente</button></div>
+    <p id="deleteClientStatus" class="profile-status" role="status" aria-live="polite"></p>
+  </section>`;
+  document.body.appendChild(deleteModal);
   const form=el('clientProfileForm'),status=el('profileStatus'),fields=el('profileFields'),listStatus=el('clientListStatus');
   const resetPostalLookup=window.BorealPostalCode.attach(form,{name:'delivery.postalCode',status:el('profileCepStatus')});
   let profiles=[],current=null,initial=null,dirty=false,busy=false,previousFocus=null,inertNodes=[],loadVersion=0;
@@ -96,8 +104,10 @@
     const all=visibleRows(),rows=all.filter(item=>{const p=item.profile||demo(item.legacy);return [p.legalName,p.tradeName,p.cnpj,p.software,p.commercial.name,p.equipment].join(' ').toLocaleLowerCase('pt-BR').includes(needle)});
     el('clientCount').textContent=`${all.length} ${all.length===1?'cliente':'clientes'}`;
     el('clientRows').innerHTML=rows.length?rows.map(item=>{const p=item.profile||demo(item.legacy),cnpj=p.cnpj?`${p.cnpj.slice(0,2)}.${p.cnpj.slice(2,5)}.${p.cnpj.slice(5,8)}/${p.cnpj.slice(8,12)}-${p.cnpj.slice(12)}`:'A completar',sale=p.hasBought==='no'?'Sem compras':p.lastSaleDate?new Date(`${p.lastSaleDate}T12:00:00`).toLocaleDateString('pt-BR'):'—',ident=item.profile?`data-edit-profile="${item.profile.id}"`:`data-edit-legacy="${item.index}"`;
-      return `<tr ${ident} tabindex="0" role="button" aria-label="Editar cadastro de ${escape(p.legalName)}"><td><b>${escape(p.legalName)}</b>${!item.profile||p.imported&&(!p.cnpj||!p.state)?'<small>Cadastro a completar</small>':p.tradeName?`<small>${escape(p.tradeName)}</small>`:''}</td><td>${escape(cnpj)}</td><td>${escape(p.state)}</td><td>${escape(p.commercial.name||'—')}</td><td>${escape(p.equipment||'—')}</td><td>${escape(p.software||'—')}</td><td>${escape(sale)}</td><td><button type="button" class="secondary" aria-label="Editar cadastro de ${escape(p.legalName)}">Editar</button></td></tr>`;}).join(''):'<tr><td colspan="8" class="client-empty">Nenhum cliente encontrado.</td></tr>';
+      const remove=item.profile&&window.BorealAuth?.user?.role==='admin'?`<button type="button" class="client-delete" data-delete-profile="${item.profile.id}" aria-label="Excluir cliente ${escape(p.legalName)}">Excluir</button>`:'';
+      return `<tr ${ident} tabindex="0" role="button" aria-label="Editar cadastro de ${escape(p.legalName)}"><td><b>${escape(p.legalName)}</b>${!item.profile||p.imported&&(!p.cnpj||!p.state)?'<small>Cadastro a completar</small>':p.tradeName?`<small>${escape(p.tradeName)}</small>`:''}</td><td>${escape(cnpj)}</td><td>${escape(p.state)}</td><td>${escape(p.commercial.name||'—')}</td><td>${escape(p.equipment||'—')}</td><td>${escape(p.software||'—')}</td><td>${escape(sale)}</td><td><div class="client-row-actions"><button type="button" class="secondary" aria-label="Editar cadastro de ${escape(p.legalName)}">Editar</button>${remove}</div></td></tr>`;}).join(''):'<tr><td colspan="8" class="client-empty">Nenhum cliente encontrado.</td></tr>';
     el('clientRows').querySelectorAll('[data-edit-profile],[data-edit-legacy]').forEach(row=>{const open=()=>row.dataset.editProfile?openProfile(profiles.find(p=>p.id===row.dataset.editProfile)):openLegacy(clients[Number(row.dataset.editLegacy)]);row.onclick=open;row.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}};});
+    el('clientRows').querySelectorAll('[data-delete-profile]').forEach(button=>button.onclick=event=>{event.stopPropagation();openDelete(profiles.find(p=>p.id===button.dataset.deleteProfile));});
   }
   async function load(){const version=++loadVersion;listStatus.hidden=false;listStatus.textContent='Carregando cadastros…';try{const data=await api('/api/clients');if(version!==loadVersion)return false;profiles=data.clients;let activitiesChanged=false;const indexLookup=identityIndex();
     for(let index=0;index<profiles.length;index++){
@@ -121,6 +131,19 @@
   }
   function openLegacy(c){if(c)openBase(demo(c),{name:c[0],state:c[3]});}
   function openProfile(p){if(p){openBase(p,p.origin);let list=el('importedClientContacts');if(!list){list=document.createElement('div');list.id='importedClientContacts';form.appendChild(list);}list.innerHTML=(p.importContacts||[]).length?'<h3>Contatos importados</h3>'+p.importContacts.map(c=>`<p>${escape(c.name)} · ${escape(c.role)} · ${escape(c.email)} · ${escape(c.phone)}</p>`).join(''):'';}}
+  let deleting=null,deleteFocus=null;
+  function openDelete(profile){if(!profile||window.BorealAuth?.user?.role!=='admin')return;deleting=profile;deleteFocus=document.activeElement;el('deleteClientDescription').innerHTML=`Você está prestes a excluir <strong>${escape(profile.legalName)}</strong>.`;el('deleteClientStatus').textContent='';el('deleteClientStatus').classList.remove('error');deleteModal.hidden=false;deleteModal.querySelector('[role="alertdialog"]').focus();el('cancelDeleteClient').focus();}
+  function closeDelete(){if(el('confirmDeleteClient').disabled)return;deleteModal.hidden=true;deleting=null;deleteFocus?.focus();}
+  function removeLocalReferences(profile){
+    const matches=(name,state,id)=>id===profile.id||key(name,state)===key(profile.legalName,profile.state)||profile.origin&&key(name,state)===key(profile.origin.name,profile.origin.state);
+    for(let i=clients.length-1;i>=0;i--)if(matches(clients[i][0],clients[i][3]))clients.splice(i,1);
+    for(let i=activityRecords.length-1;i>=0;i--)if(matches(activityRecords[i].client,activityRecords[i].state,activityRecords[i].clientProfileId))activityRecords.splice(i,1);
+    for(let i=deals.length-1;i>=0;i--)if(matches(deals[i].client,deals[i].state))deals.splice(i,1);
+    persistActivities();renderActivities();renderKanban();renderDashboard();
+  }
+  el('cancelDeleteClient').onclick=closeDelete;
+  deleteModal.onclick=event=>{if(event.target===deleteModal)closeDelete();};
+  el('confirmDeleteClient').onclick=async()=>{if(!deleting)return;const profile=deleting,button=el('confirmDeleteClient');button.disabled=true;el('cancelDeleteClient').disabled=true;el('deleteClientStatus').textContent='Excluindo cliente…';try{await api(`/api/clients/${profile.id}`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:profile.revision})});profiles=profiles.filter(item=>item.id!==profile.id);removeLocalReferences(profile);deleteModal.hidden=true;deleting=null;render(el('clientSearch').value);document.dispatchEvent(new CustomEvent('boreal:clients-updated'));toast(`Cliente ${profile.legalName} excluído.`);}catch(error){el('deleteClientStatus').textContent=error.message;el('deleteClientStatus').classList.add('error');}finally{button.disabled=false;el('cancelDeleteClient').disabled=false;}};
   function close(force=false){if(busy)return;if(dirty && !force){el('profileDiscard').hidden=false;el('keepProfile').focus();return;}modal.hidden=true;for(const [node,was] of inertNodes)node.inert=was;inertNodes=[];dirty=false;previousFocus?.focus();}
   function collect(){const p={};for(const name of ['legalName','tradeName','segment','state','icmsStatus','cnpj','stateRegistration','municipalRegistration','equipment','software','hasBought','lastSaleDate','lastSaleDescription'])p[name]=value(name);p.commercial={};p.financial={};p.delivery={};for(const name of contactNames){const [group,part]=name.split('.');p[group][part]=value(name);}for(const name of deliveryNames)p.delivery[name]=value('delivery.'+name);return p;}
   form.addEventListener('input',()=>{dirty=true;el('profileDiscard').hidden=true;});
