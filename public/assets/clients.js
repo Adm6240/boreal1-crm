@@ -84,6 +84,7 @@
     for(const d of (index?index.deals.get(oldKey)||[]:deals))if(key(d.client,d.state)===key(oldName,oldState)){d.client=profile.legalName;d.state=profile.state;d.segment=profile.segment||'Não informado';d.contact=profile.commercial.name||d.contact;d.phone=profile.commercial.phone||d.phone;}
     if(!deferRender){
       if(changed){persistActivities();renderActivities();}
+      window.BorealSyncPipeline?.(activityRecords);
       renderKanban();renderDashboard();
     }
     return changed;
@@ -122,7 +123,7 @@
       if(index%100===99){await new Promise(resolve=>setTimeout(resolve,0));if(version!==loadVersion)return false;}
     }
     if(activitiesChanged){persistActivities();renderActivities();}
-    renderKanban();renderDashboard();window.BorealLinkActivityClients?.();render(el('clientSearch').value);listStatus.hidden=true;return true;}catch(error){if(version!==loadVersion)return false;listStatus.hidden=false;listStatus.textContent=`${error.message} `;const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=load;listStatus.appendChild(retry);return false;}}
+    if(!globalThis.document?.getElementById('kanban'))return false;window.BorealSyncPipeline?.(activityRecords);renderKanban();renderDashboard();window.BorealLinkActivityClients?.();render(el('clientSearch').value);listStatus.hidden=true;return true;}catch(error){if(version!==loadVersion||!globalThis.document?.getElementById('clientListStatus'))return false;listStatus.hidden=false;listStatus.textContent=`${error.message} `;const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=load;listStatus.appendChild(retry);return false;}}
   function show(message,error=false){status.textContent=message;status.classList.toggle('error',error);}
   function setBusy(state){busy=state;fields.disabled=state;el('saveProfile').disabled=state;el('closeProfile').disabled=state;el('cancelProfile').disabled=state;form.setAttribute('aria-busy',String(state));}
   function refreshConditional(){const bought=value('hasBought')==='yes';el('lastSaleFields').hidden=!bought;for(const name of ['lastSaleDate','lastSaleDescription'])form.elements.namedItem(name).required=bought;}

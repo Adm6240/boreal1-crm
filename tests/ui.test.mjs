@@ -427,6 +427,19 @@ test('Administrator can delete a client from the list after an explicit confirma
     assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,0);assert.deepEqual(JSON.parse(window.localStorage.getItem('boreal-activities-v1')),[]);assert.doesNotMatch(doc.getElementById('clientRows').textContent,/Cliente para excluir/);assert.deepEqual(page.errors,[]);
   }finally{page.dom.window.close();}
 });
+test('Activity-only projects share classification and stage with the commercial funnel filters',async()=>{
+  const env=environment(),page=await createPage(env),{doc,window}=page;
+  try{
+    await window.BorealImportsReady;
+    window.eval(`activityRecords.push({id:991,subject:'Projeto 10 DT-40',client:'Supermédica Distribuidora Hospitalar Ltda',project:'Projeto 10 DT-40',projectExplicit:true,value:0,stage:'Concluído',segment:'Varejo',state:'GO',type:'Tarefa',priority:'Normal',contact:'Janine',email:'',phone:'',organization:'Supermédica Distribuidora Hospitalar Ltda',owner:'Felipe Henrique',date:'2026-09-30',time:'09:00',completed:false,notes:[]});BorealSyncPipeline(activityRecords);renderKanban();`);
+    doc.getElementById('pipelineSegmentFilter').value='Varejo';doc.getElementById('pipelineSegmentFilter').dispatchEvent(new window.Event('change',{bubbles:true}));
+    assert.match(doc.querySelectorAll('#kanban .column')[4].textContent,/Projeto 10 DT-40/);
+    window.eval('openActivityDetail(991)');doc.querySelector('[data-project-stage="Projeto"]').click();
+    await until(()=>env.sqlite.prepare('SELECT stage FROM project_stages').get()?.stage==='Projeto');
+    await until(()=>doc.querySelectorAll('#kanban .column')[2].textContent.includes('Projeto 10 DT-40'));
+    assert.doesNotMatch(doc.querySelectorAll('#kanban .column')[4].textContent,/Projeto 10 DT-40/);
+  }finally{page.dom.window.close();}
+});
 
 test('Commercial UI shows only own goal and read-only workflow; administrator user form persists new access',async()=>{
  const env=environment(),admin=await createPage(env);try{

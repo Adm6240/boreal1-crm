@@ -15,6 +15,21 @@ const deals=betaTestFixtures?[
 ]:[];
 const clients=betaTestFixtures?[
 ['Arte de Limpar Ltda','Varejo','Eduardo','MG','Hoje','Contato'],['Águas de Minas','Concessionárias','Marcos Almeida','MG','Ontem','Proposta'],['Century Telecom','Parceiros','Cássia Simões','MG','2 dias','Contato'],['J&T Express','Logística','René Mendes','SP','Hoje','Projeto'],['Rede Alvorada','Varejo','Luciana Braga','SP','3 dias','Proposta'],['Energia Sul','Concessionárias','Roberto Lima','RS','5 dias','Projeto'],['Instituto de Metrologia','Instituições','Fábia Lasalete','MG','1 semana','Aprovado']]:[];
+function syncPipelineFromActivities(records=globalThis.activityRecords||[]){
+  if(!globalThis.document)return deals;
+  const norm=value=>String(value||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' '),key=(client,state,project)=>`${norm(client)}|${String(state||'').toUpperCase()}|${norm(project)}`;
+  const base=deals.filter(deal=>!deal.activityDerived),existing=new Set(base.map(deal=>key(deal.client,deal.state,deal.project))),derived=new Map();
+  for(const record of records){
+    const project=typeof activityProjectName==='function'?activityProjectName(record):String(record.project||'').trim();if(!record.client||!project)continue;
+    const projectKey=key(record.client,record.state,project);if(existing.has(projectKey))continue;
+    const current=derived.get(projectKey),date=String(record.date||''),ownerName=String(record.owner||'').trim();
+    if(!current||date>current.sourceDate)derived.set(projectKey,{activityDerived:true,stage:record.stage||'Contato',segment:normalizeClassification(record.segment)||'Não informado',client:record.client,project,value:Number(record.value)||0,date:date?new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'}):'—',sourceDate:date,owner:ownerName.split(/\s+/).map(part=>part[0]).slice(0,2).join('').toUpperCase(),ownerName,state:record.state||'',period:'Este ano',contact:record.contact||'',phone:record.phone||'',note:record.description||''});
+  }
+  deals.splice(0,deals.length,...base,...derived.values());
+  for(const id of ['pipelineOwnerFilter','ownerFilter']){const select=document.getElementById(id);if(!select)continue;for(const deal of deals)if(deal.ownerName&&![...select.options].some(option=>option.value===deal.ownerName))select.add(new Option(deal.ownerName,deal.ownerName));}
+  return deals;
+}
+window.BorealSyncPipeline=syncPipelineFromActivities;
 let tasks=betaTestFixtures?[
 ['Projeto Locação 02 DT-40','Arte de Limpar Ltda','Eduardo','31 9845-8669','FELIPE HENRIQUE ALMEIDA DE OLIVEIRA','Hoje'],['FUP proposta impressoras','Águas de Minas','Marcos Almeida','31 9941-2210','Danielle','Hoje'],['Validar cronograma','J&T Express','René Mendes','11 9174-5217','FELIPE HENRIQUE ALMEIDA DE OLIVEIRA','Hoje'],['Agendar homologação','Energia Sul','Roberto Lima','51 9981-0022','Danielle','Amanhã'],['Retorno financeiro','Rede Alvorada','Luciana Braga','11 9942-1008','FELIPE HENRIQUE ALMEIDA DE OLIVEIRA','25 set.']]:[];
 const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
