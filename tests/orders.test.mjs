@@ -9,6 +9,7 @@ const save=(env,body,url=path)=>worker.fetch(request(url,{method:'POST',headers:
 test('Orders persist with delivery/items, retry safely, reject duplicate projects and isolate clients',async()=>{
   const env=environment(),body=payload();const response=await save(env,body);assert.equal(response.status,201,await response.clone().text());
   const {order}=await response.json();assert.equal(order.status,'awaiting_setup');assert.equal(order.snapshot.software,null);assert.equal(order.snapshot.client,'Cliente de teste');assert.equal(order.movement,'Venda');assert.equal(order.orderValue,11950.75);assert.equal(order.delivery.postalCode,'30100000');assert.equal(order.items[1].quantity,4);
+  assert.equal(env.sqlite.prepare('SELECT stage FROM project_stages').get().stage,'Aprovado');
   assert.equal((await save(env,body)).status,200);
   const list=await (await worker.fetch(request(path),env)).json();assert.equal(list.orders.length,1);assert.equal(list.orders[0].id,order.id);assert.equal(list.orders[0].delivery.complement,'Sala 2');
   const duplicate={...body,id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'  PROJETO   DE TESTE  '}};assert.equal((await save(env,duplicate)).status,409);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,1);
@@ -120,7 +121,15 @@ test('A generated order moves across Stock, Maintenance and Dispatch with one sh
   assert.equal((await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-24'})).status,400);
   const completed=await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-28'});assert.equal(completed.status,200);
   current=await completed.json();assert.equal(current.order.status,'completed');assert.equal(current.order.workflow.receivedAt,'2026-09-28');
+  assert.equal(env.sqlite.prepare('SELECT stage FROM project_stages WHERE project_name=?').get('Projeto de teste').stage,'Concluído');
   assert.equal(current.order.workflow.events.length,10);assert.equal(current.order.workflow.events[2].status,'maintenance_in_progress');assert.equal(current.order.workflow.events[3].status,'dispatch_pending');assert.equal(current.order.workflow.events[4].status,'dispatch_preparing');
   assert.equal((await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-28'})).status,409);
   const history=await (await worker.fetch(request(path),env)).json();assert.equal(history.orders.find(order=>order.id===body.id).status,'completed');assert.equal(history.orders.find(order=>order.id===body.id).number,'PED 100/2026');
+});
+test('Project phase can be moved manually and remains available to every session',async()=>{
+  const env=environment(),url='/api/project-stages?client=Cliente%20de%20teste&state=MG';
+  const changed=await worker.fetch(request(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:'Projeto 10 DT-40',stage:'Proposta'})}),env);
+  assert.equal(changed.status,200,await changed.clone().text());assert.equal((await changed.json()).project.stage,'Proposta');
+  const read=await (await worker.fetch(request(url),env)).json();assert.deepEqual(read.stages.map(item=>[item.project,item.stage]),[['Projeto 10 DT-40','Proposta']]);
+  assert.equal((await worker.fetch(request(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:'Projeto 10 DT-40',stage:'Inválido'})}),env)).status,400);
 });

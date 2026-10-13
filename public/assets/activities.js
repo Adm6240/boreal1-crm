@@ -22,6 +22,8 @@ const activityDefaults=location.hostname==='boreal.test'?[
 ]:[];
 function readActivities(){try{const saved=JSON.parse(localStorage.getItem(activityStorageKey));if(!Array.isArray(saved)||!saved.length)return structuredClone(activityDefaults).map(record=>record.owner==='FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'?{...record,owner:'Felipe Henrique'}:record);let corrected=false;const records=saved.map(record=>{if(record.owner==='FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'){record={...record,owner:'Felipe Henrique'};corrected=true;}const norm=value=>String(value||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR');if(!record.projectCorrection100XM7&&norm(record.client)==='arte de limpar ltda'&&record.state==='MG'&&norm(record.subject)==='100 xm7'&&norm(record.project)==='locação 02 dt-40'){corrected=true;return {...record,project:'Projeto 100 XM7-40',projectExplicit:true,projectCorrection100XM7:true};}return record;});if(corrected)localStorage.setItem(activityStorageKey,JSON.stringify(records));return records;}catch{return structuredClone(activityDefaults).map(record=>record.owner==='FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'?{...record,owner:'Felipe Henrique'}:record)}}
 let activityRecords=readActivities(),activityType='Todos',activityDateFilter='Para fazer',activityListDateFilter='Para fazer',activityViewMode='list',calendarWeekOffset=0,editingActivityId=null,activityEditorContext=null,selectedDetailId=null,clientActivityFilter='pending',recentStatusId=null;
+const projectStageValues=['Contato','Proposta','Projeto','Aprovado','Concluído'];
+let projectStageRequest=0;
 const activityIcons={Chamada:'☎',Reunião:'♟',Tarefa:'◷',Proposta:'◇','E-mail':'✉'};
 const safe=value=>String(value??'').replace(/[&<>'"]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
 const money=value=>(Number(value)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
@@ -84,6 +86,34 @@ function setActivityView(mode){activityViewMode=mode;document.getElementById('ac
 function sameActivityClient(a,b){return a.client?.trim().normalize('NFC').toLocaleLowerCase('pt-BR')===b.client?.trim().normalize('NFC').toLocaleLowerCase('pt-BR')&&a.state===b.state}
 function clientActivityRecords(record){return activityRecords.filter(item=>sameActivityClient(item,record))}
 function activityProjectName(record){const subject=String(record.subject||'').trim(),project=String(record.project||'').trim();const normal=value=>value.normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');return !record.projectExplicit&&/^projeto\b/i.test(subject)&&normal(subject)!==normal(project)&&normal(subject)!==normal(`Projeto ${project}`)?subject:project}
+function sameActivityProject(record,client,state,project){return sameActivityClient(record,{client,state})&&normalizeOwnerValue(activityProjectName(record))===normalizeOwnerValue(project)}
+function renderProjectStages(record,busy=false){
+  const container=document.getElementById('detailStages');if(!container||!record)return;
+  container.setAttribute('aria-busy',String(busy));
+  container.innerHTML=projectStageValues.map(stage=>`<button type="button" data-project-stage="${stage}" class="${stage===record.stage?'active':''}" aria-pressed="${stage===record.stage}"${busy?' disabled':''}>${stage}</button>`).join('');
+  container.querySelectorAll('[data-project-stage]').forEach(button=>button.onclick=()=>changeProjectStage(record,button.dataset.projectStage));
+}
+function applyProjectStage(client,state,project,stage){
+  if(!projectStageValues.includes(stage)||!project)return;
+  for(const record of activityRecords)if(sameActivityProject(record,client,state,project))record.stage=stage;
+  if(typeof deals!=='undefined')for(const deal of deals)if(normalizeOwnerValue(deal.client)===normalizeOwnerValue(client)&&deal.state===state&&normalizeOwnerValue(deal.project)===normalizeOwnerValue(project))deal.stage=stage;
+  persistActivities();renderActivities();if(typeof renderKanban==='function')renderKanban();if(typeof renderDashboard==='function')renderDashboard();
+  const current=activityRecords.find(item=>item.id===selectedDetailId)||window.currentClientHistoryRecord;if(current&&sameActivityProject(current,client,state,project)){window.currentClientHistoryRecord=current;renderProjectStages(current);renderClientFocus();}
+}
+async function changeProjectStage(record,stage){
+  const project=activityProjectName(record);if(!project||record.stage===stage)return;
+  renderProjectStages(record,true);
+  try{
+    const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,stage})});
+    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Não foi possível atualizar a fase.');
+    applyProjectStage(record.client,record.state,project,data.project.stage);toast(`Projeto movido para ${data.project.stage}`);
+  }catch(error){renderProjectStages(record);toast(error.message||'Não foi possível atualizar a fase.');}
+}
+async function loadProjectStage(record){
+  const token=++projectStageRequest,project=activityProjectName(record);if(!project)return;
+  try{const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`);if(!response.ok)return;const data=await response.json();if(token!==projectStageRequest||!globalThis.document?.getElementById('detailStages'))return;const saved=data.stages?.find(item=>normalizeOwnerValue(item.project)===normalizeOwnerValue(project));if(saved)applyProjectStage(record.client,record.state,project,saved.stage);}catch{}
+}
+window.BorealProjectStages={apply:applyProjectStage,refresh:loadProjectStage};
 function renderClientFocus(){
   const selected=activityRecords.find(item=>item.id===selectedDetailId)||window.currentClientHistoryRecord;
   if(!selected)return;
@@ -119,7 +149,7 @@ function openActivityDetail(id,preserveFilter=false){
   document.getElementById('detailEmail').textContent=record.email;document.getElementById('detailState').textContent=record.state;
   document.getElementById('detailSegment').textContent=record.segment;document.getElementById('detailLastContact').textContent=record.notes?.[0]?.date||'Sem registro';
   document.getElementById('detailNextActivity').textContent=record.completed?'Concluída':activityDateLabel(record)+' às '+record.time;
-  const stages=['Contato','Proposta','Projeto','Aprovado','Concluído'];document.getElementById('detailStages').innerHTML=stages.map(stage=>`<span class="${stage===record.stage?'active':''}">${stage}</span>`).join('');
+  renderProjectStages(record);loadProjectStage(record);
   renderClientFocus();renderDetailTimeline(record);
   document.getElementById('activityDetail').classList.add('open');document.getElementById('activityDetailScrim').classList.add('open');document.getElementById('activityDetail').setAttribute('aria-hidden','false');
 }

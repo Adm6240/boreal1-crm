@@ -132,3 +132,7 @@ export const marketImportBatches = sqliteTable('market_import_batches', {
 export const salesHistory = sqliteTable('sales_history', {
  year:integer('year').notNull(), consultantKey:text('consultant_key').notNull(), consultant:text('consultant').notNull(),month:integer('month').notNull(),amountCents:integer('amount_cents').notNull(),filename:text('filename').notNull(),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
 }, t=>[uniqueIndex('idx_sales_history_period').on(t.year,t.consultantKey,t.month)]);
+
+export const projectStages = sqliteTable('project_stages', {
+ clientId:text('client_id').notNull().references(()=>historyClients.id),projectKey:text('project_key').notNull(),projectName:text('project_name').notNull(),stage:text('stage').notNull(),source:text('source').notNull(),revision:integer('revision').notNull().default(1),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
+}, t=>[uniqueIndex('idx_project_stages_project').on(t.clientId,t.projectKey),index('idx_project_stages_stage').on(t.stage)]);

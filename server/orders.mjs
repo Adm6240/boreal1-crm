@@ -1,5 +1,6 @@
 import {salesNameKey} from './sales-history.mjs';
 import {UserError,limitedBody} from './email.mjs';
+import {setProjectStage} from './project-stages.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 const movements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)','Empréstimo','Doação','Substituição']);
@@ -84,12 +85,13 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
     // One order per client/project. Retrying a save cannot create a second order.
     await env.DB.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now).run();
     row=await find();
-    if(row?.id===body.id && row.payload===serialized)return {order:orderData(row),created:true};
+    if(row?.id===body.id && row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:true};}
   }
   if(!row || row.id!==body.id)throw new UserError('Já existe um pedido para este projeto. Carregue o pedido salvo para continuar.',409);
-  if(row.payload===serialized)return {order:orderData(row),created:false};
+  if(row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false};}
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
   const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,user,new Date().toISOString(),row.id,client.id,body.revision).first();
   if(!updated)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
+  await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');
   return {order:orderData(updated),created:false};
 }

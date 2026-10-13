@@ -61,3 +61,7 @@
 .client-focus-empty{background:#fff;border:1px dashed #c9d5e5;border-radius:9px;color:#607189;padding:20px;font-size:13px}
 .activity-project-field{grid-column:1/-1}
 .activity-project-field small{display:block;color:#75859b;font-size:11px;font-weight:400;margin-top:3px}
+/* Fases clicáveis do projeto */
+.detail-stage button{position:relative;border:0;background:#e7ebf0;padding:7px 14px;text-align:center;font-size:11px;color:#5c6a7a;margin-right:3px;cursor:pointer;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%,12px 50%)}
+.detail-stage button:first-child{clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%)}
+.detail-stage button:hover{background:#d5dce5;color:#26384e}.detail-stage button:focus-visible{outline:3px solid #1769e0;outline-offset:2px}.detail-stage button.active{background:#21824d;color:#fff;font-weight:800}.detail-stage[aria-busy="true"] button{cursor:wait;opacity:.65}

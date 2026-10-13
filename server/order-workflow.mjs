@@ -1,5 +1,6 @@
 import {UserError,limitedBody} from './email.mjs';
 import {orderData} from './orders.mjs';
+import {setProjectStage} from './project-stages.mjs';
 
 const steps={
   stock_intake:{module:'stock',from:'awaiting_setup',to:body=>body.available?'maintenance':'awaiting_goods',label:'Estoque recebeu o pedido'},
@@ -79,5 +80,9 @@ export async function advanceWorkflow(request,env,id,user){
   try{updated=await env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision).first();}
   catch(error){if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
   if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
+  if(status==='completed'){
+    const project=JSON.parse(updated.payload)?.snapshot?.project;
+    if(project)await setProjectStage(env,updated.client_id,project,'Concluído',user,'workflow');
+  }
   return {order:orderData(updated)};
 }
