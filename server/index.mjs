@@ -5,7 +5,7 @@ import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
 import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
-import {listProfiles,saveProfile,deleteProfile} from './clients.mjs';
+import {listProfiles,saveProfile,deleteProfile,classifyProfile} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
 import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword} from './users.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
@@ -114,6 +114,8 @@ async function api(request,env,url){
   const clientMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
   if(clientMatch && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,clientMatch[1],ensureClient,user)});}
   if(clientMatch && request.method==='DELETE'){requireRole(auth,'admin');return json(await deleteProfile(request,env,clientMatch[1]));}
+  const classificationMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/classification$/);
+  if(classificationMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json({client:await classifyProfile(request,env,classificationMatch[1],user)});}
   if(url.pathname==='/api/client-orders' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');const orders=await listOrders(env,await lookupClient(env,context(url)));return json({orders:auth.role==='commercial'?orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):orders});}
   if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
   const workflowMatch=url.pathname.match(/^\/api\/orders\/workflow\/([a-f0-9-]{36})$/);

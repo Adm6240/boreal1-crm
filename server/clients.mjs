@@ -1,6 +1,7 @@
 import {UserError,limitedBody,clientKey} from './email.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
+const classifications=new Set(['','Concessionária','Indústria','Varejo','Empreiteiro']);
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 function clean(value,label,max,required=false){
   if(value==null)value='';
@@ -95,4 +96,21 @@ export async function deleteProfile(request,env,id){
   if(await env.DB.prepare('SELECT id FROM client_profiles WHERE id = ?').bind(id).first())throw new UserError('Este cliente foi atualizado em outra sessão. Reabra o cadastro antes de excluir.',409);
   if(attachments.length){try{await env.BUCKET.delete(attachments.map(row=>row.object_key));}catch{/* Private orphaned objects remain inaccessible. */}}
   return {deleted:true,id};
+}
+
+export async function classifyProfile(request,env,id,user){
+  if(!uuid.test(id))throw new UserError('Cliente não encontrado.',404);
+  if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Classificação inválida.',415);
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,8*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Classificação inválida.');}
+  const classification=String(body?.classification??'').trim();
+  if(!classifications.has(classification))throw new UserError('Selecione Concessionária, Indústria, Varejo ou Empreiteiro.');
+  if(!Number.isSafeInteger(body?.revision) || body.revision<1)throw new UserError('Recarregue a lista antes de classificar.');
+  const existing=await env.DB.prepare('SELECT * FROM client_profiles WHERE id = ?').bind(id).first();
+  if(!existing)throw new UserError('Cliente não encontrado.',404);
+  if(existing.revision!==body.revision)throw new UserError('Este cliente foi atualizado em outra sessão. Recarregue a lista.',409);
+  const profile=JSON.parse(existing.payload);profile.segment=classification;const payload=JSON.stringify(profile),now=new Date().toISOString();
+  await env.DB.prepare('UPDATE client_profiles SET payload = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND revision = ?').bind(payload,user,now,id,body.revision).run();
+  const updated=await env.DB.prepare('SELECT * FROM client_profiles WHERE id = ?').bind(id).first();
+  if(updated?.revision!==body.revision+1 || updated?.payload!==payload)throw new UserError('Este cliente foi atualizado em outra sessão. Recarregue a lista.',409);
+  return profileData(updated);
 }

@@ -26,6 +26,14 @@ test('Client registration rejects invalid CNPJ and last sale, stores ICMS exempt
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,0);
   const exempt={...base,legalName:'Órgão isento',icmsStatus:'exempt',cnpj:'45.723.174/0001-10',hasBought:'no',lastSaleDate:'',lastSaleDescription:''};const response=await write(env,'/api/clients',{revision:0,profile:exempt});assert.equal(response.status,201,await response.clone().text());const saved=await response.json();assert.equal(saved.client.cnpj,'45723174000110');assert.equal(saved.client.icmsStatus,'exempt');
 });
+test('Quick classification updates an incomplete client without opening or validating the full profile',async()=>{
+  const env=environment(),id='44444444-4444-4444-8444-444444444444',now='2026-10-13T00:00:00.000Z',payload={legalName:'Cliente importado',state:'MG',segment:'',commercial:{name:''},financial:{name:''},delivery:{},hasBought:'no',imported:true};
+  env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(id,'mg|cliente importado',payload.legalName,'MG','classify-route',now);
+  env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run(id,JSON.stringify(payload),'fixture','fixture',now,now);
+  const classified=await write(env,`/api/clients/${id}/classification`,{revision:1,classification:'Indústria'},'PATCH');assert.equal(classified.status,200,await classified.clone().text());const {client}=await classified.json();assert.equal(client.segment,'Indústria');assert.equal(client.revision,2);assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM client_profiles WHERE id = ?').get(id).payload).segment,'Indústria');
+  assert.equal((await write(env,`/api/clients/${id}/classification`,{revision:2,classification:'Parceiro'},'PATCH')).status,400);
+  assert.equal((await write(env,`/api/clients/${id}/classification`,{revision:1,classification:'Varejo'},'PATCH')).status,409);
+});
 test('Only administrators can permanently delete a client and all linked server data',async()=>{
   const env=environment();assert.equal((await worker.fetch(upload(eml('delete-fixture'),'mail.eml','Arte de Limpar Ltda'),env)).status,201);
   const created=await write(env,'/api/clients',{revision:0,origin:{name:'Arte de Limpar Ltda',state:'MG'},profile:profile()});const {client}=await created.json();
