@@ -67,12 +67,19 @@ test('CNPJ lookup fills public company data and identifies an existing client',a
   const env=environment(),original=globalThis.fetch,cnpj='11222333000181';
   assert.equal((await worker.fetch(new Request(`https://boreal.test/api/cnpj/${cnpj}`),env)).status,401);
   try{
-    globalThis.fetch=async url=>{assert.equal(url,`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);return Response.json({cnpj,razao_social:'Arte de Limpar Ltda',nome_fantasia:'Arte de Limpar',descricao_situacao_cadastral:'ATIVA',cnae_fiscal_descricao:'Comércio atacadista',cep:'30100000',logradouro:'Rua A',numero:'57',complemento:'Sala 2',bairro:'Centro',municipio:'Belo Horizonte',uf:'MG',ddd_telefone_1:'3133334444',email:'CONTATO@EXAMPLE.TEST'});};
+    globalThis.fetch=async url=>{assert.equal(url,`https://open.cnpja.com/office/${cnpj}`);return Response.json({taxId:cnpj,company:{name:'Arte de Limpar Ltda'},alias:'Arte de Limpar',status:{text:'ATIVA'},mainActivity:{text:'Comércio atacadista'},address:{zip:'30100000',street:'Rua A',number:'57',details:'Sala 2',district:'Centro',city:'Belo Horizonte',state:'MG'},phones:[{area:'31',number:'33334444'}],emails:[{address:'CONTATO@EXAMPLE.TEST'}],registrations:[{number:'001234567',state:'MG',enabled:true,status:{text:'ATIVA'}}]});};
     let response=await worker.fetch(request(`/api/cnpj/${cnpj}`),env);assert.equal(response.status,200,await response.clone().text());let data=await response.json();
-    assert.equal(data.duplicate,null);assert.equal(data.company.legalName,'Arte de Limpar Ltda');assert.equal(data.company.active,true);assert.equal(data.company.delivery.city,'Belo Horizonte');assert.equal(data.company.email,'contato@example.test');
+    assert.equal(data.duplicate,null);assert.equal(data.company.legalName,'Arte de Limpar Ltda');assert.equal(data.company.active,true);assert.equal(data.company.delivery.city,'Belo Horizonte');assert.equal(data.company.email,'contato@example.test');assert.equal(data.company.stateRegistration,'001234567');assert.equal(data.company.icmsStatus,'taxpayer');
     const created=await write(env,'/api/clients',{revision:0,profile:profile()});assert.equal(created.status,201,await created.clone().text());
     response=await worker.fetch(request(`/api/cnpj/${cnpj}`),env);data=await response.json();assert.equal(data.duplicate.legalName,'Arte de Limpar Ltda');assert.equal(data.duplicate.state,'MG');
     const client=(await created.json()).client;data=await (await worker.fetch(request(`/api/cnpj/${cnpj}?exclude=${client.id}`),env)).json();assert.equal(data.duplicate,null);
     assert.equal((await worker.fetch(request('/api/cnpj/11111111111111'),env)).status,400);
+  }finally{globalThis.fetch=original;}
+});
+test('CNPJ lookup falls back to BrasilAPI when the public taxpayer source is unavailable',async()=>{
+  const env=environment(),original=globalThis.fetch,cnpj='45723174000110',seen=[];
+  try{
+    globalThis.fetch=async url=>{seen.push(url);if(url.startsWith('https://open.cnpja.com/'))return new Response('',{status:429});return Response.json({cnpj,razao_social:'Órgão isento',nome_fantasia:'',descricao_situacao_cadastral:'ATIVA',cnae_fiscal_descricao:'Serviços',cep:'01001000',logradouro:'Praça da Sé',numero:'1',complemento:'',bairro:'Sé',municipio:'São Paulo',uf:'SP',ddd_telefone_1:'1133334444',email:''});};
+    const response=await worker.fetch(request(`/api/cnpj/${cnpj}`),env);assert.equal(response.status,200,await response.clone().text());const data=await response.json();assert.equal(data.source,'BrasilAPI');assert.equal(data.company.legalName,'Órgão isento');assert.equal(data.company.stateRegistration,'');assert.equal(seen.length,2);
   }finally{globalThis.fetch=original;}
 });

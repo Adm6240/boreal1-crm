@@ -100,27 +100,28 @@ async function api(request,env,url){
   const cnpjMatch=url.pathname.match(/^\/api\/cnpj\/([0-9]{14})$/);
   if(cnpjMatch && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial');
-    const cnpj=cnpjMatch[1];
+    const cnpj=cnpjMatch[1],text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
     if(!isCnpj(cnpj))throw new UserError('CNPJ inválido. Confira os 14 dígitos.');
-    let response;
-    try{response=await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});}catch{throw new UserError('Consulta de CNPJ indisponível. Preencha os dados manualmente.',503);}
-    if(response.status===404)throw new UserError('CNPJ não encontrado. Confira o número informado.',404);
-    if(!response.ok)throw new UserError('Consulta de CNPJ indisponível. Preencha os dados manualmente.',503);
-    let company;try{company=await response.json();}catch{throw new UserError('Consulta de CNPJ indisponível. Preencha os dados manualmente.',503);}
-    const returned=String(company.cnpj||'').replace(/\D/g,'');
-    if(returned!==cnpj)throw new UserError('A consulta retornou dados inconsistentes. Preencha o cadastro manualmente.',503);
-    const text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
     const existing=await env.DB.prepare('SELECT id,payload FROM client_profiles WHERE cnpj = ?').bind(cnpj).first();
     let duplicate=null;
     if(existing && existing.id!==url.searchParams.get('exclude')){
       try{const profile=JSON.parse(existing.payload);duplicate={id:existing.id,legalName:text(profile.legalName,180),state:text(profile.state,2)};}catch{duplicate={id:existing.id,legalName:'Cliente já cadastrado',state:''};}
     }
-    const status=text(company.descricao_situacao_cadastral,80),phone=text(company.ddd_telefone_1||company.ddd_telefone_2,60);
-    return json({duplicate,company:{
-      cnpj,legalName:text(company.razao_social,180),tradeName:text(company.nome_fantasia,180),state:text(company.uf,2).toUpperCase(),
-      registrationStatus:status,active:status.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()==='ATIVA',primaryActivity:text(company.cnae_fiscal_descricao,200),
-      email:text(company.email,254).toLowerCase(),phone,delivery:{postalCode:String(company.cep||'').replace(/\D/g,'').slice(0,8),street:text(company.logradouro,200),number:text(company.numero,30),complement:text(company.complemento,160),district:text(company.bairro,120),city:text(company.municipio,120),state:text(company.uf,2).toUpperCase()}
-    }});
+    if(duplicate)return json({duplicate,company:null});
+    const read=async endpoint=>{try{const response=await fetch(endpoint,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});if(!response.ok)return {status:response.status};return {status:200,data:await response.json()};}catch{return {status:503};}};
+    let source='CNPJá (dados públicos)',result=await read(`https://open.cnpja.com/office/${cnpj}`),company;
+    if(result.status===200){
+      const raw=result.data,address=raw.address||{},registrations=Array.isArray(raw.registrations)?raw.registrations:[],originState=text(address.state,2).toUpperCase(),registration=registrations.find(item=>text(item?.state,2).toUpperCase()===originState&&item?.enabled!==false)||registrations.find(item=>item?.enabled!==false)||registrations[0],status=text(raw.status?.text,80),phoneEntry=Array.isArray(raw.phones)?raw.phones[0]:null,emailEntry=Array.isArray(raw.emails)?raw.emails[0]:null;
+      company={cnpj:String(raw.taxId||'').replace(/\D/g,''),legalName:text(raw.company?.name,180),tradeName:text(raw.alias,180),state:originState,registrationStatus:status,active:status.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()==='ATIVA',primaryActivity:text(raw.mainActivity?.text,200),email:text(emailEntry?.address,254).toLowerCase(),phone:text(phoneEntry?`${phoneEntry.area||''}${phoneEntry.number||''}`:'',60),stateRegistration:text(registration?.number,40),stateRegistrationStatus:text(registration?.status?.text,80),icmsStatus:registration?.enabled===true?'taxpayer':'',delivery:{postalCode:String(address.zip||'').replace(/\D/g,'').slice(0,8),street:text(address.street,200),number:text(address.number,30),complement:text(address.details,160),district:text(address.district,120),city:text(address.city,120),state:originState}};
+      if(company.stateRegistration)source='Cadastro de contribuintes/Sintegra (fonte pública)';
+    }else{
+      source='BrasilAPI';result=await read(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
+      if(result.status!==200)throw new UserError(result.status===404?'CNPJ não encontrado. Confira o número informado.':'Consulta automática indisponível. Preencha os dados manualmente.',result.status===404?404:503);
+      const raw=result.data,status=text(raw.descricao_situacao_cadastral,80);
+      company={cnpj:String(raw.cnpj||'').replace(/\D/g,''),legalName:text(raw.razao_social,180),tradeName:text(raw.nome_fantasia,180),state:text(raw.uf,2).toUpperCase(),registrationStatus:status,active:status.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()==='ATIVA',primaryActivity:text(raw.cnae_fiscal_descricao,200),email:text(raw.email,254).toLowerCase(),phone:text(raw.ddd_telefone_1||raw.ddd_telefone_2,60),stateRegistration:'',stateRegistrationStatus:'',icmsStatus:'',delivery:{postalCode:String(raw.cep||'').replace(/\D/g,'').slice(0,8),street:text(raw.logradouro,200),number:text(raw.numero,30),complement:text(raw.complemento,160),district:text(raw.bairro,120),city:text(raw.municipio,120),state:text(raw.uf,2).toUpperCase()}};
+    }
+    if(company.cnpj!==cnpj||!company.legalName||!company.state)throw new UserError('A consulta retornou dados incompletos. Preencha o cadastro manualmente.',503);
+    return json({duplicate:null,source,company});
   }
   if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env)});}
   if(url.pathname==='/api/coverage' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listCoverage(env));}
