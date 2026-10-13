@@ -68,14 +68,15 @@
   async function api(path,options={}){const response=await fetch(path,{credentials:'same-origin',...options});let data;try{data=await response.json();}catch{throw new Error('Não foi possível acessar os cadastros. Entre novamente no Boreal.');}if(!response.ok){const error=new Error(data.error||'Não foi possível salvar o cliente.');error.status=response.status;throw error;}return data;}
   const value=name=>form.elements.namedItem(name).value.trim();
   const set=(name,val)=>{form.elements.namedItem(name).value=val ?? '';};
-  let cnpjPending=null,cnpjTimer=null,cnpjResolved='';
-  function resetCnpjLookup(){clearTimeout(cnpjTimer);cnpjPending?.abort();cnpjPending=null;cnpjResolved='';el('cnpjLookupStatus').textContent='';el('cnpjLookupStatus').className='cnpj-status';el('lookupCnpj').disabled=false;}
+  let cnpjPending=null,cnpjPendingDigits='',cnpjTimer=null,cnpjResolved='';
+  function resetCnpjLookup(){clearTimeout(cnpjTimer);cnpjPending?.abort();cnpjPending=null;cnpjPendingDigits='';cnpjResolved='';el('cnpjLookupStatus').textContent='';el('cnpjLookupStatus').className='cnpj-status';el('lookupCnpj').disabled=false;}
   const formatCnpj=digits=>digits.length===14?`${digits.slice(0,2)}.${digits.slice(2,5)}.${digits.slice(5,8)}/${digits.slice(8,12)}-${digits.slice(12)}`:digits;
   async function lookupCnpj(force=false){
     const input=form.elements.namedItem('cnpj'),digits=input.value.replace(/\D/g,'');
     if(digits.length!==14){el('cnpjLookupStatus').textContent='Informe os 14 dígitos do CNPJ.';el('cnpjLookupStatus').className='cnpj-status error';input.focus();return;}
+    if(cnpjPending&&digits===cnpjPendingDigits)return;
     if(!force&&digits===cnpjResolved)return;
-    cnpjPending?.abort();const controller=new AbortController();cnpjPending=controller;const button=el('lookupCnpj'),lookupStatus=el('cnpjLookupStatus');button.disabled=true;input.value=formatCnpj(digits);lookupStatus.className='cnpj-status';lookupStatus.textContent='Consultando CNPJ…';
+    cnpjPending?.abort();const controller=new AbortController();cnpjPending=controller;cnpjPendingDigits=digits;const button=el('lookupCnpj'),lookupStatus=el('cnpjLookupStatus');button.disabled=true;input.value=formatCnpj(digits);lookupStatus.className='cnpj-status';lookupStatus.textContent='Consultando dados completos na CNPJá…';
     try{
       const response=await fetch(`/api/cnpj/${digits}${current?.id?`?exclude=${encodeURIComponent(current.id)}`:''}`,{credentials:'same-origin',signal:controller.signal}),data=await response.json();
       if(!response.ok)throw new Error(data.error||'Consulta de CNPJ indisponível. Preencha os dados manualmente.');
@@ -87,7 +88,7 @@
       const details=[data.source?`Fonte: ${data.source}`:'',company.registrationStatus?`Situação: ${company.registrationStatus}`:'',company.stateRegistration?`IE: ${company.stateRegistration}${company.stateRegistrationStatus?` (${company.stateRegistrationStatus})`:''}`:'IE não disponível para preenchimento automático',company.primaryActivity?`Atividade principal: ${company.primaryActivity}`:''].filter(Boolean).join(' · ');
       lookupStatus.textContent=`Dados consultados${filled?' e campos vazios preenchidos':''}. ${details}`.trim();lookupStatus.className=`cnpj-status${company.active?'':' warning'}`;
     }catch(error){if(error.name!=='AbortError'&&cnpjPending===controller){lookupStatus.textContent=error.message;lookupStatus.className='cnpj-status error';}}
-    finally{if(cnpjPending===controller){cnpjPending=null;button.disabled=false;}}
+    finally{if(cnpjPending===controller){cnpjPending=null;cnpjPendingDigits='';button.disabled=false;}}
   }
   const demo=c=>({legalName:c[0],tradeName:'',segment:c[1],state:c[3],icmsStatus:'',cnpj:'',stateRegistration:'',municipalRegistration:'',delivery:{recipient:c[0],postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:c[3]},commercial:{name:c[2],email:'',phone:''},financial:{name:'',email:'',phone:''},equipment:'',software:'',hasBought:'',lastSaleDate:'',lastSaleDescription:''});
   function identityIndex(){
@@ -179,7 +180,7 @@
   form.addEventListener('change',event=>{dirty=true;el('profileDiscard').hidden=true;if(event.target.name==='hasBought')refreshConditional();if(event.target.name==='state' && !value('delivery.state'))set('delivery.state',value('state'));});
   el('lookupCnpj').onclick=()=>lookupCnpj(true);
   const cnpjInput=form.elements.namedItem('cnpj');
-  cnpjInput.addEventListener('input',()=>{clearTimeout(cnpjTimer);const digits=cnpjInput.value.replace(/\D/g,'');if(digits!==cnpjResolved){cnpjResolved='';cnpjPending?.abort();}if(digits.length===14){cnpjInput.value=formatCnpj(digits);cnpjTimer=setTimeout(()=>lookupCnpj(),450);}else{el('cnpjLookupStatus').textContent='';el('cnpjLookupStatus').className='cnpj-status';}});
+  cnpjInput.addEventListener('input',()=>{clearTimeout(cnpjTimer);const digits=cnpjInput.value.replace(/\D/g,'');if(digits!==cnpjResolved)cnpjResolved='';if(cnpjPending&&digits!==cnpjPendingDigits){cnpjPending.abort();cnpjPending=null;cnpjPendingDigits='';}if(digits.length===14){cnpjInput.value=formatCnpj(digits);cnpjTimer=setTimeout(()=>lookupCnpj(),450);}else{el('cnpjLookupStatus').textContent='';el('cnpjLookupStatus').className='cnpj-status';}});
   cnpjInput.addEventListener('blur',()=>{clearTimeout(cnpjTimer);if(cnpjInput.value.replace(/\D/g,'').length===14)lookupCnpj();});
   cnpjInput.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(cnpjTimer);lookupCnpj(true);}});
   form.addEventListener('submit',async event=>{

@@ -136,3 +136,11 @@ export const salesHistory = sqliteTable('sales_history', {
 export const projectStages = sqliteTable('project_stages', {
  clientId:text('client_id').notNull().references(()=>historyClients.id),projectKey:text('project_key').notNull(),projectName:text('project_name').notNull(),stage:text('stage').notNull(),source:text('source').notNull(),revision:integer('revision').notNull().default(1),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
 }, t=>[uniqueIndex('idx_project_stages_project').on(t.clientId,t.projectKey),index('idx_project_stages_stage').on(t.stage)]);
+
+export const cnpjLookupCache = sqliteTable('cnpj_lookup_cache', {
+  cnpj:text('cnpj').primaryKey(),
+  source:text('source').notNull(),
+  payload:text('payload').notNull(),
+  expiresAt:integer('expires_at').notNull(),
+  updatedAt:text('updated_at').notNull(),
+}, t=>[index('idx_cnpj_lookup_expiry').on(t.expiresAt)]);

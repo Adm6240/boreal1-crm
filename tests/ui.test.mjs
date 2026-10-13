@@ -91,13 +91,13 @@ test('CEP fills client and order delivery addresses without replacing number or 
   }finally{page.dom.window.close();}
 });
 test('Typing a complete CNPJ automatically fills empty registration fields without replacing manual data',async()=>{
-  const page=await createPage(environment()),{doc,window}=page,previous=window.fetch;
-  window.fetch=(url,options)=>String(url).startsWith('/api/cnpj/')?Promise.resolve(Response.json({source:'Cadastro de contribuintes/Sintegra (fonte pública)',duplicate:null,company:{legalName:'Empresa Consultada S/A',tradeName:'Fantasia da fonte',state:'MG',registrationStatus:'ATIVA',active:true,primaryActivity:'Comércio atacadista',email:'empresa@example.test',phone:'3133334444',stateRegistration:'001234567',stateRegistrationStatus:'ATIVA',icmsStatus:'taxpayer',delivery:{postalCode:'30100000',street:'Rua Consultada',number:'25',complement:'Sala 4',district:'Centro',city:'Belo Horizonte',state:'MG'}}})):previous(url,options);
+  const page=await createPage(environment()),{doc,window}=page,previous=window.fetch;let lookupCalls=0;
+  window.fetch=(url,options)=>String(url).startsWith('/api/cnpj/')?(lookupCalls++,Promise.resolve(Response.json({source:'Cadastro de contribuintes/Sintegra (fonte pública)',duplicate:null,company:{legalName:'Empresa Consultada S/A',tradeName:'Fantasia da fonte',state:'MG',registrationStatus:'ATIVA',active:true,primaryActivity:'Comércio atacadista',email:'empresa@example.test',phone:'3133334444',stateRegistration:'001234567',stateRegistrationStatus:'ATIVA',icmsStatus:'taxpayer',delivery:{postalCode:'30100000',street:'Rua Consultada',number:'25',complement:'Sala 4',district:'Centro',city:'Belo Horizonte',state:'MG'}}}))):previous(url,options);
   try{
     doc.getElementById('newClientBtn').click();const form=doc.getElementById('clientProfileForm');form.elements.namedItem('tradeName').value='Nome informado manualmente';
-    const cnpj=form.elements.namedItem('cnpj');cnpj.value='11222333000181';cnpj.dispatchEvent(new window.Event('input',{bubbles:true}));
+    const cnpj=form.elements.namedItem('cnpj');cnpj.value='11222333000181';cnpj.dispatchEvent(new window.Event('input',{bubbles:true}));cnpj.dispatchEvent(new window.Event('blur'));doc.getElementById('lookupCnpj').click();
     await until(()=>form.elements.namedItem('legalName').value==='Empresa Consultada S/A');
-    assert.equal(cnpj.value,'11.222.333/0001-81');assert.equal(form.elements.namedItem('tradeName').value,'Nome informado manualmente');assert.equal(form.elements.namedItem('stateRegistration').value,'001234567');assert.equal(form.elements.namedItem('icmsStatus').value,'taxpayer');assert.equal(form.elements.namedItem('delivery.city').value,'Belo Horizonte');assert.match(doc.getElementById('cnpjLookupStatus').textContent,/Sintegra/);assert.deepEqual(page.errors,[]);
+    assert.equal(cnpj.value,'11.222.333/0001-81');assert.equal(lookupCalls,1);assert.equal(form.elements.namedItem('tradeName').value,'Nome informado manualmente');assert.equal(form.elements.namedItem('stateRegistration').value,'001234567');assert.equal(form.elements.namedItem('icmsStatus').value,'taxpayer');assert.equal(form.elements.namedItem('delivery.city').value,'Belo Horizonte');assert.match(doc.getElementById('cnpjLookupStatus').textContent,/Sintegra/);assert.deepEqual(page.errors,[]);
   }finally{page.dom.window.close();}
 });
 test('Existing client and activity flows show email cards only in the client history; hostile HTML is isolated',async()=>{

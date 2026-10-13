@@ -108,19 +108,28 @@ async function api(request,env,url){
       try{const profile=JSON.parse(existing.payload);duplicate={id:existing.id,legalName:text(profile.legalName,180),state:text(profile.state,2)};}catch{duplicate={id:existing.id,legalName:'Cliente já cadastrado',state:''};}
     }
     if(duplicate)return json({duplicate,company:null});
-    const read=async endpoint=>{try{const response=await fetch(endpoint,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});if(!response.ok)return {status:response.status};return {status:200,data:await response.json()};}catch{return {status:503};}};
+    const cached=await env.DB.prepare('SELECT source,payload,expires_at AS expiresAt FROM cnpj_lookup_cache WHERE cnpj = ?').bind(cnpj).first();
+    if(cached && cached.expiresAt>Date.now()){
+      try{return json({duplicate:null,source:cached.source,company:JSON.parse(cached.payload),cached:true});}catch{}
+    }
+    const read=async endpoint=>{try{const response=await fetch(endpoint,{headers:{Accept:'application/json','User-Agent':'Boreal-Workstation/1.0'},signal:AbortSignal.timeout(8000)});if(!response.ok)return {status:response.status};return {status:200,data:await response.json()};}catch{return {status:503};}};
     let source='CNPJá (dados públicos)',result=await read(`https://open.cnpja.com/office/${cnpj}`),company;
+    const cnpjaStatus=result.status;
     if(result.status===200){
       const raw=result.data,address=raw.address||{},registrations=Array.isArray(raw.registrations)?raw.registrations:[],originState=text(address.state,2).toUpperCase(),registration=registrations.find(item=>text(item?.state,2).toUpperCase()===originState&&item?.enabled!==false)||registrations.find(item=>item?.enabled!==false)||registrations[0],status=text(raw.status?.text,80),phoneEntry=Array.isArray(raw.phones)?raw.phones[0]:null,emailEntry=Array.isArray(raw.emails)?raw.emails[0]:null;
-      company={cnpj:String(raw.taxId||'').replace(/\D/g,''),legalName:text(raw.company?.name,180),tradeName:text(raw.alias,180),state:originState,registrationStatus:status,active:status.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()==='ATIVA',primaryActivity:text(raw.mainActivity?.text,200),email:text(emailEntry?.address,254).toLowerCase(),phone:text(phoneEntry?`${phoneEntry.area||''}${phoneEntry.number||''}`:'',60),stateRegistration:text(registration?.number,40),stateRegistrationStatus:text(registration?.status?.text,80),icmsStatus:registration?.enabled===true?'taxpayer':'',delivery:{postalCode:String(address.zip||'').replace(/\D/g,'').slice(0,8),street:text(address.street,200),number:text(address.number,30),complement:text(address.details,160),district:text(address.district,120),city:text(address.city,120),state:originState}};
+      company={cnpj:String(raw.taxId||'').replace(/\D/g,''),legalName:text(raw.company?.name||raw.alias,180),tradeName:text(raw.alias,180),state:originState,registrationStatus:status,active:status.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()==='ATIVA',primaryActivity:text(raw.mainActivity?.text,200),email:text(emailEntry?.address,254).toLowerCase(),phone:text(phoneEntry?`${phoneEntry.area||''}${phoneEntry.number||''}`:'',60),stateRegistration:text(registration?.number,40),stateRegistrationStatus:text(registration?.status?.text,80),icmsStatus:registration?.enabled===true?'taxpayer':'',delivery:{postalCode:String(address.zip||'').replace(/\D/g,'').slice(0,8),street:text(address.street,200),number:text(address.number,30),complement:text(address.details||address.complement,160),district:text(address.district,120),city:text(address.city,120),state:originState}};
       if(company.stateRegistration)source='Cadastro de contribuintes/Sintegra (fonte pública)';
     }else{
       source='BrasilAPI';result=await read(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
-      if(result.status!==200)throw new UserError(result.status===404?'CNPJ não encontrado. Confira o número informado.':'Consulta automática indisponível. Preencha os dados manualmente.',result.status===404?404:503);
+      if(result.status!==200){
+        if(cnpjaStatus===429)throw new UserError('A CNPJá atingiu o limite temporário de consultas. Aguarde 1 minuto e tente novamente.',429);
+        throw new UserError(result.status===404?'CNPJ não encontrado. Confira o número informado.':'Consulta automática indisponível. Tente novamente ou preencha os dados manualmente.',result.status===404?404:503);
+      }
       const raw=result.data,status=text(raw.descricao_situacao_cadastral,80);
       company={cnpj:String(raw.cnpj||'').replace(/\D/g,''),legalName:text(raw.razao_social,180),tradeName:text(raw.nome_fantasia,180),state:text(raw.uf,2).toUpperCase(),registrationStatus:status,active:status.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()==='ATIVA',primaryActivity:text(raw.cnae_fiscal_descricao,200),email:text(raw.email,254).toLowerCase(),phone:text(raw.ddd_telefone_1||raw.ddd_telefone_2,60),stateRegistration:'',stateRegistrationStatus:'',icmsStatus:'',delivery:{postalCode:String(raw.cep||'').replace(/\D/g,'').slice(0,8),street:text(raw.logradouro,200),number:text(raw.numero,30),complement:text(raw.complemento,160),district:text(raw.bairro,120),city:text(raw.municipio,120),state:text(raw.uf,2).toUpperCase()}};
     }
     if(company.cnpj!==cnpj||!company.legalName||!company.state)throw new UserError('A consulta retornou dados incompletos. Preencha o cadastro manualmente.',503);
+    await env.DB.prepare('INSERT INTO cnpj_lookup_cache (cnpj,source,payload,expires_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(cnpj) DO UPDATE SET source=excluded.source,payload=excluded.payload,expires_at=excluded.expires_at,updated_at=excluded.updated_at').bind(cnpj,source,JSON.stringify(company),Date.now()+7*24*60*60*1000,new Date().toISOString()).run();
     return json({duplicate:null,source,company});
   }
   if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env)});}
