@@ -10,7 +10,7 @@ function clean(value,label,max,required=false){
 }
 function record(value){return value && typeof value==='object' && !Array.isArray(value);}
 function contact(value,label){if(!record(value))throw new UserError(`Informe os dados do contato ${label}.`);return {name:clean(value.name,`Nome do contato ${label}`,180),email:clean(value.email,`E-mail do contato ${label}`,254),phone:clean(value.phone,`Telefone do contato ${label}`,60)};}
-function isCnpj(value){
+export function isCnpj(value){
   if(!/^\d{14}$/.test(value) || /^(\d)\1{13}$/.test(value))return false;
   const check=weights=>{const sum=weights.reduce((total,w,i)=>total+Number(value[i])*w,0),rest=sum%11;return rest<2?0:11-rest;};
   return check([5,4,3,2,9,8,7,6,5,4,3,2])===Number(value[12]) && check([6,5,4,3,2,9,8,7,6,5,4,3,2])===Number(value[13]);

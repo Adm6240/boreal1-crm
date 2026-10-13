@@ -63,3 +63,16 @@ test('CEP lookup returns only address fields and handles missing or unavailable 
     assert.equal((await worker.fetch(request('/api/cep/01001000'),env)).status,503);
   }finally{globalThis.fetch=original;}
 });
+test('CNPJ lookup fills public company data and identifies an existing client',async()=>{
+  const env=environment(),original=globalThis.fetch,cnpj='11222333000181';
+  assert.equal((await worker.fetch(new Request(`https://boreal.test/api/cnpj/${cnpj}`),env)).status,401);
+  try{
+    globalThis.fetch=async url=>{assert.equal(url,`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);return Response.json({cnpj,razao_social:'Arte de Limpar Ltda',nome_fantasia:'Arte de Limpar',descricao_situacao_cadastral:'ATIVA',cnae_fiscal_descricao:'Comércio atacadista',cep:'30100000',logradouro:'Rua A',numero:'57',complemento:'Sala 2',bairro:'Centro',municipio:'Belo Horizonte',uf:'MG',ddd_telefone_1:'3133334444',email:'CONTATO@EXAMPLE.TEST'});};
+    let response=await worker.fetch(request(`/api/cnpj/${cnpj}`),env);assert.equal(response.status,200,await response.clone().text());let data=await response.json();
+    assert.equal(data.duplicate,null);assert.equal(data.company.legalName,'Arte de Limpar Ltda');assert.equal(data.company.active,true);assert.equal(data.company.delivery.city,'Belo Horizonte');assert.equal(data.company.email,'contato@example.test');
+    const created=await write(env,'/api/clients',{revision:0,profile:profile()});assert.equal(created.status,201,await created.clone().text());
+    response=await worker.fetch(request(`/api/cnpj/${cnpj}`),env);data=await response.json();assert.equal(data.duplicate.legalName,'Arte de Limpar Ltda');assert.equal(data.duplicate.state,'MG');
+    const client=(await created.json()).client;data=await (await worker.fetch(request(`/api/cnpj/${cnpj}?exclude=${client.id}`),env)).json();assert.equal(data.duplicate,null);
+    assert.equal((await worker.fetch(request('/api/cnpj/11111111111111'),env)).status,400);
+  }finally{globalThis.fetch=original;}
+});

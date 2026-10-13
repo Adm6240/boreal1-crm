@@ -5,7 +5,7 @@ import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
 import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
-import {listProfiles,saveProfile,deleteProfile,classifyProfile} from './clients.mjs';
+import {listProfiles,saveProfile,deleteProfile,classifyProfile,isCnpj} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
 import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword} from './users.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
@@ -96,6 +96,31 @@ async function api(request,env,url){
     if(address.erro)throw new UserError('CEP não encontrado. Confira o número ou preencha o endereço manualmente.',404);
     if(address.cep?.replace(/\D/g,'')!==cepMatch[1] || !address.localidade || !address.uf)throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);
     return json({street:address.logradouro||'',district:address.bairro||'',city:address.localidade,state:address.uf});
+  }
+  const cnpjMatch=url.pathname.match(/^\/api\/cnpj\/([0-9]{14})$/);
+  if(cnpjMatch && request.method==='GET'){
+    requireRole(auth,'admin','coordinator','commercial');
+    const cnpj=cnpjMatch[1];
+    if(!isCnpj(cnpj))throw new UserError('CNPJ inválido. Confira os 14 dígitos.');
+    let response;
+    try{response=await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});}catch{throw new UserError('Consulta de CNPJ indisponível. Preencha os dados manualmente.',503);}
+    if(response.status===404)throw new UserError('CNPJ não encontrado. Confira o número informado.',404);
+    if(!response.ok)throw new UserError('Consulta de CNPJ indisponível. Preencha os dados manualmente.',503);
+    let company;try{company=await response.json();}catch{throw new UserError('Consulta de CNPJ indisponível. Preencha os dados manualmente.',503);}
+    const returned=String(company.cnpj||'').replace(/\D/g,'');
+    if(returned!==cnpj)throw new UserError('A consulta retornou dados inconsistentes. Preencha o cadastro manualmente.',503);
+    const text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
+    const existing=await env.DB.prepare('SELECT id,payload FROM client_profiles WHERE cnpj = ?').bind(cnpj).first();
+    let duplicate=null;
+    if(existing && existing.id!==url.searchParams.get('exclude')){
+      try{const profile=JSON.parse(existing.payload);duplicate={id:existing.id,legalName:text(profile.legalName,180),state:text(profile.state,2)};}catch{duplicate={id:existing.id,legalName:'Cliente já cadastrado',state:''};}
+    }
+    const status=text(company.descricao_situacao_cadastral,80),phone=text(company.ddd_telefone_1||company.ddd_telefone_2,60);
+    return json({duplicate,company:{
+      cnpj,legalName:text(company.razao_social,180),tradeName:text(company.nome_fantasia,180),state:text(company.uf,2).toUpperCase(),
+      registrationStatus:status,active:status.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()==='ATIVA',primaryActivity:text(company.cnae_fiscal_descricao,200),
+      email:text(company.email,254).toLowerCase(),phone,delivery:{postalCode:String(company.cep||'').replace(/\D/g,'').slice(0,8),street:text(company.logradouro,200),number:text(company.numero,30),complement:text(company.complemento,160),district:text(company.bairro,120),city:text(company.municipio,120),state:text(company.uf,2).toUpperCase()}
+    }});
   }
   if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env)});}
   if(url.pathname==='/api/coverage' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listCoverage(env));}
