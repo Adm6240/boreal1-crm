@@ -440,6 +440,22 @@ test('Activity-only projects share classification and stage with the commercial 
     assert.doesNotMatch(doc.querySelectorAll('#kanban .column')[4].textContent,/Projeto 10 DT-40/);
   }finally{page.dom.window.close();}
 });
+test('Closed order value is authoritative and activity search stays on overdue, today and future tasks',async()=>{
+  const env=environment(),clientId='44444444-4444-4444-8444-444444444444',orderId='55555555-5555-4555-8555-555555555555',now='2026-10-13T12:00:00.000Z',profile={legalName:'Supermédica Distribuidora Hospitalar Ltda',tradeName:'Supermédica',segment:'Varejo',state:'GO',commercial:{name:'Janine',email:'janine@example.test',phone:'6296614874'},financial:{},delivery:{},equipment:'DT-40',software:'SIAC-Proprio',hasBought:'yes'};
+  env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(clientId,`GO|${profile.legalName.toLocaleLowerCase('pt-BR')}`,profile.legalName,'GO','supermedica-route',now);
+  env.sqlite.prepare('INSERT INTO client_profiles (id,cnpj,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,NULL,?,1,?,?,?,?)').run(clientId,JSON.stringify(profile),'fixture','fixture',now,now);
+  const order={snapshot:{client:profile.legalName,state:'GO',project:'Projeto 10 DT-40',consultant:'Felipe Henrique',contact:'Janine',email:'janine@example.test',phone:'6296614874',value:99999,software:'SIAC-Proprio'},movement:'Venda',orderValue:13000,delivery:{recipient:'Janine',postalCode:'74000000',street:'Rua',number:'1',complement:'',district:'Centro',city:'Goiânia',state:'GO'},items:[{kind:'equipment',brand:'Urovo',description:'DT-40',quantity:10}],notes:''};
+  env.sqlite.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,workflow,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(orderId,clientId,'projeto 10 dt-40',JSON.stringify(order),'completed','{}',1,'fixture','fixture',now,now);
+  const make=(id,date,subject,client=profile.legalName)=>({id,subject,client,project:'Projeto 10 DT-40',projectExplicit:true,value:0,stage:'Concluído',segment:'Varejo',state:'GO',type:'Tarefa',priority:'Normal',contact:'Janine',email:'',phone:'',organization:client,owner:'Felipe Henrique',date,time:'09:00',completed:false,notes:[]});
+  const activities=[make(1001,'2026-09-30','Atividade vencida'),make(1002,'2026-10-13','Atividade de hoje'),make(1003,'2026-12-01','Atividade futura'),make(1004,'2026-10-13','Outro cliente','Cliente diferente')];
+  const page=await createPage(env,{'boreal-activities-v1':JSON.stringify(activities)}),{doc,window}=page;
+  try{
+    doc.querySelector('[data-view="activities"]').click();const search=doc.getElementById('globalSearch');search.value='supermedica';search.dispatchEvent(new window.Event('input',{bubbles:true}));search.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    assert.equal(doc.querySelector('.view.active').id,'activities');assert.equal(doc.querySelectorAll('#taskRows [data-activity-id]').length,3);assert.match(doc.getElementById('taskRows').textContent,/Atividade vencida/);assert.match(doc.getElementById('taskRows').textContent,/Atividade de hoje/);assert.match(doc.getElementById('taskRows').textContent,/Atividade futura/);assert.doesNotMatch(doc.getElementById('taskRows').textContent,/Outro cliente/);
+    doc.querySelector('[data-open-activity="1001"]').click();await until(()=>doc.getElementById('detailValue').textContent.includes('13.000'));assert.match(doc.getElementById('detailValue').textContent,/13\.000/);
+    doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-view="pipeline"]').click();doc.getElementById('pipelineSegmentFilter').value='Varejo';doc.getElementById('pipelineSegmentFilter').dispatchEvent(new window.Event('change',{bubbles:true}));assert.match(doc.getElementById('kanban').textContent,/Projeto 10 DT-40/);assert.match(doc.getElementById('kanban').textContent,/13\.000/);
+  }finally{page.dom.window.close();}
+});
 
 test('Commercial UI shows only own goal and read-only workflow; administrator user form persists new access',async()=>{
  const env=environment(),admin=await createPage(env);try{

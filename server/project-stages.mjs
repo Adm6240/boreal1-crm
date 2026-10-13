@@ -20,9 +20,10 @@ export async function listProjectStages(env,client){
   const byKey=new Map(rows.map(row=>[row.project_key,row]));
   const orders=(await env.DB.prepare('SELECT project_key,payload,status,updated_at FROM client_orders WHERE client_id=?').bind(client.id).all()).results||[];
   for(const order of orders){
-    let project;try{project=JSON.parse(order.payload)?.snapshot?.project;}catch{continue;}
+    let project,value;try{const payload=JSON.parse(order.payload);project=payload?.snapshot?.project;value=payload?.orderValue;}catch{continue;}
     const inferred=order.status==='completed'?'Concluído':'Aprovado',current=byKey.get(order.project_key);
-    if(!current || inferred==='Concluído'&&current.stage!=='Concluído')byKey.set(order.project_key,{project,stage:inferred,source:'order',revision:current?.revision||0,updatedAt:order.updated_at});
+    if(current)current.value=Number(value)||0;
+    if(!current || inferred==='Concluído'&&current.stage!=='Concluído')byKey.set(order.project_key,{project,stage:inferred,value:Number(value)||0,source:'order',revision:current?.revision||0,updatedAt:order.updated_at});
   }
   return [...byKey.values()].map(({project_key,...row})=>row);
 }

@@ -10,6 +10,7 @@ test('Orders persist with delivery/items, retry safely, reject duplicate project
   const env=environment(),body=payload();const response=await save(env,body);assert.equal(response.status,201,await response.clone().text());
   const {order}=await response.json();assert.equal(order.status,'awaiting_setup');assert.equal(order.snapshot.software,null);assert.equal(order.snapshot.client,'Cliente de teste');assert.equal(order.movement,'Venda');assert.equal(order.orderValue,11950.75);assert.equal(order.delivery.postalCode,'30100000');assert.equal(order.items[1].quantity,4);
   assert.equal(env.sqlite.prepare('SELECT stage FROM project_stages').get().stage,'Aprovado');
+  const stages=await (await worker.fetch(request('/api/project-stages?client=Cliente%20de%20teste&state=MG'),env)).json();assert.equal(stages.stages[0].value,11950.75);
   assert.equal((await save(env,body)).status,200);
   const list=await (await worker.fetch(request(path),env)).json();assert.equal(list.orders.length,1);assert.equal(list.orders[0].id,order.id);assert.equal(list.orders[0].delivery.complement,'Sala 2');
   const duplicate={...body,id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'  PROJETO   DE TESTE  '}};assert.equal((await save(env,duplicate)).status,409);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,1);

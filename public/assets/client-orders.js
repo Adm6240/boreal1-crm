@@ -159,7 +159,7 @@
       window.BorealGoals?.refresh();
       window.BorealOrderFlow?.refresh();
       window.BorealGeo?.refresh();
-      window.BorealProjectStages?.apply(context.client,context.state,result.order.snapshot.project,'Aprovado');
+      window.BorealProjectStages?.apply(context.client,context.state,result.order.snapshot.project,'Aprovado',result.order.orderValue);
       if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord))window.BorealHistory.render(window.currentClientHistoryRecord);
       toast(`${result.order.number} salvo. Pedido enviado ao Estoque.`);
     }catch(error){setBusy(false);showStatus(error.message,true);el('orderReload').hidden=error.status!==409;}

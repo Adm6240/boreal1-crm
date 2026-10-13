@@ -21,7 +21,7 @@ const activityDefaults=location.hostname==='boreal.test'?[
   {id:12,subject:'Contato pós-entrega',client:'Casa Aladim',project:'Coletores de estoque',value:87500,stage:'Concluído',segment:'Varejo',state:'MG',type:'Chamada',priority:'Normal',contact:'Geral',email:'compras@casaaladim.com.br',phone:'33 3529-3302',organization:'Casa Aladim',owner:'Danielle',date:isoWithOffset(-2),time:'16:00',endTime:'16:30',description:'Confirmado recebimento e aceite dos equipamentos.',completed:true,notes:[]}
 ]:[];
 function readActivities(){try{const saved=JSON.parse(localStorage.getItem(activityStorageKey));if(!Array.isArray(saved)||!saved.length)return structuredClone(activityDefaults).map(record=>record.owner==='FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'?{...record,owner:'Felipe Henrique'}:record);let corrected=false;const records=saved.map(record=>{if(record.owner==='FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'){record={...record,owner:'Felipe Henrique'};corrected=true;}const norm=value=>String(value||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR');if(!record.projectCorrection100XM7&&norm(record.client)==='arte de limpar ltda'&&record.state==='MG'&&norm(record.subject)==='100 xm7'&&norm(record.project)==='locação 02 dt-40'){corrected=true;return {...record,project:'Projeto 100 XM7-40',projectExplicit:true,projectCorrection100XM7:true};}return record;});if(corrected)localStorage.setItem(activityStorageKey,JSON.stringify(records));return records;}catch{return structuredClone(activityDefaults).map(record=>record.owner==='FELIPE HENRIQUE ALMEIDA DE OLIVEIRA'?{...record,owner:'Felipe Henrique'}:record)}}
-let activityRecords=readActivities(),activityType='Todos',activityDateFilter='Para fazer',activityListDateFilter='Para fazer',activityViewMode='list',calendarWeekOffset=0,editingActivityId=null,activityEditorContext=null,selectedDetailId=null,clientActivityFilter='pending',recentStatusId=null;
+let activityRecords=readActivities(),activityType='Todos',activityDateFilter='Para fazer',activityListDateFilter='Para fazer',activityViewMode='list',calendarWeekOffset=0,editingActivityId=null,activityEditorContext=null,selectedDetailId=null,clientActivityFilter='pending',recentStatusId=null,activitySearch='';
 const projectStageValues=['Contato','Proposta','Projeto','Aprovado','Concluído'];
 let projectStageRequest=0;
 const activityIcons={Chamada:'☎',Reunião:'♟',Tarefa:'◷',Proposta:'◇','E-mail':'✉'};
@@ -29,6 +29,7 @@ const safe=value=>String(value??'').replace(/[&<>'"]/g,char=>({'&':'&amp;','<':'
 const money=value=>(Number(value)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 function persistActivities(){localStorage.setItem(activityStorageKey,JSON.stringify(activityRecords))}
 const normalizeOwnerValue=value=>String(value||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
+const normalizeActivitySearch=value=>String(value||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 function signedInActivityOwner(){const user=window.BorealAuth?.user;return String(user?.consultantName||user?.name||'').trim()}
 function setActivityOwnerValue(value,locked=false){
   const owner=document.getElementById('activityOwner'),name=String(value||'').trim();
@@ -64,7 +65,8 @@ function activityDateLabel(record){const diff=dayDifference(record.date);if(diff
 function ownerFilteredActivities(){const owner=document.getElementById('activityOwnerFilter').value;return activityRecords.filter(record=>owner==='Todos os responsáveis'||record.owner===owner)}
 function activityClientPresentation(record){const clientClassification=normalizeClassification(record.client),classification=normalizeClassification(record.segment||record.client)||'Não informado',project=activityProjectName(record);return {name:classifications.includes(clientClassification)&&project?project:record.client,classification}}
 function activityOrganizationPresentation(record){const organization=normalizeClassification(record.organization);return classifications.includes(organization)?activityClientPresentation(record).name:(record.organization||'—')}
-function filteredActivities(){const owner=document.getElementById('activityOwnerFilter').value;return activityRecords.filter(record=>(activityType==='Todos'||record.type===activityType)&&(owner==='Todos os responsáveis'||record.owner===owner)&&matchesDate(record)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))}
+function filteredActivities(){const owner=document.getElementById('activityOwnerFilter').value,needle=normalizeActivitySearch(activitySearch);return activityRecords.filter(record=>(activityType==='Todos'||record.type===activityType)&&(owner==='Todos os responsáveis'||record.owner===owner)&&(!needle||[record.client,activityProjectName(record),record.subject,record.contact,record.organization,record.owner].some(value=>normalizeActivitySearch(value).includes(needle)))&&(needle?true:matchesDate(record))).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))}
+window.BorealSearchActivities=value=>{activitySearch=String(value||'').trim();recentStatusId=null;if(activitySearch&&activityViewMode!=='list')setActivityView('list');document.querySelectorAll('[data-activity-date]').forEach(button=>button.classList.toggle('active',!activitySearch&&button.dataset.activityDate===activityListDateFilter));renderActivities();};
 function renderActivities(){const filtered=filteredActivities(),ownerRecords=ownerFilteredActivities(),open=ownerRecords.filter(record=>!record.completed).length,overdue=ownerRecords.filter(record=>!record.completed&&dayDifference(record.date)<0).length;document.getElementById('activityOpenCount').textContent=open;document.getElementById('activityBadge').textContent=Math.min(open,99);document.getElementById('overdueCount').textContent=overdue;document.getElementById('activityResultCount').textContent=filtered.length+' '+(filtered.length===1?'atividade':'atividades');document.getElementById('taskRows').innerHTML=filtered.length?filtered.map(record=>{const diff=dayDifference(record.date),dateClass=diff===0?'today':diff<0&&!record.completed?'overdue':'';return `<div class="activity-table-row${record.completed?' completed':''}" data-activity-id="${record.id}"><div class="activity-complete"><button class="activity-check${record.completed?' checked':''}" data-complete-activity="${record.id}" aria-label="${record.completed?'Reabrir':'Concluir'} atividade"></button></div><div class="activity-subject-cell" data-open-activity="${record.id}"><b><span class="activity-type-icon">${activityIcons[record.type]||'◷'}</span>${safe(record.subject)}</b><small>${safe(record.type)} · ${safe(record.time)}</small></div><div class="activity-client-cell" data-open-activity="${record.id}"><b>${safe(activityClientPresentation(record).name)}</b><small>${safe(activityClientPresentation(record).classification)}</small></div><div><span class="priority-pill ${record.priority.toLowerCase()}">${safe(record.priority)}</span></div><div><span class="contact-pill">${safe(record.contact||'Não informado')}</span></div><div title="${safe(record.email)}">${safe(record.email||'—')}</div><div>${safe(record.phone||'—')}</div><div>${safe(activityOrganizationPresentation(record))}</div><div>${safe(record.owner)}</div><div><span class="date-pill ${dateClass}">${activityDateLabel(record)} · ${safe(record.time)}</span></div></div>`}).join(''):'<div class="activity-table-empty"><b>Nenhuma atividade encontrada</b><span>Ajuste os filtros ou programe um novo follow-up.</span></div>';document.querySelectorAll('[data-complete-activity]').forEach(button=>button.onclick=event=>{event.stopPropagation();const record=activityRecords.find(item=>item.id===Number(button.dataset.completeActivity));record.completed=!record.completed;persistActivities();renderActivities();toast(record.completed?'Atividade concluída':'Atividade reaberta')});document.querySelectorAll('[data-open-activity]').forEach(element=>element.onclick=()=>openActivityDetail(Number(element.dataset.openActivity)))}
 function weekStart(offset=0){const date=dateAtMidnight();const weekday=(date.getDay()+6)%7;date.setDate(date.getDate()-weekday+(offset*7));return date}
 function dateToIso(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0')}
@@ -93,12 +95,13 @@ function renderProjectStages(record,busy=false){
   container.innerHTML=projectStageValues.map(stage=>`<button type="button" data-project-stage="${stage}" class="${stage===record.stage?'active':''}" aria-pressed="${stage===record.stage}"${busy?' disabled':''}>${stage}</button>`).join('');
   container.querySelectorAll('[data-project-stage]').forEach(button=>button.onclick=()=>changeProjectStage(record,button.dataset.projectStage));
 }
-function applyProjectStage(client,state,project,stage){
+function applyProjectStage(client,state,project,stage,value=null){
   if(!projectStageValues.includes(stage)||!project)return;
-  for(const record of activityRecords)if(sameActivityProject(record,client,state,project))record.stage=stage;
-  if(typeof deals!=='undefined')for(const deal of deals)if(normalizeOwnerValue(deal.client)===normalizeOwnerValue(client)&&deal.state===state&&normalizeOwnerValue(deal.project)===normalizeOwnerValue(project))deal.stage=stage;
+  const hasClosedValue=typeof value==='number'&&Number.isFinite(value)&&value>=0;
+  for(const record of activityRecords)if(sameActivityProject(record,client,state,project)){record.stage=stage;if(hasClosedValue)record.value=value;}
+  if(typeof deals!=='undefined')for(const deal of deals)if(normalizeOwnerValue(deal.client)===normalizeOwnerValue(client)&&deal.state===state&&normalizeOwnerValue(deal.project)===normalizeOwnerValue(project)){deal.stage=stage;if(hasClosedValue)deal.value=value;}
   persistActivities();renderActivities();window.BorealSyncPipeline?.(activityRecords);if(typeof renderKanban==='function')renderKanban();if(typeof renderDashboard==='function')renderDashboard();
-  const current=activityRecords.find(item=>item.id===selectedDetailId)||window.currentClientHistoryRecord;if(current&&sameActivityProject(current,client,state,project)){window.currentClientHistoryRecord=current;renderProjectStages(current);renderClientFocus();}
+  const current=activityRecords.find(item=>item.id===selectedDetailId)||window.currentClientHistoryRecord;if(current&&sameActivityProject(current,client,state,project)){window.currentClientHistoryRecord=current;document.getElementById('detailValue').textContent=money(current.value);renderProjectStages(current);renderClientFocus();}
 }
 async function changeProjectStage(record,stage){
   const project=activityProjectName(record);if(!project||record.stage===stage)return;
@@ -106,12 +109,12 @@ async function changeProjectStage(record,stage){
   try{
     const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,stage})});
     const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Não foi possível atualizar a fase.');
-    applyProjectStage(record.client,record.state,project,data.project.stage);toast(`Projeto movido para ${data.project.stage}`);
+    applyProjectStage(record.client,record.state,project,data.project.stage,record.value);toast(`Projeto movido para ${data.project.stage}`);
   }catch(error){renderProjectStages(record);toast(error.message||'Não foi possível atualizar a fase.');}
 }
 async function loadProjectStage(record){
   const token=++projectStageRequest,project=activityProjectName(record);if(!project)return;
-  try{const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`);if(!response.ok)return;const data=await response.json();if(token!==projectStageRequest||!globalThis.document?.getElementById('detailStages'))return;const saved=data.stages?.find(item=>normalizeOwnerValue(item.project)===normalizeOwnerValue(project));if(saved)applyProjectStage(record.client,record.state,project,saved.stage);}catch{}
+  try{const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`);if(!response.ok)return;const data=await response.json();if(token!==projectStageRequest||!globalThis.document?.getElementById('detailStages'))return;const saved=data.stages?.find(item=>normalizeOwnerValue(item.project)===normalizeOwnerValue(project));if(saved)applyProjectStage(record.client,record.state,project,saved.stage,saved.value);}catch{}
 }
 window.BorealProjectStages={apply:applyProjectStage,refresh:loadProjectStage};
 function renderClientFocus(){
@@ -175,7 +178,8 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'){if(document
 
 const importedActivitySnapshots=new Map();
 let importedSaveQueue=Promise.resolve();
-window.BorealApplyImportedActivities=records=>{
+window.BorealApplyImportedActivities=(records,projects=[])=>{
+ const orders=projects.filter(project=>String(project.id).startsWith('order-'));for(const record of records){const order=orders.find(project=>normalizeOwnerValue(project.client)===normalizeOwnerValue(record.client)&&project.state===record.state&&normalizeOwnerValue(project.project)===normalizeOwnerValue(activityProjectName(record)));if(order){record.value=order.value;record.stage=order.stage;}}
  activityRecords=activityRecords.filter(r=>!r.importRecordId).concat(records);
  importedActivitySnapshots.clear();for(const r of records)importedActivitySnapshots.set(r.importRecordId,JSON.stringify(r));
  renderActivities();updateActivityClientOptions();
