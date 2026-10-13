@@ -602,6 +602,18 @@ test('Market sector filter separates water from energy and keeps Boreal coverage
  }finally{page.dom.window.close();}
 });
 
+test('Municipality search works from the national map and opens the matching state',async()=>{
+ const env=environment(),{marketApply}=await import('../server/market-analysis.mjs');
+ await marketApply(new Request('https://boreal.test/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rows:[{estado:'MG',municipio:'Belo Horizonte',companhia:'Companhia de Água',segmento:'Saneamento'}]})}),env,{role:'admin',authId:'11111111-1111-4111-8111-111111111111'});
+ const page=await createPage(env),{doc,window}=page;try{
+  doc.querySelector('[data-view="market-analysis"]').click();await until(()=>doc.querySelector('#marketMap [data-uf="MG"]'));
+  const search=doc.getElementById('marketMunicipality');assert.equal(search.disabled,false);assert.match(doc.getElementById('marketMunicipalities').textContent+doc.getElementById('marketMunicipalities').innerHTML,/Belo Horizonte/);
+  search.value='Belo Horizonte';search.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  await until(()=>doc.getElementById('marketState').value==='MG'&&doc.querySelector('#marketMap .market-selected'));
+  assert.equal(doc.querySelector('#marketMap .market-selected').dataset.city,'Belo Horizonte');assert.match(doc.getElementById('marketDetail').textContent,/Companhia de Água/);assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});
+
 test('Large prospect list stays in its scroll panel while map and relevant legend remain visible',async()=>{
  const env=environment(),{marketApply}=await import('../server/market-analysis.mjs');
  const rows=Array.from({length:146},(_,i)=>({estado:'MG',municipio:'Belo Horizonte',companhia:`Companhia alvo ${i+1}`}));
