@@ -92,13 +92,6 @@
       "when": 1791870400000,
       "tag": "0012_project_stages",
       "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "6",
-      "when": 1791916200000,
-      "tag": "0013_cnpj_lookup_cache",
-      "breakpoints": true
     }
   ]
 }
