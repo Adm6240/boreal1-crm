@@ -92,7 +92,7 @@
   function createInitialActivity(profile){
     if(activityRecords.some(record=>key(record.client,record.state)===key(profile.legalName,profile.state)))return false;
     const user=window.BorealAuth?.user,owner=String(user?.consultantName||user?.name||'').trim();
-    activityRecords.push({id:Date.now()+Math.floor(Math.random()*1000),clientProfileId:profile.id,subject:'Realizar primeiro contato',client:profile.legalName,project:'Primeiro contato',projectExplicit:true,value:0,stage:'Contato',segment:profile.segment||'Não informado',state:profile.state,software:profile.software||null,type:'Tarefa',priority:'Normal',contact:profile.commercial?.name||'',email:profile.commercial?.email||'',phone:profile.commercial?.phone||'',organization:profile.tradeName||profile.legalName,owner,date:isoWithOffset(0),time:'09:00',endTime:'09:30',description:'Cliente cadastrado no CRM. Registrar o primeiro contato e definir o próximo passo.',completed:false,notes:[]});
+    activityRecords.push({id:Date.now()+Math.floor(Math.random()*1000),clientProfileId:profile.id,subject:'Realizar primeiro contato',client:profile.legalName,project:'Primeiro contato',projectExplicit:true,value:0,stage:'Contato',segment:profile.segment||'Não informado',state:profile.state,software:profile.software||null,type:'Tarefa',priority:'Normal',contact:profile.commercial?.name||'',email:profile.commercial?.email||'',phone:profile.commercial?.phone||'',organization:profile.segment||'',owner,date:isoWithOffset(0),time:'09:00',endTime:'09:30',description:'Cliente cadastrado no CRM. Registrar o primeiro contato e definir o próximo passo.',completed:false,notes:[]});
     persistActivities();renderActivities();return true;
   }
   function visibleRows(){

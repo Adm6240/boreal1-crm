@@ -29,3 +29,9 @@ test('Existing imported descriptions compact excessive blank lines and preserve 
  const reload=(await importedData(env,admin)).activities[0];
  assert.equal(reload.description,edited.description);assert.equal(reload.descriptionHtml,edited.descriptionHtml);
 });
+
+test('Imported retail group resolves each company and keeps identity after project edits and note saves',async()=>{
+ const env=environment(),group=row('Clientes',2,{cliente_id:'GROUP',nome:'Varejo',estado:'GO'}),a=row('Atividades',3,{atividade_id:'SUP',cliente_id:'GROUP',assunto:'FUP 2026',negocio_titulo:'Supermedica Hospitalar',contato_nome:'Janine',nota:'Nota Supermedica'}),b=row('Atividades',4,{atividade_id:'LEV',cliente_id:'GROUP',assunto:'FUP 2026',negocio_titulo:'Leveros Refrigelo',contato_nome:'Flavio',nota:'Nota Leveros'});
+ await applyImport(env,{rows:[group,a,b]},admin);let data=await importedData(env,admin);assert.deepEqual(data.activities.map(x=>x.client),['Supermedica Hospitalar','Leveros Refrigelo']);assert.equal(data.activities[0].organization,'Varejo');assert.equal(data.activities[0].clientProfileId,null);assert.equal(data.activities[0].contact,'Janine');assert.equal(data.activities[1].contact,'Flavio');
+ const first=data.activities[0];await updateImported(env,first.importRecordId,{revision:first.revision,activity:{...first,project:'Novo projeto',notes:[{date:'14/10/2026',author:'Felipe',text:'Nota individual'}]}},admin);data=await importedData(env,admin);assert.equal(data.activities[0].client,'Supermedica Hospitalar');assert.equal(data.activities[0].project,'Novo projeto');assert.equal(data.activities[0].notes.length,1);assert.equal(data.activities[1].notes.length,0);assert.equal(data.activities[1].client,'Leveros Refrigelo');
+});

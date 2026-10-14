@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const escape=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const sameClient=(a,b)=>a.client?.trim().normalize('NFC').toLocaleLowerCase('pt-BR')===b.client?.trim().normalize('NFC').toLocaleLowerCase('pt-BR') && a.state===b.state;
+  const sameClient=(a,b)=>window.BorealActivityIdentity.same(a,b);
   const key=r=>`${r.state}|${r.client}`;
   const query=r=>new URLSearchParams({client:r.client,state:r.state}).toString();
   const bytes=value=>value<1048576?`${(value/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB`:`${(value/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})} MB`;
