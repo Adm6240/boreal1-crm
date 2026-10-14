@@ -3,6 +3,7 @@
   const states='AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
   const escape=value=>String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const key=(name,state)=>`${String(state||'').toUpperCase()}|${String(name||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ')}`;
+  const nameKey=name=>String(name||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
   const el=id=>document.getElementById(id);
   const contactNames=['commercial.name','commercial.email','commercial.phone','financial.name','financial.email','financial.phone'];
   const deliveryNames=['recipient','postalCode','street','number','complement','district','city','state'];
@@ -97,8 +98,9 @@
   }
   function visibleRows(){
     const covered=new Set(profiles.flatMap(p=>[key(p.legalName,p.state),...(p.origin?[key(p.origin.name,p.origin.state)]:[])]));
+    const profileNames=new Map();for(const profile of profiles){const normalized=nameKey(profile.legalName);profileNames.set(normalized,(profileNames.get(normalized)||0)+1);}
     const saved=profiles.map(p=>({profile:p}));
-    const pending=clients.map((c,i)=>({legacy:c,index:i})).filter(({legacy:c})=>!covered.has(key(c[0],c[3])));
+    const pending=clients.map((c,i)=>({legacy:c,index:i})).filter(({legacy:c})=>!covered.has(key(c[0],c[3])) && !(!String(c[3]||'').trim()&&profileNames.get(nameKey(c[0]))===1));
     return [...saved,...pending];
   }
   function render(filter=''){
@@ -154,14 +156,21 @@
   el('confirmDeleteClient').onclick=async()=>{if(!deleting)return;const profile=deleting,button=el('confirmDeleteClient');button.disabled=true;el('cancelDeleteClient').disabled=true;el('deleteClientStatus').textContent='Excluindo cliente…';try{await api(`/api/clients/${profile.id}`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:profile.revision})});profiles=profiles.filter(item=>item.id!==profile.id);removeLocalReferences(profile);deleteModal.hidden=true;deleting=null;render(el('clientSearch').value);document.dispatchEvent(new CustomEvent('boreal:clients-updated'));toast(`Cliente ${profile.legalName} excluído.`);}catch(error){el('deleteClientStatus').textContent=error.message;el('deleteClientStatus').classList.add('error');}finally{button.disabled=false;el('cancelDeleteClient').disabled=false;}};
   function close(force=false){if(busy)return;if(dirty && !force){el('profileDiscard').hidden=false;el('keepProfile').focus();return;}modal.hidden=true;for(const [node,was] of inertNodes)node.inert=was;inertNodes=[];dirty=false;previousFocus?.focus();}
   function collect(){const p={};for(const name of ['legalName','tradeName','segment','state','icmsStatus','cnpj','stateRegistration','municipalRegistration','equipment','software','hasBought','lastSaleDate','lastSaleDescription'])p[name]=value(name);p.commercial={};p.financial={};p.delivery={};for(const name of contactNames){const [group,part]=name.split('.');p[group][part]=value(name);}for(const name of deliveryNames)p.delivery[name]=value('delivery.'+name);return p;}
+  function existingProfileFor(profile,legacy){
+    const cnpj=String(profile.cnpj||'').replace(/\D/g,'');if(cnpj){const byCnpj=profiles.find(item=>String(item.cnpj||'').replace(/\D/g,'')===cnpj);if(byCnpj)return byCnpj;}
+    const sameName=profiles.filter(item=>nameKey(item.legalName)===nameKey(profile.legalName));
+    const exact=sameName.find(item=>String(item.state||'').toUpperCase()===String(profile.state||'').toUpperCase());if(exact)return exact;
+    return legacy && !String(legacy.state||'').trim() && sameName.length===1?sameName[0]:null;
+  }
   form.addEventListener('input',()=>{dirty=true;el('profileDiscard').hidden=true;});
   form.addEventListener('change',event=>{dirty=true;el('profileDiscard').hidden=true;if(event.target.name==='hasBought')refreshConditional();if(event.target.name==='state' && !value('delivery.state'))set('delivery.state',value('state'));});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy || !form.reportValidity())return;
     const savedBefore=current,submitted=collect();setBusy(true);show('Salvando cadastro…');
     try{
-      const data=await api(current?.id?`/api/clients/${current.id}`:'/api/clients',{method:current?.id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:current?.revision||0,origin:initial,profile:submitted})});
-      const p=data.client,oldName=savedBefore?.legalName||p.legalName,oldState=savedBefore?.state||p.state,isNew=!savedBefore?.id;
+      const existing=current?.id?current:existingProfileFor(submitted,current),updating=Boolean(existing?.id),requestOrigin=!updating&&initial?{...initial,state:initial.state||submitted.state}:null;
+      const data=await api(updating?`/api/clients/${existing.id}`:'/api/clients',{method:updating?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:existing?.revision||0,origin:requestOrigin,profile:submitted})});
+      const p=data.client,oldName=savedBefore?.legalName||existing?.legalName||p.legalName,oldState=savedBefore?.state||existing?.state||p.state,isNew=!updating;
       const index=profiles.findIndex(other=>other.id===p.id);if(index>=0)profiles[index]=p;else profiles.unshift(p);
       syncIdentity(oldName,oldState,p);const activityCreated=isNew&&createInitialActivity(p);render(el('clientSearch').value);dirty=false;setBusy(false);close(true);document.dispatchEvent(new CustomEvent('boreal:clients-updated'));toast(activityCreated?'Cadastro salvo e atividade inicial criada.':'Cadastro do cliente salvo.');
     }catch(error){setBusy(false);show(error.message,true);}

@@ -409,6 +409,23 @@ test('Client registration is editable, survives reload and supplies software plu
   assert.deepEqual(page.errors,[]);page.dom.window.close();
 });
 
+test('Completing a matching client updates the existing profile instead of creating a duplicate',async()=>{
+  const env=environment(),base={legalName:'Arte de Limpar Ltda',tradeName:'Arte de Limpar',segment:'Varejo',state:'MG',icmsStatus:'taxpayer',cnpj:'11.222.333/0001-81',stateRegistration:'ISENTO',municipalRegistration:'123',delivery:{recipient:'Almoxarifado',postalCode:'30100-000',street:'Rua A',number:'57',complement:'',district:'Centro',city:'Belo Horizonte',state:'MG'},commercial:{name:'Eduardo',email:'eduardo@example.test',phone:'31999999999'},financial:{name:'Marina',email:'marina@example.test',phone:'3133333333'},equipment:'DT-40',software:'Sistema anterior',hasBought:'yes',lastSaleDate:'2026-09-01',lastSaleDescription:'Duas impressoras'};
+  const created=await worker.fetch(request('/api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,origin:{name:base.legalName,state:'MG'},profile:base})}),env);assert.equal(created.status,201,await created.clone().text());const original=(await created.json()).client;
+  const page=await createPage(env),{doc,window}=page;
+  try{
+    await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
+    window.eval("clients.push(['ARTE DE LIMPAR LTDA','','','','','']);BorealClients.render()");
+    assert.equal(doc.querySelectorAll('[data-edit-profile]').length,1);assert.equal([...doc.querySelectorAll('[data-edit-legacy]')].filter(row=>/arte de limpar/i.test(row.textContent)).length,0);
+    doc.getElementById('newClientBtn').click();const form=doc.getElementById('clientProfileForm'),fill=(name,value)=>{const element=form.elements.namedItem(name);element.value=value;element.dispatchEvent(new window.Event('change',{bubbles:true}));};
+    for(const [name,value] of Object.entries({...base,tradeName:'Arte de Limpar atualizada',software:'Sistema atualizado'}))if(!['delivery','commercial','financial'].includes(name))fill(name,value);
+    for(const [group,values] of Object.entries({delivery:base.delivery,commercial:base.commercial,financial:base.financial}))for(const [name,value] of Object.entries(values))fill(`${group}.${name}`,value);
+    doc.getElementById('saveProfile').click();await until(()=>doc.getElementById('clientProfileModal').hidden);
+    assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,1);const row=env.sqlite.prepare('SELECT id,revision,payload FROM client_profiles').get();assert.equal(row.id,original.id);assert.equal(row.revision,2);assert.equal(JSON.parse(row.payload).software,'Sistema atualizado');
+    assert.equal(doc.querySelectorAll('[data-edit-profile]').length,1);assert.equal([...doc.querySelectorAll('[data-edit-legacy]')].filter(row=>/arte de limpar/i.test(row.textContent)).length,0);assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
+
 test('Administrator can delete a client from the list after an explicit confirmation',async()=>{
   const env=environment(),id='33333333-3333-4333-8333-333333333333',now='2026-10-13T00:00:00.000Z';
   const profile={legalName:'Cliente para excluir',tradeName:'Exclusão teste',segment:'Varejo',state:'MG',icmsStatus:'taxpayer',cnpj:'11222333000181',stateRegistration:'',municipalRegistration:'',delivery:{recipient:'',postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:'MG'},commercial:{name:'Contato',email:'',phone:''},financial:{name:'',email:'',phone:''},equipment:'',software:'',hasBought:'no',lastSaleDate:'',lastSaleDescription:''};
