@@ -19,12 +19,9 @@ export async function listProjectStages(env,client){
   const rows=(await env.DB.prepare('SELECT project_key,project_name AS project,stage,source,revision,updated_at AS updatedAt FROM project_stages WHERE client_id=?').bind(client.id).all()).results||[];
   const byKey=new Map(rows.map(row=>[row.project_key,row]));
   const orders=(await env.DB.prepare('SELECT project_key,payload,status,updated_at FROM client_orders WHERE client_id=?').bind(client.id).all()).results||[];
-  for(const order of orders){
-    let project,value;try{const payload=JSON.parse(order.payload);project=payload?.snapshot?.project;value=payload?.orderValue;}catch{continue;}
-    const inferred=order.status==='completed'?'Concluído':'Aprovado',current=byKey.get(order.project_key);
-    if(current)current.value=Number(value)||0;
-    if(!current || inferred==='Concluído'&&current.stage!=='Concluído')byKey.set(order.project_key,{project,stage:inferred,value:Number(value)||0,source:'order',revision:current?.revision||0,updatedAt:order.updated_at});
-  }
+  const grouped=new Map();
+  for(const order of orders){let payload;try{payload=JSON.parse(order.payload);}catch{continue;}const group=grouped.get(order.project_key)||{project:payload.snapshot?.project,value:0,allComplete:true,updatedAt:order.updated_at};group.value+=Number(payload.orderValue)||0;group.allComplete&&=order.status==='completed';if(order.updated_at>group.updatedAt)group.updatedAt=order.updated_at;grouped.set(order.project_key,group);}
+  for(const [key,group]of grouped){const current=byKey.get(key),inferred=group.allComplete?'Concluído':'Aprovado';if(current){current.value=group.value;if(group.allComplete)current.stage='Concluído';else if(current.source!=='manual')current.stage='Aprovado';}else byKey.set(key,{project:group.project,stage:inferred,value:group.value,source:'order',revision:0,updatedAt:group.updatedAt});}
   return [...byKey.values()].map(({project_key,...row})=>row);
 }
 

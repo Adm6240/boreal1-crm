@@ -76,22 +76,23 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   const payload=validate(body,context);
   if(actor?.role==='commercial')payload.snapshot.consultant=actor.consultantName;
   const serialized=JSON.stringify(payload),projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
-  const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND project_key = ?').bind(client.id,projectKey).first();
+  const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND id = ?').bind(client.id,body.id).first();
+  const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=?").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
   let row=await find();
   if(row&&actor?.role==='commercial'&&normalize(JSON.parse(row.payload).snapshot.consultant)!==normalize(actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
   if(!row){
     if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
     const now=new Date().toISOString();
-    // One order per client/project. Retrying a save cannot create a second order.
+    // Independent orders share a project; retrying the same UUID stays idempotent.
     await env.DB.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now).run();
     row=await find();
-    if(row?.id===body.id && row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:true};}
+    if(row?.id===body.id && row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order_new');return {order:orderData(row),created:true,projectValue:await projectValue()};}
   }
-  if(!row || row.id!==body.id)throw new UserError('Já existe um pedido para este projeto. Carregue o pedido salvo para continuar.',409);
-  if(row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false};}
+  if(!row || row.id!==body.id)throw new UserError('Não foi possível identificar este pedido. Reabra o formulário.',409);
+  if(row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
-  const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,user,new Date().toISOString(),row.id,client.id,body.revision).first();
+  const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, project_key = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,projectKey,user,new Date().toISOString(),row.id,client.id,body.revision).first();
   if(!updated)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
   await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');
-  return {order:orderData(updated),created:false};
+  return {order:orderData(updated),created:false,projectValue:await projectValue()};
 }

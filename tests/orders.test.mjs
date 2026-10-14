@@ -6,14 +6,14 @@ import {environment,request} from './helpers.mjs';
 const path='/api/client-orders?client=Cliente%20de%20teste&state=MG';
 function payload(){return {id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto de teste',consultant:'Consultora de teste',contact:'Contato de teste',email:'test@example.test',phone:'3130000000',value:12000,software:null},movement:'Venda',orderValue:11950.75,delivery:{recipient:'Cliente de teste',postalCode:'30100-000',street:'Rua de teste',number:'S/N',complement:'Sala 2',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Marca de teste',description:'Modelo A',quantity:2},{kind:'accessory',brand:'',description:'Cabo',quantity:4}],notes:'Aguardar configuração do fluxo.'};}
 const save=(env,body,url=path)=>worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
-test('Orders persist with delivery/items, retry safely, reject duplicate projects and isolate clients',async()=>{
+test('Orders persist with delivery/items, retry safely, allow independent orders on the same project and isolate clients',async()=>{
   const env=environment(),body=payload();const response=await save(env,body);assert.equal(response.status,201,await response.clone().text());
   const {order}=await response.json();assert.equal(order.status,'awaiting_setup');assert.equal(order.snapshot.software,null);assert.equal(order.snapshot.client,'Cliente de teste');assert.equal(order.movement,'Venda');assert.equal(order.orderValue,11950.75);assert.equal(order.delivery.postalCode,'30100000');assert.equal(order.items[1].quantity,4);
   assert.equal(env.sqlite.prepare('SELECT stage FROM project_stages').get().stage,'Aprovado');
   const stages=await (await worker.fetch(request('/api/project-stages?client=Cliente%20de%20teste&state=MG'),env)).json();assert.equal(stages.stages[0].value,11950.75);
   assert.equal((await save(env,body)).status,200);
   const list=await (await worker.fetch(request(path),env)).json();assert.equal(list.orders.length,1);assert.equal(list.orders[0].id,order.id);assert.equal(list.orders[0].delivery.complement,'Sala 2');
-  const duplicate={...body,id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'  PROJETO   DE TESTE  '}};assert.equal((await save(env,duplicate)).status,409);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,1);
+  const duplicate={...body,id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'  PROJETO   DE TESTE  '}};assert.equal((await save(env,duplicate)).status,201);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,2);assert.equal((await save(env,duplicate)).status,200);const totals=await (await worker.fetch(request('/api/project-stages?client=Cliente%20de%20teste&state=MG'),env)).json();assert.equal(totals.stages[0].value,23901.50);
   const other=await (await worker.fetch(request('/api/client-orders?client=Outro&state=MG'),env)).json();assert.deepEqual(other.orders,[]);
   assert.equal(env.sqlite.prepare('SELECT author_id FROM client_orders').get().author_id,'11111111-1111-4111-8111-111111111111');
 });
@@ -133,4 +133,9 @@ test('Project phase can be moved manually and remains available to every session
   assert.equal(changed.status,200,await changed.clone().text());assert.equal((await changed.json()).project.stage,'Proposta');
   const read=await (await worker.fetch(request(url),env)).json();assert.deepEqual(read.stages.map(item=>[item.project,item.stage]),[['Projeto 10 DT-40','Proposta']]);
   assert.equal((await worker.fetch(request(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:'Projeto 10 DT-40',stage:'Inválido'})}),env)).status,400);
+});
+
+test('Multiple purchases sum project value and a completed delivery does not close pending purchases',async()=>{
+ const env=environment(),a=payload(),b={...payload(),snapshot:{...a.snapshot},orderValue:500};await save(env,a);await save(env,b);env.sqlite.prepare("UPDATE client_orders SET status='completed' WHERE id=?").run(a.id);
+ const read=async()=> (await (await worker.fetch(request('/api/project-stages?client=Cliente%20de%20teste&state=MG'),env)).json()).stages[0];let p=await read();assert.equal(p.stage,'Aprovado');assert.equal(p.value,12450.75);env.sqlite.prepare("UPDATE client_orders SET status='completed' WHERE id=?").run(b.id);assert.equal((await read()).stage,'Concluído');const c={...payload(),snapshot:{...a.snapshot},orderValue:300};await save(env,c);p=await read();assert.equal(p.stage,'Aprovado');assert.equal(p.value,12750.75);
 });

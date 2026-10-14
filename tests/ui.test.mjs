@@ -240,7 +240,7 @@ test('Every open client activity appears separately; next due project and comple
     }
     const mine=()=>[...doc.querySelectorAll('#taskRows .activity-table-row')].filter(row=>row.querySelector('.activity-client-cell b')?.textContent==='Arte de Limpar Ltda');
     assert.equal(mine().length,3);assert.equal(doc.querySelectorAll('#detailFocus .client-focus-card').length,3);
-    assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto XM7-40/);
+    assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto 100 XM7-40 - RJ/);
     assert.match(doc.getElementById('detailProjectCount').textContent,/2 projetos/);
     doc.querySelector('[data-complete-focus="1"]').click();
     assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto 100 XM7-40 - RJ/);
@@ -248,7 +248,7 @@ test('Every open client activity appears separately; next due project and comple
     assert.equal(mine().length,3);
     doc.querySelector('[data-complete-focus="1"]').click();
     assert.equal(doc.querySelector('[data-complete-focus="1"]').classList.contains('checked'),false);
-    assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto XM7-40/);
+    assert.match(doc.getElementById('detailProjectTab').textContent,/Projeto 100 XM7-40 - RJ/);
     const second=mine().find(row=>row.textContent.includes('Projeto 100 XM7-40 - RJ'));
     second.querySelector('[data-complete-activity]').click();
     assert.equal(mine().length,3);
@@ -708,4 +708,20 @@ test('Retail organization never merges company activities, notes or order client
   window.openActivityDetail(902);await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.equal(doc.getElementById('detailClientName').textContent,'Leveros Refrigelo');assert.equal(doc.querySelectorAll('#detailFocus [data-focus-id]').length,1);assert.doesNotMatch(doc.getElementById('detailTimeline').textContent,/Nova anotação Supermedica|Nota exclusiva Supermedica/);
   doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);assert.match(doc.getElementById('orderAutoFields').textContent,/Leveros Refrigelo/);assert.doesNotMatch(doc.getElementById('orderAutoFields').textContent,/ClienteVarejo/);storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};assert.deepEqual(page.errors,[]);
  }finally{window.close();}}
+});
+
+test('Customer project picker switches and edits three projects without leaving the client',async()=>{
+ const env=environment();const make=(id,project)=>({id,client:'Supermedica Hospitalar',state:'GO',project,projectExplicit:true,organization:'Varejo',segment:'Varejo',subject:'Atualizar '+project,contact:'Janine',email:'janine@example.test',phone:'123',owner:'Felipe Henrique',date:'2026-10-14',time:'09:00',endTime:'',type:'Tarefa',priority:'Normal',stage:'Contato',value:0,description:'Histórico '+project,completed:false,notes:[]});
+ const page=await createPage(env,{'boreal-activities-v1':JSON.stringify([make(1101,'10 DT-40'),make(1102,'20 XM7-40'),make(1103,'Registro Zebra')])}),{doc,window}=page;
+ try{doc.querySelector('[data-view="activities"]').click();window.openActivityDetail(1101);assert.equal(doc.querySelectorAll('#detailProjectSelect option').length,3);
+ for(const [id,project]of [[1102,'20 XM7-40'],[1103,'Registro Zebra'],[1101,'10 DT-40']]){const picker=doc.getElementById('detailProjectSelect');picker.value=String(id);picker.dispatchEvent(new window.Event('change'));assert.equal(doc.getElementById('detailProjectTab').textContent,project);assert.equal(doc.getElementById('detailClientName').textContent,'Supermedica Hospitalar');doc.getElementById('editSelectedClientProject').click();assert.equal(doc.getElementById('activityProject').value,project);doc.getElementById('activityDescription').textContent='Atualização '+project;doc.querySelector('#activityEditorForm button[type="submit"]').click();assert.equal(doc.getElementById('activityDetail').classList.contains('open'),true);assert.equal(doc.querySelector('.view.active').id,'activities');}
+ const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'));for(const r of saved)assert.equal(r.description,'Atualização '+r.project);assert.equal(doc.querySelector('#detailFocus button.client-focus-project').tagName,'BUTTON');await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));await window.BorealOrderFlow.refresh();await window.BorealGoals.refresh();await new Promise(resolve=>setTimeout(resolve,30));assert.deepEqual(page.errors,[]);
+ }finally{window.close();}
+});
+
+test('Generate order starts a new purchase for the same project; history edits the exact selected order',async()=>{
+ const env=environment(),page=await createPage(env),{doc,window}=page;
+ try{doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();const prepare=async(value)=>{doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);const f=doc.getElementById('clientOrderForm');for(const [k,v]of Object.entries({recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',complement:'',district:'Centro',city:'Belo Horizonte',state:'MG'}))f.elements.namedItem(k).value=v;doc.getElementById('orderMovement').value='Venda';doc.getElementById('orderValue').value=value;doc.querySelector('.order-item.equipment [data-field="description"]').value='DT-40';doc.getElementById('saveClientOrder').click();await until(()=>doc.getElementById('clientOrderModal').hidden);};
+ await prepare('1.000,00');await until(()=>doc.querySelectorAll('[data-open-order]').length===1);const first=env.sqlite.prepare('SELECT id FROM client_orders').get().id;await prepare('2.000,00');await until(()=>doc.querySelectorAll('[data-open-order]').length===2);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,2);doc.querySelector(`[data-open-order="${first}"]`).click();await until(()=>!doc.getElementById('orderFields').disabled);assert.match(doc.getElementById('orderValue').value,/1\.000/);doc.getElementById('orderNotes').value='Editar primeiro pedido';doc.getElementById('saveClientOrder').click();await until(()=>doc.getElementById('clientOrderModal').hidden);assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM client_orders WHERE id=?').get(first).payload).notes,'Editar primeiro pedido');assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_orders').get().n,2);await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));await window.BorealOrderFlow.refresh();await window.BorealGoals.refresh();await new Promise(resolve=>setTimeout(resolve,30));assert.deepEqual(page.errors,[]);
+ }finally{window.close();}
 });

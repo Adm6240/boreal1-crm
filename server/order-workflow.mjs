@@ -96,7 +96,7 @@ export async function advanceWorkflow(request,env,id,user){
   if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   if(status==='completed'){
     const project=JSON.parse(updated.payload)?.snapshot?.project;
-    if(project)await setProjectStage(env,updated.client_id,project,'Concluído',user,'workflow');
+    if(project){const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM client_orders WHERE client_id=? AND project_key=? AND status!='completed'").bind(updated.client_id,updated.project_key).first();await setProjectStage(env,updated.client_id,project,pending.n?'Aprovado':'Concluído',user,'workflow');}
   }
   return {order:orderData(updated)};
 }

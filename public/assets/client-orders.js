@@ -103,11 +103,11 @@
     row.querySelector('button').onclick=()=>{row.remove();dirty=true;updateItems();};
     el(kind==='equipment'?'orderEquipmentList':'orderAccessoryList').appendChild(row);updateItems();return row;
   }
-  function selectProject(index){
+  function selectProject(index,orderId=null){
     const record=projects[index];if(!record)return;
-    const saved=orders.find(o=>normalize(o.snapshot.project)===normalize(record.project));
+    const saved=orderId?orders.find(o=>o.id===orderId&&normalize(o.snapshot.project)===normalize(record.project)):null;
     current=saved || {id:crypto.randomUUID(),revision:0};snapshot=saved?{...saved.snapshot,client:context.client,state:context.state}:snapshotFor(record);
-    projectSelect.disabled=false;renderAuto();el('orderTitle').textContent=saved?`Pedido ${saved.number}`:'Preparar pedido';
+    projectSelect.disabled=!!saved;renderAuto();el('orderTitle').textContent=saved?`Pedido ${saved.number}`:'Preparar pedido';
     el('orderSubtitle').textContent=context.client;el('orderSaveHint').textContent=saved?'Atualização no histórico do cliente':'Salvo no histórico do cliente';
     const client=linkedClient(record);
     const delivery=saved?.delivery || client?.delivery || {recipient:record.contact || context.client,state:context.state};
@@ -116,7 +116,7 @@
     el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();
     for(const item of saved?.items || [{kind:'equipment',quantity:1}])addItem(item.kind,item);
     updateItems();el('orderNotes').value=saved?.notes || '';dirty=false;el('orderDiscard').hidden=true;el('orderReload').hidden=true;
-    showStatus(saved?`Pedido salvo em ${date(saved.updatedAt)}. Você pode atualizar os dados.`:'');
+    const priorCount=orders.filter(o=>normalize(o.snapshot.project)===normalize(record.project)).length;showStatus(saved?`Pedido salvo em ${date(saved.updatedAt)}. Você pode atualizar os dados.`:priorCount?`${priorCount} pedido(s) já registrado(s) neste projeto. Este formulário cria um novo pedido.`:'');
     el('saveClientOrder').textContent=saved?'Salvar alterações':'Salvar pedido';
     if(!snapshot.consultant){showStatus('Defina o consultor responsável no cadastro do projeto para salvar o pedido.',true);el('saveClientOrder').disabled=true;}
   }
@@ -127,7 +127,7 @@
       orders=data.orders;projects=getProjects(context);projectSelect.innerHTML=projects.map((r,i)=>`<option value="${i}">${escape(r.project)}</option>`).join('');
       if(!projects.length){setBusy(false);fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Cadastre um projeto neste cliente para preparar o pedido.',true);return;}
       const selected=orders.find(o=>o.id===orderId)?.snapshot.project || selectedProject || projectForRecord(context);
-      const index=Math.max(0,projects.findIndex(r=>normalize(r.project)===normalize(selected)));projectSelect.value=String(index);setBusy(false);selectProject(index);
+      const index=Math.max(0,projects.findIndex(r=>normalize(r.project)===normalize(selected)));projectSelect.value=String(index);setBusy(false);selectProject(index,orderId);
     }catch(error){if(version!==loadVersion || overlay.hidden)return;setBusy(false);fields.disabled=true;el('saveClientOrder').disabled=true;showStatus(error.message,true);el('orderReload').hidden=false;}
   }
   async function open(orderId){
@@ -159,7 +159,7 @@
       window.BorealGoals?.refresh();
       window.BorealOrderFlow?.refresh();
       window.BorealGeo?.refresh();
-      window.BorealProjectStages?.apply(context.client,context.state,result.order.snapshot.project,'Aprovado',result.order.orderValue);
+      window.BorealProjectStages?.apply(context.client,context.state,result.order.snapshot.project,'Aprovado',result.projectValue??result.order.orderValue);
       if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord))window.BorealHistory.render(window.currentClientHistoryRecord);
       toast(`${result.order.number} salvo. Pedido enviado ao Estoque.`);
     }catch(error){setBusy(false);showStatus(error.message,true);el('orderReload').hidden=error.status!==409;}
