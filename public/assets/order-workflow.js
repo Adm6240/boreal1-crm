@@ -22,16 +22,7 @@
     const shipping=order.workflow?.shipping,shippingLine=shipping?`<small>${shipping.documentType==='invoice'?`NF ${escape(shipping.invoiceNumber)}`:'Declaração de conteúdo'} · ${escape(shipping.carrier)} · ${shipping.volumeCount} ${shipping.volumeCount===1?'volume':'volumes'}</small>`:'';
     return `<button type="button" class="order-ticket" data-workflow-order="${escape(order.id)}"><span class="order-ticket-ref">${escape(heading)}</span><strong>${escape(order.snapshot.client)}</strong><span class="order-ticket-items">${escape(equipment(order))}</span>${team}${shippingLine}${when?`<small>${escape(when)}</small>`:''}</button>`;
   }
-
-  const layouts={};
-  function areaOrders(area){return orders.filter(o=>area==='stock'||(area==='maintenance'?['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing','dispatched','completed']:['dispatch_pending','dispatch_preparing','dispatched','completed']).includes(o.status));}
-  function applyLayout(area){const list=layouts[area]==='list';el(area+'Board').hidden=list;el(area+'List').hidden=!list;document.querySelectorAll(`[data-order-area="${area}"]`).forEach(b=>{const active=b.dataset.orderLayout===layouts[area];b.setAttribute('aria-pressed',String(active));b.classList.toggle('active',active);});try{localStorage.setItem('boreal-order-layout-'+area,layouts[area]);}catch{}}
-  for(const area of areas){if(!el(area+'List'))continue;try{layouts[area]=localStorage.getItem('boreal-order-layout-'+area)==='list'?'list':'board';}catch{layouts[area]='board';}applyLayout(area);}
-  document.addEventListener('click',event=>{const b=event.target.closest('[data-order-layout]');if(!b)return;layouts[b.dataset.orderArea]=b.dataset.orderLayout;applyLayout(b.dataset.orderArea);});
-  function renderLists(){for(const area of areas){const target=el(area+'List');if(!target)continue;const rows=areaOrders(area);target.innerHTML=`<table class="operation-table"><thead><tr><th>Pedido</th><th>Cliente / projeto</th><th>Equipamentos</th><th>Etapa</th><th>Técnicos</th><th>Despacho</th></tr></thead><tbody>${rows.map(o=>`<tr><td><button type="button" data-workflow-order="${escape(o.id)}">${escape(o.orderRef||'Sem número')}</button></td><td>${escape(o.snapshot.client)}<small>${escape(o.snapshot.project)}</small></td><td>${escape(equipment(o))}</td><td>${escape(statusLabel(o))}</td><td>${escape(o.workflow.technicians?.join(', ')||'—')}</td><td>${date(o.workflow.dispatchAt)}</td></tr>`).join('')||'<tr><td colspan="6">Nenhum pedido encontrado.</td></tr>'}</tbody></table>`;}}
-
   function render(){
-    renderLists();
     el('stockBoard').innerHTML=stages.map(([status,label])=>{
       const list=orders.filter(order=>order.status===status);
       return `<section class="column order-column" data-stage="${status}"><div class="column-head"><b>${label} <span>${list.length}</span></b></div>${list.length?list.map(ticket).join(''):'<div class="pipeline-empty"><b>Nenhum pedido</b><span>Os pedidos desta etapa aparecerão aqui.</span></div>'}</section>`;

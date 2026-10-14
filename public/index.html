@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/imports.css?v=48"><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=64"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
 <link rel="stylesheet" href="assets/client-history.css?v=13"><link rel="stylesheet" href="assets/client-orders.css?v=27"><link rel="stylesheet" href="assets/clients.css?v=15"><link rel="stylesheet" href="assets/order-workflow.css?v=27"><link rel="stylesheet" href="assets/postal-code.css?v=31"><link rel="stylesheet" href="assets/coverage.css?v=32">
-<link rel="stylesheet" href="assets/auth.css?v=35"><link rel="stylesheet" href="assets/header-layout.css?v=36"><link rel="stylesheet" href="assets/market-analysis.css?v=52"><link rel="stylesheet" href="assets/maintenance.css"></head>
+<link rel="stylesheet" href="assets/auth.css?v=35"><link rel="stylesheet" href="assets/header-layout.css?v=36"><link rel="stylesheet" href="assets/market-analysis.css?v=52"><link rel="stylesheet" href="assets/maintenance.css"><link rel="stylesheet" href="assets/sidebar-menu.css"></head>
 <body data-role="" data-auth="locked">
 <div id="authGate" role="region" aria-label="Acesso ao Boreal"><div class="auth-gate-card">
 <img src="assets/boreal-logo.png" alt="Boreal Technologies" width="170" onerror="this.hidden=true">
@@ -16,22 +16,22 @@
 <form id="initialPasswordForm" hidden><label id="initialCurrentLabel">Senha inicial / atual<input type="password" name="currentPassword" autocomplete="current-password"></label><label>Nova senha pessoal<input type="password" name="password" required minlength="11" maxlength="72" autocomplete="new-password"></label><label>Confirme a nova senha<input type="password" name="confirm" required minlength="11" maxlength="72" autocomplete="new-password"></label><button class="primary" type="submit">Salvar senha e entrar</button><button type="button" class="secondary" id="keepInitialPassword">Continuar com a senha atual</button><button type="button" class="secondary auth-logout">Sair</button></form>
 </div></div>
 
-<aside class="sidebar">
-  <div class="brandmark" role="img" aria-label="Boreal Technologies"></div>
-  <nav class="sidebar-nav" aria-label="Navegação principal">
+<aside class="sidebar" id="borealSidebar">
+  <div class="sidebar-brand"><div class="brandmark" role="img" aria-label="Boreal Technologies"></div><strong>Boreal Technologies</strong></div>
+  <nav class="sidebar-nav" aria-label="Navegação principal"><p class="sidebar-category">CRM</p>
     <button class="nav active" data-view="overview" title="Visão geral">⌂<span>Visão geral</span></button>
     <button class="nav" data-view="market-analysis" title="Análise de Mercado">⌖<span>Análise de Mercado</span></button>
     <button class="nav" data-view="pipeline" title="Oportunidades">◫<span>Oportunidades</span></button>
     <button class="nav" data-view="clients" title="Clientes">♙<span>Clientes</span></button>
     <button class="nav" data-view="activities" title="Atividades">✓<span>Atividades</span><b class="badge" id="activityBadge">5</b></button>
-    <div class="sidebar-divider" role="separator" aria-label="Gerenciamento de pedidos"></div>
+    <div class="sidebar-divider" role="separator" aria-label="Gerenciamento de pedidos"><span>Gerenciamento de pedidos</span></div>
     <button class="nav" type="button" data-view="stock" title="Estoque" aria-label="Estoque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4 9-4V7M12 11v10"/></svg><span>Estoque</span></button>
-    <div class="operation-nav-group" data-sector="maintenance">    <button class="nav" type="button" data-view="maintenance" title="Manutenção" aria-label="Manutenção"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5a6 6 0 0 1-7.5 7.5l-7.8 7.8a2 2 0 0 1-2.8-2.8l7.8-7.8A6 6 0 0 1 18.5 2L15 5.5 18.5 9 21 5Z"/></svg><span>Manutenção</span></button><div class="operation-submenu" role="group" aria-label="Subseções de Manutenção"><b>Manutenção</b><button type="button" data-operation-jump="maintenance">Gerenciador de Pedidos</button><button type="button" data-operation-jump="maintenance-aftersales">Pós-venda</button></div></div>
+    <button class="nav" type="button" data-view="maintenance" title="Manutenção" aria-label="Manutenção"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5a6 6 0 0 1-7.5 7.5l-7.8 7.8a2 2 0 0 1-2.8-2.8l7.8-7.8A6 6 0 0 1 18.5 2L15 5.5 18.5 9 21 5Z"/></svg><span>Manutenção</span></button>
     <button class="nav" type="button" data-view="accounting" title="Contábil" aria-label="Contábil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm9 0v5h4M8 12h8M8 16h8M8 20h5"/></svg><span>Contábil</span></button>
-    <div class="operation-nav-group" data-sector="dispatch">    <button class="nav" type="button" data-view="dispatch" title="Expedição" aria-label="Expedição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h12v12H2V7Zm12 4h4l4 4v4h-8v-8ZM6 19a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0M5 10h6"/></svg><span>Expedição</span></button><div class="operation-submenu" role="group" aria-label="Subseções de Expedição"><b>Expedição</b><button type="button" data-operation-jump="dispatch">Gerenciador de Pedidos</button><button type="button" data-operation-jump="dispatch-aftersales">Pós-venda – Manutenção</button></div></div>
+    <button class="nav" type="button" data-view="dispatch" title="Expedição" aria-label="Expedição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h12v12H2V7Zm12 4h4l4 4v4h-8v-8ZM6 19a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0M5 10h6"/></svg><span>Expedição</span></button>
   </nav>
-  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button>
-</aside>
+<div class="sidebar-footer">  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button><p class="sidebar-version" aria-label="Versão ativa 74"><i></i><span class="version-full">Versão ativa · 74</span><span class="version-short">v74</span></p><button type="button" id="sidebarToggle" aria-expanded="false" aria-controls="borealSidebar" title="Expandir menu"><b aria-hidden="true">»</b><span>Expandir</span></button></div>
+</aside><button type="button" id="sidebarScrim" aria-label="Recolher menu" hidden></button>
 <main>
   <header>
     <div class="logo-wrap"><img src="assets/boreal-logo.png?v=31" alt="Boreal Technologies"><span>WORKSTATION</span></div>
@@ -170,14 +170,12 @@
 
   <section id="stock" class="view order-area">
     <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Estoque</h1></div></div>
-    <div class="operation-toolbar" role="group" aria-label="Visualização dos pedidos"><button type="button" class="secondary active" data-order-layout="board" data-order-area="stock" aria-pressed="true">Quadro</button><button type="button" class="secondary" data-order-layout="list" data-order-area="stock" aria-pressed="false">Lista</button></div>
-    <p class="flow-status" id="stockStatus" role="status" aria-live="polite"></p><div class="kanban order-board" id="stockBoard"></div><div class="operation-list" id="stockList" hidden></div>
+    <p class="flow-status" id="stockStatus" role="status" aria-live="polite"></p><div class="kanban order-board" id="stockBoard"></div>
   </section>
 
   <section id="maintenance" class="view order-area">
     <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Manutenção</h1><p>Configuração de pedidos novos</p></div></div>
-    <div class="operation-toolbar" role="group" aria-label="Visualização dos pedidos"><button type="button" class="secondary active" data-order-layout="board" data-order-area="maintenance" aria-pressed="true">Quadro</button><button type="button" class="secondary" data-order-layout="list" data-order-area="maintenance" aria-pressed="false">Lista</button></div>
-    <p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p><div class="kanban order-board maintenance-board" id="maintenanceBoard"></div><div class="operation-list" id="maintenanceList" hidden></div>
+    <p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p><div class="kanban order-board maintenance-board" id="maintenanceBoard"></div>
   </section>
 
   <section id="accounting" class="view order-area">
@@ -187,12 +185,9 @@
 
   <section id="dispatch" class="view order-area">
     <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Expedição</h1></div></div>
-    <div class="operation-toolbar" role="group" aria-label="Visualização dos pedidos"><button type="button" class="secondary active" data-order-layout="board" data-order-area="dispatch" aria-pressed="true">Quadro</button><button type="button" class="secondary" data-order-layout="list" data-order-area="dispatch" aria-pressed="false">Lista</button></div>
-    <p class="flow-status" id="dispatchStatus" role="status" aria-live="polite"></p><div class="kanban order-board dispatch-board" id="dispatchBoard"></div><div class="operation-list" id="dispatchList" hidden></div>
+    <p class="flow-status" id="dispatchStatus" role="status" aria-live="polite"></p><div class="kanban order-board dispatch-board" id="dispatchBoard"></div>
   </section>
 
-  <section id="maintenance-aftersales" class="view"><div class="title-row"><div><p class="eyebrow">MANUTENÇÃO</p><h1>Pós-venda</h1></div><button type="button" class="secondary" data-operation-jump="maintenance">Gerenciador de Pedidos</button></div><div id="maintenanceAftersalesSection"></div></section>
-  <section id="dispatch-aftersales" class="view"><div class="title-row"><div><p class="eyebrow">EXPEDIÇÃO</p><h1>Pós-venda – Manutenção</h1></div><button type="button" class="secondary" data-operation-jump="dispatch">Gerenciador de Pedidos</button></div><div id="dispatchAftersalesSection"></div></section>
   <section id="settings" class="view">
     <div class="title-row"><div><p class="eyebrow">ADMINISTRAÇÃO</p><h1>Configurações</h1><p class="muted">Gerencie a conta, os acessos e as regras comerciais.</p></div><div class="role-chip">Acesso: Administradora</div></div>
     <div class="settings-layout panel">
@@ -272,4 +267,4 @@
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
 <script src="assets/auth.js?v=35"></script><script src="assets/app.js?v=66"></script><script src="assets/goals-dashboard.js?v=33"></script><script src="assets/settings.js?v=33"></script><script src="assets/rich-notes.js?v=18"></script><script src="assets/activities.js?v=66"></script><script src="assets/geo-dashboard.js?v=33"></script>
 <script src="assets/purify.min.js"></script><script src="assets/client-history.js?v=16"></script><script src="assets/order-workflow.js?v=33"></script><script src="assets/postal-code.js?v=31"></script><script src="assets/client-orders.js?v=66"></script><script src="assets/clients.js?v=65"></script>
-<script src="assets/users.js?v=35"></script><script src="assets/imports.js?v=66"></script><script src="assets/market-analysis.js?v=48"></script><script src="assets/company-import-parser.js"></script><script src="assets/sales-history-parser.js"></script><script src="assets/sales-history.js"></script><script src="assets/market-import.js?v=48"></script><script src="assets/maintenance.js"></script></body></html>
+<script src="assets/users.js?v=35"></script><script src="assets/imports.js?v=66"></script><script src="assets/market-analysis.js?v=48"></script><script src="assets/company-import-parser.js"></script><script src="assets/sales-history-parser.js"></script><script src="assets/sales-history.js"></script><script src="assets/market-import.js?v=48"></script><script src="assets/maintenance.js"></script><script src="assets/sidebar-menu.js"></script></body></html>
