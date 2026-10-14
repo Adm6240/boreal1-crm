@@ -1,4 +1,5 @@
 import {UserError,limitedBody,clientKey} from './email.mjs';
+import {allowedClients,requireClient} from './security.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 const classifications=new Set(['','Concessionária','Indústria','Varejo','Empreiteiro']);
@@ -41,8 +42,8 @@ function origin(body,profile){
   if(!states.has(state))throw new UserError('UF original inválida.');return {name,state};
 }
 export function profileData(row){const payload=JSON.parse(row.payload);if(!payload.icmsStatus)payload.icmsStatus=payload.isCnpjExempt==='yes'?'exempt':'taxpayer';delete payload.isCnpjExempt;return {id:row.id,revision:row.revision,origin:row.origin_name?{name:row.origin_name,state:row.origin_state}:null,createdAt:row.created_at,updatedAt:row.updated_at,...payload};}
-export async function listProfiles(env){const rows=await env.DB.prepare('SELECT * FROM client_profiles ORDER BY created_at DESC, id DESC').all();const contacts=(await env.DB.prepare("SELECT client_id,payload FROM import_records WHERE kind='Contatos' ORDER BY id").all()).results||[];return (rows.results||[]).map(row=>{const p=profileData(row);p.importContacts=contacts.filter(c=>c.client_id===p.id).map(c=>{const r=JSON.parse(c.payload).row;return {name:r.nome||'',email:r.email||'',phone:r.celular||r.telefone||'',role:r.cargo||''};});if(!p.commercial.name&&p.importContacts.length)p.commercial=p.importContacts[0];return p;});}
-export async function saveProfile(request,env,id,ensureClient,user){
+export async function listProfiles(env,actor){const allowed=actor?await allowedClients(env,actor):null;const rows=await env.DB.prepare('SELECT * FROM client_profiles ORDER BY created_at DESC, id DESC').all();const contacts=(await env.DB.prepare("SELECT client_id,payload FROM import_records WHERE kind='Contatos' ORDER BY id").all()).results||[];return (rows.results||[]).filter(row=>!allowed||allowed.has(row.id)).map(row=>{const p=profileData(row);p.importContacts=contacts.filter(c=>c.client_id===p.id).map(c=>{const r=JSON.parse(c.payload).row;return {name:r.nome||'',email:r.email||'',phone:r.celular||r.telefone||'',role:r.cargo||''};});if(!p.commercial.name&&p.importContacts.length)p.commercial=p.importContacts[0];return p;});}
+export async function saveProfile(request,env,id,ensureClient,user,actor){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do cadastro inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do cadastro são inválidos.');}
   const profile=validate(body),serialized=JSON.stringify(profile),cnpj=profile.cnpj||null,key=clientKey(profile.legalName,profile.state),now=new Date().toISOString();
@@ -64,6 +65,7 @@ export async function saveProfile(request,env,id,ensureClient,user){
   }
   if(body.revision!==0)throw new UserError('Reabra o cadastro e tente novamente.');
   const reference=origin(body,profile),from=reference||{name:profile.legalName,state:profile.state};
+  const existingClient=await env.DB.prepare('SELECT id FROM history_clients WHERE legacy_key=?').bind(clientKey(from.name,from.state)).first();if(existingClient&&actor)await requireClient(env,actor,existingClient.id);
   const original=await ensureClient(env,{...from,key:clientKey(from.name,from.state)});
   if(await env.DB.prepare('SELECT id FROM client_profiles WHERE id = ?').bind(original.id).first())throw new UserError('Este cliente já está cadastrado. Recarregue e edite o cadastro existente.',409);
   const collision=await env.DB.prepare('SELECT id FROM history_clients WHERE legacy_key = ? AND id != ?').bind(key,original.id).first();if(collision)throw new UserError('Já existe um cliente com esta razão social e UF.',409);
@@ -86,6 +88,7 @@ export async function deleteProfile(request,env,id){
   if(existing.revision!==body.revision)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra o cadastro antes de excluir.',409);
   const attachments=(await env.DB.prepare('SELECT object_key FROM history_attachments WHERE email_id IN (SELECT id FROM history_emails WHERE client_id = ?) UNION ALL SELECT original_key AS object_key FROM history_emails WHERE client_id = ?').bind(id,id).all()).results||[];
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM client_access WHERE client_id=? AND EXISTS (SELECT 1 FROM client_profiles WHERE id=? AND revision=?)').bind(id,id,body.revision),
     env.DB.prepare('DELETE FROM history_attachments WHERE email_id IN (SELECT id FROM history_emails WHERE client_id = ?) AND EXISTS (SELECT 1 FROM client_profiles WHERE id = ? AND revision = ?)').bind(id,id,body.revision),
     env.DB.prepare('DELETE FROM history_emails WHERE client_id = ? AND EXISTS (SELECT 1 FROM client_profiles WHERE id = ? AND revision = ?)').bind(id,id,body.revision),
     env.DB.prepare('DELETE FROM client_orders WHERE client_id = ? AND EXISTS (SELECT 1 FROM client_profiles WHERE id = ? AND revision = ?)').bind(id,id,body.revision),

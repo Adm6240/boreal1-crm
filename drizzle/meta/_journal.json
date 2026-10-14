@@ -106,6 +106,20 @@
       "when": 1791992256875,
       "tag": "0014_strong_matthew_murdock",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1791994892062,
+      "tag": "0015_security_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1791996399681,
+      "tag": "0016_private_cache",
+      "breakpoints": true
     }
   ]
 }

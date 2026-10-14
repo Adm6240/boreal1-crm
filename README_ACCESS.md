@@ -1,33 +1,28 @@
 # Acessos do Boreal
 
-Acesso próprio por e-mail e senha, sobreposto à política de audiência do Sites. A publicação mantém o endereço restrito à proprietária; cadastrar um usuário na aplicação não libera automaticamente a política externa do Sites. Nenhum convite é enviado pelo cadastro.
+## Regras de segurança
 
-## Primeiro acesso e usuários
+- Senhas temporárias individuais são obrigatórias. Novos usuários e redefinições nunca usam a senha padrão compartilhada.
+- No primeiro acesso, é obrigatório escolher uma senha diferente. Não reintroduzir keepCurrent.
+- A migração de segurança encerra sessões anteriores, exige troca pessoal e desativa as três contas genéricas de setor sem excluir históricos. Administradores devem cadastrar pessoas individuais para os setores.
+- Bcrypt custo 12, limite de 72 bytes, sessões opacas de oito horas, cookies Secure/HttpOnly e revogação em alterações relevantes.
+- APIs de dados verificam sessão e conclusão da troca inicial. Mutações verificam Origin quando presente.
+- Consultores acessam somente clientes vinculados às suas atividades importadas, pedidos, cadastros próprios ou autorizações adicionais de administrador. Toda leitura de mensagens, anexos e originais e toda alteração de cliente ou fase verifica essa carteira no servidor.
+- As autorizações adicionais ficam em client_access. A tela de Usuários oferece concessão explícita. Remover uma concessão adicional não retira vínculos comerciais derivados de atividades/pedidos; revisar esses vínculos ou desativar a conta quando necessário.
+- Estoque, Manutenção e Expedição mantêm permissões de operação por setor; administradores e coordenação mantêm acesso amplo ao CRM.
+- Atividades novas são persistidas em user_activities por ID autenticado, com controle de revisão. Registros importados mantêm persistência existente.
+- Rascunhos da aba usam AES-GCM com chave de usuário fornecida apenas em sua sessão autenticada. Não armazenar essa chave no navegador.
+- Dados locais antigos são migrados no primeiro acesso. Administradores podem migrar todos os proprietários. Consultores migram somente registros identificados como seus; registros antigos de outras pessoas são preservados para migração por administrador no mesmo navegador. Não apagar dados antigos sem confirmar persistência.
+- Logout aguarda gravações pendentes, limpa estado pessoal e recarrega a página em produção.
+- Conteúdo HTML tem CSP e políticas de referência e permissões. Preservar origens de enquadramento do ChatGPT e conteúdo isolado dos e-mails.
+- Exemplos de interface ficam somente em tests/fixtures, nunca em public ou no pacote de produção. Testes podem injetá-los; servidores não devem disponibilizá-los.
+- A biblioteca de planilhas usa versão corrigida 0.20.3 do CDN oficial SheetJS. Não voltar ao pacote npm 0.18.5.
+- security_events registra autenticação, mudanças de senha, gestão de usuários, carteiras e persistência. Não registrar senhas, tokens ou corpos de e-mail.
 
-Somente a identidade encaminhada e verificada da proprietária pode iniciar o primeiro cadastro administrativo. Ela deve definir uma senha antes de acessar os dados. Depois dessa definição, os cabeçalhos da plataforma não substituem a senha/sessão da aplicação. O vínculo inicial fica registrado pelo ID autenticado.
+## Limites operacionais
 
-Configurações → Usuários permite adicionar, editar, desativar, definir ID, e-mail, perfil, nome de consultor e senha inicial. Desativar mantém a autoria/histórico. As contas de Felipe, Viviane, consultores e setores precisam ser cadastradas com seus e-mails reais; nenhuma identidade foi presumida. Para Viviane gerenciar usuários, selecionar Administrador; Coordenação comercial permite editar CRM e metas, mas não administrar contas nem movimentar a operação.
-
-A senha padrão é configurável e guardada somente como hash. Novos usuários e redefinições exigem confirmação no próximo login, com opção de manter a senha atual ou definir outra. A redefinição é feita por outro administrador; o usuário pode alterar a própria senha na aba Conta. Não há envio automático de recuperação por e-mail.
-
-## Segurança e permissões
-
-- Hash bcrypt com custo 12; mínimo de 11 caracteres e limite explícito de 72 bytes, sem truncamento silencioso.
-- Sessão opaca de 256 bits, guardada no banco por SHA-256, cookie Secure/HttpOnly/SameSite=None e Partitioned e duração máxima de 8 horas.
-- Limite de tentativas por e-mail e origem de rede; mutações verificam a origem.
-- Troca/redefinição de senha e desativação encerram sessões. Alteração de e-mail/perfil também invalida sessões.
-- Todas as APIs de dados exigem sessão ativa e confirmação da senha inicial concluída.
-- Comercial: CRM editável; configuração de metas e realizado individual filtrados no servidor; resultado geral agregado; próprios pedidos em consulta operacional. A autoria comercial dos novos pedidos é definida pelo perfil autenticado.
-- Estoque, Manutenção e Expedição: leitura dos pedidos, ações somente do próprio setor. Sem acesso às APIs de CRM, usuários ou metas.
-- Administrador: usuários, CRM, metas e operação. Coordenação comercial: CRM e metas, sem ações operacionais.
-- As regras operacionais existentes continuam verificando etapa, revisão e dados obrigatórios, além do perfil.
-
-## Metas e legado
-
-Configurações de metas passam a ser persistidas em D1. No primeiro acesso administrativo, a configuração anterior do navegador é importada se ainda não existir configuração no banco; em seguida o cache anterior é removido. Consultores recebem apenas a própria distribuição individual e o total da empresa.
-
-As atividades/anotações e oportunidades preexistentes conservam a implementação legada local/demonstrativa. Esta alteração não migra esses dados para colaboração entre dispositivos nem cria isolamento de carteira por cliente. O controle administrativo e as permissões operacionais/metas têm verificação no servidor. Antes de uso comercial amplo, a persistência compartilhada do CRM legado deve ser tratada separadamente.
+O código não configura MFA nem a política de backup/restauração de D1 e R2. Esses controles devem ser confirmados na plataforma e na administração da empresa. A audience pública é preservada; dados permanecem protegidos pela autenticação própria. Não assumir que a lista de audiência externa limita um site público.
 
 ## Verificação
 
-`npm run build` e `npm test`. Testes isolados verificam login, primeira troca, redefinição, revogação, desativação, senha padrão, IDs duplicados, limites de tentativas, proteção da origem, limites por setor, privacidade das metas e telas administrativas/comerciais. Dados e senhas de teste não são inseridos em produção.
+Executar build e testes antes de publicar. Cenários de segurança cobrem acessos cruzados, autorização administrativa, proteção de arquivos, atividades pessoais, conflitos de revisão, remoção de exemplos públicos, cabeçalhos, versões de dependências e migrações. Usar apenas dados fictícios nas verificações.

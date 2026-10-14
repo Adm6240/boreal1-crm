@@ -3,18 +3,8 @@ const classifications=['Concessionária','Indústria','Varejo','Empreiteiro'];
 const normalizeClassification=value=>{const normalized=String(value||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');return ({concessionaria:'Concessionária',concessionarias:'Concessionária',industria:'Indústria',industrias:'Indústria',varejo:'Varejo',empreiteiro:'Empreiteiro',empreiteira:'Empreiteiro',empreiteiros:'Empreiteiro',empreiteiras:'Empreiteiro'})[normalized]||String(value||'').trim()};
 const matchesClassification=(value,filter)=>filter==='Todos'||normalizeClassification(value)===normalizeClassification(filter);
 const betaTestFixtures=location.hostname==='boreal.test';
-const deals=betaTestFixtures?[
-{stage:'Contato',segment:'Varejo',client:'Arte de Limpar Ltda',project:'Locação 02 DT-40',value:42000,date:'24 set.',owner:'FH',contact:'Eduardo',phone:'31 9845-8669',note:'Cliente avaliando dois equipamentos para inventário.'},
-{stage:'Contato',segment:'Parceiros',client:'Century Telecom',project:'Rede Hospitalar',value:68000,date:'25 set.',owner:'FH',contact:'Cássia',phone:'31 8423-7388',note:'Mapear unidades e quantidade final.'},
-{stage:'Proposta',segment:'Concessionárias',client:'Águas de Minas',project:'Impressoras móveis',value:186500,date:'26 set.',owner:'DF',contact:'Marcos',phone:'31 9941-2210',note:'Proposta revisada enviada para compras.'},
-{stage:'Proposta',segment:'Varejo',client:'Rede Alvorada',project:'Automação de 24 lojas',value:100000,date:'29 set.',owner:'FH',contact:'Luciana',phone:'11 9942-1008',note:'Aguardando retorno financeiro.'},
-{stage:'Projeto',segment:'Logística',client:'J&T Express',project:'Renovação de coletores',value:218400,date:'30 set.',owner:'FH',contact:'René',phone:'11 9174-5217',note:'Projeto aprovado tecnicamente; validar cronograma.'},
-{stage:'Projeto',segment:'Concessionárias',client:'Energia Sul',project:'Leitura em campo',value:312000,date:'03 out.',owner:'DF',contact:'Roberto',phone:'51 9981-0022',note:'Homologação final em andamento.'},
-{stage:'Aprovado',segment:'Instituições',client:'Instituto de Metrologia',project:'Projeto 30 impressoras',value:121000,date:'15 out.',owner:'FH',contact:'Fábia',phone:'31 3399-7141',note:'Pedido aprovado; preparar implantação.'},
-{stage:'Concluído',segment:'Varejo',client:'Casa Aladim',project:'Coletores de estoque',value:87500,date:'20 set.',owner:'DF',contact:'Geral',phone:'33 3529-3302',note:'Entrega realizada e aceite recebido.'}
-]:[];
-const clients=betaTestFixtures?[
-['Arte de Limpar Ltda','Varejo','Eduardo','MG','Hoje','Contato'],['Águas de Minas','Concessionárias','Marcos Almeida','MG','Ontem','Proposta'],['Century Telecom','Parceiros','Cássia Simões','MG','2 dias','Contato'],['J&T Express','Logística','René Mendes','SP','Hoje','Projeto'],['Rede Alvorada','Varejo','Luciana Braga','SP','3 dias','Proposta'],['Energia Sul','Concessionárias','Roberto Lima','RS','5 dias','Projeto'],['Instituto de Metrologia','Instituições','Fábia Lasalete','MG','1 semana','Aprovado']]:[];
+const deals=[];
+const clients=[];
 function syncPipelineFromActivities(records=globalThis.activityRecords||[]){
   if(!globalThis.document)return deals;
   const norm=value=>String(value||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' '),key=(client,state,project)=>`${norm(client)}|${String(state||'').toUpperCase()}|${norm(project)}`;
@@ -30,8 +20,7 @@ function syncPipelineFromActivities(records=globalThis.activityRecords||[]){
   return deals;
 }
 window.BorealSyncPipeline=syncPipelineFromActivities;
-let tasks=betaTestFixtures?[
-['Projeto Locação 02 DT-40','Arte de Limpar Ltda','Eduardo','31 9845-8669','FELIPE HENRIQUE ALMEIDA DE OLIVEIRA','Hoje'],['FUP proposta impressoras','Águas de Minas','Marcos Almeida','31 9941-2210','Danielle','Hoje'],['Validar cronograma','J&T Express','René Mendes','11 9174-5217','FELIPE HENRIQUE ALMEIDA DE OLIVEIRA','Hoje'],['Agendar homologação','Energia Sul','Roberto Lima','51 9981-0022','Danielle','Amanhã'],['Retorno financeiro','Rede Alvorada','Luciana Braga','11 9942-1008','FELIPE HENRIQUE ALMEIDA DE OLIVEIRA','25 set.']]:[];
+let tasks=[];
 const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 function switchView(id){const role=window.BorealAuth?.user?.role;if(role&&!['admin','coordinator','commercial'].includes(role)&&id!==role&&id!==role+'-aftersales')return;document.querySelectorAll('.view,.nav').forEach(x=>x.classList.remove('active'));document.getElementById(id).classList.add('active');document.querySelector(`.nav[data-view="${id.replace(/-aftersales$/,'')}"]`).classList.add('active');const search=document.getElementById('globalSearch');if(search)search.placeholder=id==='activities'?'Pesquisar atividades por cliente, projeto ou assunto':'Pesquisar clientes, contatos e projetos';window.scrollTo(0,0);document.dispatchEvent(new CustomEvent('boreal:view',{detail:id}))}
 document.querySelectorAll('.nav[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));document.querySelectorAll('[data-view-jump]').forEach(b=>b.onclick=()=>switchView(b.dataset.viewJump));

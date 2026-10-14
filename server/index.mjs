@@ -1,4 +1,5 @@
 import {maintenanceApi} from './maintenance.mjs';
+import {requireClient,allowedClients,accessApi,personalActivities,secureResponse,audit} from './security.mjs';
 import {salesHistory,previewSalesHistory,applySalesHistory} from './sales-history.mjs';
 import {importBody,planImport,applyImport,importHistory,importedData,updateImported} from './imports.mjs';
 import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from './market-analysis.mjs';
@@ -17,7 +18,7 @@ function requireOrigin(request){const origin=request.headers.get('origin');if(or
 function context(url){const name=(url.searchParams.get('client') || '').trim(),state=(url.searchParams.get('state') || '').trim().toUpperCase();if(!name || name.length>180 || !/^[A-Z]{2}$/.test(state))throw new UserError('Selecione um cliente com estado definido.');return {name,state,key:clientKey(name,state)};}
 function bindings(env){if(!env.DB || !env.BUCKET)throw new UserError('O armazenamento está temporariamente indisponível. Tente novamente.',503);}
 async function lookupClient(env,c){return env.DB.prepare('SELECT * FROM history_clients WHERE legacy_key = ?').bind(c.key).first();}
-async function ensureClient(env,c){let existing=await lookupClient(env,c);if(existing)return existing;const row={id:crypto.randomUUID(),route_token:crypto.randomUUID().replaceAll('-','')};await env.DB.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(legacy_key) DO NOTHING').bind(row.id,c.key,c.name,c.state,row.route_token,new Date().toISOString()).run();return lookupClient(env,c);}
+async function ensureClient(env,c,actor=null){let existing=await lookupClient(env,c);if(existing){if(actor)await requireClient(env,actor,existing.id);return existing;}const row={id:crypto.randomUUID(),route_token:crypto.randomUUID().replaceAll('-','')};await env.DB.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(legacy_key) DO NOTHING').bind(row.id,c.key,c.name,c.state,row.route_token,new Date().toISOString()).run();const saved=await lookupClient(env,c);if(actor?.role==='commercial'){if(saved.id===row.id)await env.DB.prepare('INSERT INTO client_access (client_id,user_id,granted_by) VALUES (?,?,?) ON CONFLICT DO NOTHING').bind(saved.id,actor.id,actor.id).run();else await requireClient(env,actor,saved.id);}return saved;}
 function inboundConfig(env,client){const enabled=env.BOREAL_INBOUND_ENABLED==='true' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(env.BOREAL_INBOUND_DOMAIN || '') && /^[a-z0-9._-]+$/i.test(env.BOREAL_INBOUND_LOCAL_PART || '') && (env.BOREAL_INGEST_KEY || '').length>=32;return {enabled,address:enabled && client ? `${env.BOREAL_INBOUND_LOCAL_PART}+${client.route_token}@${env.BOREAL_INBOUND_DOMAIN}` : null};}
 async function emailData(env,row){const attachments=await env.DB.prepare('SELECT id,name,content_type AS contentType,size,content_id AS contentId,inline FROM history_attachments WHERE email_id = ?').bind(row.id).all();return {id:row.id,subject:row.subject,from:row.sender,to:JSON.parse(row.recipients),cc:JSON.parse(row.cc),date:row.sent_at,text:row.text_body,html:row.html_body,project:row.project,source:row.source,recordedAt:row.recorded_at,originalName:row.original_name,attachments:attachments.results || []};}
 async function storeEmail(env,client,email,raw,filename,project,user,source){
@@ -60,9 +61,22 @@ async function api(request,env,url){
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
   if(url.pathname==='/api/auth/logout' && request.method==='POST')return logout(request,env);
   const auth=await currentUser(request,env),user=auth.authId;
+  const ensureForUser=(e,c)=>ensureClient(e,c,auth);
   if(url.pathname==='/api/auth/password' && request.method==='POST')return changePassword(request,env,auth);
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:auth});
   if(auth.mustChangePassword)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
+  if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
+  const accessMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/access$/);
+  if(accessMatch)return json(await accessApi(request,env,auth,accessMatch[1]));
+  if(auth.role==='commercial'){
+    const profileId=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})(?:\/classification)?$/)?.[1];
+    if(profileId)await requireClient(env,auth,profileId);
+    if(url.searchParams.has('client')&&['/api/client-history','/api/client-history/address','/api/client-history/import','/api/client-orders','/api/project-stages'].includes(url.pathname)){
+      const client=await lookupClient(env,context(url));if(client)await requireClient(env,auth,client.id);
+    }
+    const privateId=url.pathname.match(/^\/api\/client-history\/(messages|files|original)\/([a-f0-9-]{36})$/);
+    if(privateId){const row=privateId[1]==='files'?await env.DB.prepare('SELECT e.client_id FROM history_attachments a JOIN history_emails e ON e.id=a.email_id WHERE a.id=?').bind(privateId[2]).first():await env.DB.prepare('SELECT client_id FROM history_emails WHERE id=?').bind(privateId[2]).first();if(!row)throw new UserError('Documento não encontrado.',404);await requireClient(env,auth,row.client_id);}
+  }
   if(url.pathname==='/api/maintenance'||url.pathname.startsWith('/api/maintenance/'))return json(await maintenanceApi(request,env,url,auth));
   if(url.pathname==='/api/users/default-password' && request.method==='PUT')return json(await setDefaultPassword(request,env,auth));
   const resetMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/password$/);
@@ -99,7 +113,7 @@ async function api(request,env,url){
     if(address.cep?.replace(/\D/g,'')!==cepMatch[1] || !address.localidade || !address.uf)throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);
     return json({street:address.logradouro||'',district:address.bairro||'',city:address.localidade,state:address.uf});
   }
-  if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env)});}
+  if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env,auth)});}
   if(url.pathname==='/api/coverage' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listCoverage(env));}
   if(url.pathname==='/api/goals/actuals' && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial');
@@ -113,15 +127,15 @@ async function api(request,env,url){
     }
     return json(result);
   }
-  if(url.pathname==='/api/clients' && request.method==='POST'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,null,ensureClient,user)},201);}
+  if(url.pathname==='/api/clients' && request.method==='POST'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,null,ensureForUser,user,auth)},201);}
   const clientMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
-  if(clientMatch && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,clientMatch[1],ensureClient,user)});}
+  if(clientMatch && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,clientMatch[1],ensureForUser,user)});}
   if(clientMatch && request.method==='DELETE'){requireRole(auth,'admin');return json(await deleteProfile(request,env,clientMatch[1]));}
   const classificationMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/classification$/);
   if(classificationMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json({client:await classifyProfile(request,env,classificationMatch[1],user)});}
   if(url.pathname==='/api/client-orders' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');const orders=await listOrders(env,await lookupClient(env,context(url)));return json({orders:auth.role==='commercial'?orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):orders});}
   if(url.pathname==='/api/project-stages' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({stages:await listProjectStages(env,await lookupClient(env,context(url)))});}
-  if(url.pathname==='/api/project-stages' && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');const client=await ensureClient(env,context(url));return json({project:await saveProjectStage(request,env,client,user)});}
+  if(url.pathname==='/api/project-stages' && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');const client=await ensureForUser(env,context(url));return json({project:await saveProjectStage(request,env,client,user)});}
   if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
   const workflowMatch=url.pathname.match(/^\/api\/orders\/workflow\/([a-f0-9-]{36})$/);
   if(workflowMatch && request.method==='POST'){
@@ -131,7 +145,7 @@ async function api(request,env,url){
   }
   if(url.pathname==='/api/client-orders' && request.method==='POST'){
     requireRole(auth,'admin','coordinator','commercial');
-    const result=await saveOrder(request,env,context(url),ensureClient,user,auth);return json(result,result.created?201:200);
+    const result=await saveOrder(request,env,context(url),ensureForUser,user,auth);return json(result,result.created?201:200);
   }
   if(url.pathname==='/api/client-history' && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial');
@@ -145,7 +159,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/client-history/address' && request.method==='POST'){
     requireRole(auth,'admin','coordinator','commercial');
     if(!inboundConfig(env,null).enabled)throw new UserError('O endereço ficará disponível após a configuração da caixa de recebimento.',409);
-    const client=await ensureClient(env,context(url));return json(inboundConfig(env,client));
+    const client=await ensureForUser(env,context(url));return json(inboundConfig(env,client));
   }
   if(url.pathname==='/api/client-history/import' && request.method==='POST'){
     requireRole(auth,'admin','coordinator','commercial');
@@ -154,7 +168,7 @@ async function api(request,env,url){
     const file=form.get('email');if(!file || typeof file.arrayBuffer!=='function')throw new UserError('Selecione o arquivo do e-mail.');
     const raw=await file.arrayBuffer();let email;
     try{email=await parseEmail(raw,file.name);}catch(error){if(error instanceof UserError)throw error;throw new UserError('Não foi possível ler a mensagem. Exporte novamente como EML ou MSG pelo Outlook.');}
-    const client=await ensureClient(env,c),saved=await storeEmail(env,client,email,raw,file.name,String(form.get('project') || ''),user,'outlook-file');return json(saved,saved.duplicate?200:201);
+    const client=await ensureForUser(env,c),saved=await storeEmail(env,client,email,raw,file.name,String(form.get('project') || ''),user,'outlook-file');return json(saved,saved.duplicate?200:201);
   }
   const fileMatch=url.pathname.match(/^\/api\/client-history\/(files|original)\/([a-f0-9-]{36})$/);
   if(fileMatch && request.method==='GET'){
@@ -169,10 +183,12 @@ async function api(request,env,url){
   throw new UserError('Recurso não encontrado.',404);
 }
 
-export default {async fetch(request,env){const url=new URL(request.url);try{
+const handler={async fetch(request,env){const url=new URL(request.url);try{
   if(url.pathname.startsWith('/api/'))return await api(request,env,url);
   if(!['GET','HEAD'].includes(request.method))return new Response('Método não permitido',{status:405});
   const asset=assets[url.pathname==='/'?'/index.html':url.pathname];if(!asset)return new Response('Página não encontrada',{status:404});
   const data=request.method==='HEAD'?null:Uint8Array.from(atob(asset.data),char=>char.charCodeAt(0));
   return new Response(data,{headers:{'Content-Type':asset.type,'Cache-Control':/^(text\/html|text\/javascript|text\/css)/.test(asset.type)?'no-cache, must-revalidate':'public, max-age=3600','X-Content-Type-Options':'nosniff'}});
 }catch(error){if(error instanceof UserError)return json({error:error.message},error.status);console.error('Client history request failed',{path:url.pathname,error:error.name});return json({error:'Não foi possível concluir agora. Seus dados não foram alterados; tente novamente.'},503);}}};
+
+export default {async fetch(request,env){return secureResponse(await handler.fetch(request,env));}};

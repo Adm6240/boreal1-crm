@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import {UserError,limitedBody,digest} from './email.mjs';
+import {audit} from './security.mjs';
 const roles=new Set(['admin','coordinator','commercial','stock','maintenance','dispatch','accounting']);
 const roleNames={admin:'Administrador',coordinator:'Coordenação comercial',commercial:'Consultor',stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
 const ownerEmail='danielle.faria@borealtech.com.br';
@@ -14,7 +15,7 @@ export function requireRole(user,...allowed){if(!allowed.includes(user.role))thr
 async function body(request){if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,8192)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Dados inválidos.');}}
 function validPassword(value){if(typeof value!=='string'||value.length<11||new TextEncoder().encode(value).length>72)throw new UserError('Use uma senha de pelo menos 11 caracteres e no máximo 72 bytes.');return value;}
 async function passwordHash(value){return bcrypt.hash(validPassword(value),12);}
-async function throttle(env,key,limit=10){const now=Date.now();const row=await env.DB.prepare('INSERT INTO auth_attempts (key,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN expires_at < ? THEN 1 ELSE attempts + 1 END, expires_at = CASE WHEN expires_at < ? THEN ? ELSE expires_at END RETURNING attempts').bind(key,now+900000,now,now,now+900000).first();if(row.attempts>limit)throw new UserError('Muitas tentativas. Aguarde 15 minutos e tente novamente.',429);}
+async function throttle(env,key,limit=10){const now=Date.now();await env.DB.prepare('DELETE FROM auth_attempts WHERE expires_at < ?').bind(now).run();await env.DB.prepare('DELETE FROM app_sessions WHERE expires_at < ?').bind(now).run();const row=await env.DB.prepare('INSERT INTO auth_attempts (key,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN expires_at < ? THEN 1 ELSE attempts + 1 END, expires_at = CASE WHEN expires_at < ? THEN ? ELSE expires_at END RETURNING attempts').bind(key,now+900000,now,now,now+900000).first();if(row.attempts>limit)throw new UserError('Muitas tentativas. Aguarde 15 minutos e tente novamente.',429);}
 async function sessionResponse(env,row){const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');const inserted=await env.DB.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) SELECT ?,id,? FROM app_users WHERE id = ? AND password_hash = ? AND active = 1 RETURNING token_hash').bind(await hashToken(token),Date.now()+28800000,row.id,row.password_hash).first();if(!inserted)throw new UserError('Seu acesso mudou. Entre novamente.',401);return new Response(JSON.stringify({user:publicUser(row)}),{headers:sessionHeaders(token)});}
 async function ownerBootstrap(request,env){
  const authId=request.headers.get('oai-authenticated-user-id');
@@ -52,20 +53,22 @@ export async function login(request,env){const data=await body(request);let emai
  // A fixed dummy hash equalizes password checks for unregistered addresses.
  const hash=row?.password_hash||'$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW';
  const correct=await bcrypt.compare(data.password,hash);
- if(!correct||!row?.active||!row.password_hash)throw new UserError('E-mail, ID ou senha inválidos.',401);
+ if(!correct||!row?.active||!row.password_hash){await audit(env,null,'login_failure',await hashToken(email));throw new UserError('E-mail, ID ou senha inválidos.',401);}
  await env.DB.prepare('DELETE FROM auth_attempts WHERE key = ?').bind('email:'+await hashToken(email)).run();
+ await audit(env,row,'login_success');
  return sessionResponse(env,row);
 }
 export async function logout(request,env){const token=tokenFrom(request);if(token)await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash = ?').bind(await hashToken(token)).run();return new Response('{}',{headers:sessionHeaders('',0)});}
 export async function changePassword(request,env,actor){const data=await body(request),row=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(actor.id).first();
  await throttle(env,'change:'+actor.id);
  if(!actor.bootstrap && !(typeof data.currentPassword==='string'&&await bcrypt.compare(data.currentPassword,row.password_hash)))throw new UserError('A senha atual não confere.',403);
- if(data.keepCurrent===true){if(actor.bootstrap||!row.must_change_password)throw new UserError('Esta opção está disponível somente no primeiro acesso.');data.password=data.currentPassword;}
- if(row.password_hash&&!row.must_change_password&&await bcrypt.compare(validPassword(data.password),row.password_hash))throw new UserError('Escolha uma senha diferente da atual.');
+ if(data.keepCurrent===true)throw new UserError('Defina uma senha pessoal diferente da senha inicial.');
+ if(row.password_hash&&await bcrypt.compare(validPassword(data.password),row.password_hash))throw new UserError('Escolha uma senha diferente da atual.');
  const hash=await passwordHash(data.password);
  const changed=await env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ? AND password_hash IS ? RETURNING id').bind(hash,new Date().toISOString(),actor.id,row.password_hash).first();
  if(!changed)throw new UserError('Seu acesso mudou. Entre novamente.',409);
  await env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(actor.id).run();
+ await audit(env,actor,'password_changed');
  return sessionResponse(env,await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(actor.id).first());
 }
 // Slot 2 records the last hosted default applied; later administrator edits remain valid.
@@ -83,15 +86,15 @@ async function input(request){const data=await body(request),email=normalizeEmai
  if((!['stock','maintenance','dispatch'].includes(role)&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||!email||email.length>254||!name||name.length>160||!roles.has(role)||consultantName.length>160||userCode.length>60)throw new UserError('Informe nome, e-mail, ID e perfil válidos.');
  if(role==='commercial'&&!consultantName)throw new UserError('Informe o nome do consultor usado nas metas e pedidos.');
  return {email,name,role,consultantName,userCode,active:data.active!==false,password:data.password};}
-async function initialHash(env,password){await ensureDefaultPassword(env);if(password)return passwordHash(password);const setting=await env.DB.prepare('SELECT default_hash FROM auth_settings WHERE id = 1').first();if(!setting)throw new UserError('Defina uma senha inicial ou configure a senha padrão.');return setting.default_hash;}
+async function initialHash(env,password){if(!password)throw new UserError('Defina uma senha temporária individual para este usuário.');const hash=await passwordHash(password);const rows=(await env.DB.prepare('SELECT password_hash FROM app_users WHERE password_hash IS NOT NULL').all()).results||[];for(const row of rows){if(await bcrypt.compare(password,row.password_hash))throw new UserError('Esta senha já está em uso. Defina uma senha temporária exclusiva.');}return hash;}
 export async function createUser(request,env,actor){requireRole(actor,'admin');const user=await input(request),now=new Date().toISOString(),id=crypto.randomUUID(),hash=await initialHash(env,user.password);
  try{await env.DB.prepare('INSERT INTO app_users (id,user_code,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,?,?,?,?)').bind(id,user.userCode||id,user.email,user.name,user.role,user.consultantName||null,hash,user.active?1:0,actor.id,now,now).run();}catch(e){if(String(e).includes('UNIQUE'))throw new UserError('Este e-mail ou ID já está cadastrado.',409);throw e;}
- return publicUser(await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first());}
+ await audit(env,actor,'user_saved',id);return publicUser(await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first());}
 export async function updateUser(request,env,id,actor){requireRole(actor,'admin');const user=await input(request),current=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first();if(!current)throw new UserError('Usuário não encontrado.',404);
  if((id===actor.id||current.email===ownerEmail)&&(user.role!=='admin'||!user.active||user.email!==current.email))throw new UserError('Esta conta precisa manter seu acesso administrativo.');
  try{await env.DB.prepare('UPDATE app_users SET user_code = ?, email = ?, name = ?, role = ?, consultant_name = ?, active = ?, updated_at = ? WHERE id = ?').bind(user.userCode||id,user.email,user.name,user.role,user.consultantName||null,user.active?1:0,new Date().toISOString(),id).run();}catch(e){if(String(e).includes('UNIQUE'))throw new UserError('Este e-mail ou ID já está cadastrado.',409);throw e;}
  if(user.role!==current.role||user.email!==current.email||!user.active)await env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(id).run();
- return publicUser(await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first());}
+ await audit(env,actor,'user_saved',id);return publicUser(await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first());}
 export async function resetPassword(request,env,id,actor){requireRole(actor,'admin');if(id===actor.id)throw new UserError('Use Alterar minha senha na aba Conta.');const row=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first();if(!row)throw new UserError('Usuário não encontrado.',404);const data=await body(request),hash=await initialHash(env,data.password);
- await env.DB.batch([env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').bind(hash,new Date().toISOString(),id),env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(id)]);return {ok:true};}
+ await env.DB.batch([env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').bind(hash,new Date().toISOString(),id),env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(id)]);await audit(env,actor,'password_reset',id);return {ok:true};}
 export async function setDefaultPassword(request,env,actor){requireRole(actor,'admin');await ensureDefaultPassword(env);const data=await body(request),hash=await passwordHash(data.password);await env.DB.prepare('INSERT INTO auth_settings (id,default_hash) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET default_hash = excluded.default_hash').bind(hash).run();return {ok:true};}

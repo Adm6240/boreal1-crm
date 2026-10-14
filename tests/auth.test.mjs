@@ -6,9 +6,9 @@ const initial='Fixture-initial-2026!',personal='Fixture-personal-2026!',reset='F
 const post=(path,data,cookie)=>new Request('https://boreal.test'+path,{method:'POST',headers:{'Content-Type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(data)});
 const get=(path,cookie)=>new Request('https://boreal.test'+path,{headers:cookie?{cookie}:{}});
 const cookie=response=>response.headers.get('set-cookie').split(';')[0];
-async function create(env,role='commercial',name='Nicholas'){const response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email:name.replaceAll(' ','').toLowerCase()+'@example.test',role,consultantName:name,password:initial})}),env);assert.equal(response.status,201,await response.clone().text());return (await response.json()).user;}
-async function signIn(env,user,password=initial){return worker.fetch(post('/api/auth/login',{email:user.email,password}),env);}
-async function activate(env,user){let response=await signIn(env,user);assert.equal(response.status,200);response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,password:personal},cookie(response)),env);assert.equal(response.status,200,await response.clone().text());return cookie(response);}
+async function create(env,role='commercial',name='Nicholas'){const seed=env.sqlite.prepare('SELECT count(*) AS n FROM app_users WHERE password_hash != ?').get('fixture-unused-hash').n?initial+name:initial;const response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email:name.replaceAll(' ','').toLowerCase()+'@example.test',role,consultantName:name,password:seed})}),env);assert.equal(response.status,201,await response.clone().text());return {...(await response.json()).user,fixturePassword:seed};}
+async function signIn(env,user,password=user.fixturePassword||initial){return worker.fetch(post('/api/auth/login',{email:user.email,password}),env);}
+async function activate(env,user){let response=await signIn(env,user);assert.equal(response.status,200);response=await worker.fetch(post('/api/auth/password',{currentPassword:user.fixturePassword||initial,password:personal},cookie(response)),env);assert.equal(response.status,200,await response.clone().text());return cookie(response);}
 test('Email login forces initial password change; reset and deactivation invalidate sessions',async()=>{
  const env=environment(),user=await create(env);assert.ok(user.id);assert.equal(user.mustChangePassword,true);assert.equal(user.passwordHash,undefined);assert.equal(env.sqlite.prepare('SELECT password_hash FROM app_users WHERE id=?').get(user.id).password_hash.startsWith('$2b$12$'),true);
  assert.equal((await signIn(env,user,'wrong')).status,401);let response=await signIn(env,user);const temporary=cookie(response);assert.match(response.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=None; Partitioned/);
@@ -44,18 +44,18 @@ test('Only verified site owner can initialize first administrator; header identi
 test('Default initial password is hashed, user IDs unique, and login attempts are limited',async()=>{
  const env=environment();let response=await worker.fetch(request('/api/users/default-password',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:initial})}),env);assert.equal(response.status,200);
  const data={name:'Default User',email:'default@example.test',role:'commercial',consultantName:'Default User',userCode:'C004'};
- response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),env);assert.equal(response.status,201);assert.equal((await response.json()).user.userCode,'C004');assert.equal((await signIn(env,data)).status,200);
- response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,email:'second@example.test'})}),env);assert.equal(response.status,409);
+ response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),env);assert.equal(response.status,400);response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,password:initial})}),env);assert.equal(response.status,201);assert.equal((await response.json()).user.userCode,'C004');assert.equal((await signIn(env,data)).status,200);
+ response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,email:'second@example.test',password:reset})}),env);assert.equal(response.status,409);
  env.sqlite.prepare('INSERT INTO auth_attempts VALUES (?,?,?)').run('email:'+await (await import('../server/email.mjs')).digest(new TextEncoder().encode('default@example.test')),10,Date.now()+60000);assert.equal((await signIn(env,data)).status,429);
  assert.equal((await worker.fetch(new Request('https://boreal.test/api/auth/login',{method:'POST',headers:{origin:'https://attacker.test','Content-Type':'application/json'},body:JSON.stringify({email:data.email,password:initial})}),env)).status,403);
 });
 
-test('Hosted 11-character default creates users without a typed password and requires first change',async()=>{
+test('Hosted default cannot provision users without an individual temporary password',async()=>{
  const env=environment(),password='Example123@!';
  env.BOREAL_INITIAL_PASSWORD_HASH=await (await import('bcryptjs')).default.hash(password,12);
  const data={name:'Default New',email:'new-default@example.test',role:'commercial',consultantName:'Default New'};
  let response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),env);
- assert.equal(response.status,201,await response.clone().text());
+ assert.equal(response.status,400);response=await worker.fetch(request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,password})}),env);assert.equal(response.status,201);
  const user=(await response.json()).user;response=await signIn(env,user,password);assert.equal(response.status,200);assert.equal((await response.json()).user.mustChangePassword,true);
  response=await worker.fetch(post('/api/auth/password',{currentPassword:password,password:personal},cookie(response)),env);assert.equal(response.status,200);
  response=await worker.fetch(request('/api/users/default-password',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:reset})}),env);assert.equal(response.status,200);
@@ -63,15 +63,15 @@ test('Hosted 11-character default creates users without a typed password and req
  assert.equal(await (await import('bcryptjs')).default.compare(reset,env.sqlite.prepare('SELECT default_hash FROM auth_settings WHERE id=1').get().default_hash),true);
 });
 
- test('First access may retain the verified initial password and logout revokes the session',async()=>{
+ test('First access requires a different personal password and logout revokes the session',async()=>{
  const env=environment(),user=await create(env);let response=await signIn(env,user);const first=cookie(response);
  response=await worker.fetch(post('/api/auth/password',{currentPassword:'wrong',keepCurrent:true},first),env);assert.equal(response.status,403);
- response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,keepCurrent:true},first),env);assert.equal(response.status,200,await response.clone().text());const session=cookie(response);assert.equal((await response.json()).user.mustChangePassword,false);
+ response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,keepCurrent:true},first),env);assert.equal(response.status,400);response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,password:personal},first),env);assert.equal(response.status,200,await response.clone().text());const session=cookie(response);assert.equal((await response.json()).user.mustChangePassword,false);
  assert.equal((await worker.fetch(get('/api/orders/workflow',session),env)).status,200);
  assert.equal((await worker.fetch(get('/api/me',first),env)).status,401);
  response=await worker.fetch(post('/api/auth/logout',{},session),env);assert.equal(response.status,200);assert.match(response.headers.get('set-cookie'),/Partitioned; Max-Age=0/);
  assert.equal((await worker.fetch(get('/api/me',session),env)).status,401);
- assert.equal((await signIn(env,user)).status,200);
+ assert.equal((await signIn(env,user,personal)).status,200);
  });
 
 test('Requested owner recovery is identity-bound, grants admin login once and preserves subsequent passwords',async()=>{
@@ -81,7 +81,7 @@ test('Requested owner recovery is identity-bound, grants admin login once and pr
  assert.equal((await worker.fetch(post('/api/auth/login',{email:'danielle.faria@borealtech.com.br',password:initial}),env)).status,401);
  let response=await worker.fetch(loginRequest(),env);assert.equal(response.status,200,await response.clone().text());const session=cookie(response);const user=(await response.json()).user;assert.equal(user.role,'admin');assert.equal(user.mustChangePassword,false);
  assert.equal((await worker.fetch(get('/api/users',session),env)).status,200);
- response=await worker.fetch(post('/api/auth/password',{currentPassword:initial,password:personal},session),env);assert.equal(response.status,200);
+ response=await worker.fetch(post('/api/auth/password',{currentPassword:user.fixturePassword||initial,password:personal},session),env);assert.equal(response.status,200);
  assert.equal((await worker.fetch(loginRequest(),env)).status,401);
  });
 

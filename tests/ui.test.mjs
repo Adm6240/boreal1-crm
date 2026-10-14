@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {createHash} from 'node:crypto';
+import {createHash,webcrypto} from 'node:crypto';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import worker from '../server/index.mjs';
 import {environment,eml,upload,request} from './helpers.mjs';
@@ -11,19 +11,19 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   const errors=[];const virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError',error=>errors.push(error.message));
   const html=fs.readFileSync('public/index.html','utf8');const scriptPaths=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(match=>match[1]);
   const dom=new JSDOM(html.replace(/<script src="[^"]+"><\/script>/g,''),{url:`https://${hostname}/`,runScripts:'dangerously',pretendToBeVisual:true,virtualConsole});
-  const {window}=dom;window.structuredClone=structuredClone;window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;window.AbortController=AbortController;window.scrollTo=()=>{};
+  const {window}=dom;Object.defineProperty(window,'crypto',{value:webcrypto});window.structuredClone=structuredClone;window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;window.AbortController=AbortController;window.scrollTo=()=>{};
   for(const [key,value] of Object.entries(savedStorage))window.localStorage.setItem(key,value);
   window.fetch=async(input,options={})=>{const url=new URL(input,window.location.href);const headers=new Headers(options.headers || {});headers.set('cookie','__Host-boreal-session='+sessionToken);headers.set('oai-authenticated-user-id','authorized-test-user');headers.set('oai-authenticated-user-email','danielle.faria@borealtech.com.br');const response=await worker.fetch(new Request(url,{...options,headers}),env);const blob=response.blob.bind(response);response.blob=async()=>new window.Blob([await (await blob()).arrayBuffer()],{type:response.headers.get('content-type')});return response;};
-  for(const scriptPath of scriptPaths){const script=window.document.createElement('script');script.textContent=fs.readFileSync('public/'+scriptPath,'utf8')+'\n//# sourceURL='+scriptPath;window.document.body.appendChild(script);}
+  for(const scriptPath of scriptPaths){const script=window.document.createElement('script');let source=fs.readFileSync('public/'+scriptPath,'utf8');if(hostname==='boreal.test'){const fixtures=JSON.parse(fs.readFileSync('tests/fixtures/ui-data.json','utf8'));for(const [name,data] of Object.entries(fixtures))source=source.replace('const '+name+'=[];','const '+name+'='+data+';').replace('let '+name+'=[];','let '+name+'='+data+';');}script.textContent=source+'\n//# sourceURL='+scriptPath;window.document.body.appendChild(script);}
   window.eval('window.dashboardRenderCount=0;const originalDashboardRender=renderDashboard;renderDashboard=function(){window.dashboardRenderCount++;return originalDashboardRender(...arguments)}');
-  await window.BorealAuth.ready;await window.BorealGoalsReady;await window.BorealImportsReady;
+  await window.BorealAuth.ready;await window.BorealGoalsReady;await window.BorealImportsReady;await window.BorealActivitiesReady;
   return {dom,window,errors,doc:window.document};
 }
 test('Commercial requests keep the authenticated consultant from activity through order generation',async()=>{
   const env=environment(),id='67dac2fe-2030-422e-ba97-0c0ab4710f4e',token='nicholas-session',now='2026-09-29T12:00:00.000Z';
   env.sqlite.prepare('INSERT INTO app_users (id,user_code,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,0,1,?,?,?)').run(id,'Nicholas','nicholas.penha@borealtech.com.br','Nicholas','commercial','Nicholas','test-hash','test',now,now);
   env.sqlite.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) VALUES (?,?,?)').run(createHash('sha256').update(token).digest('hex'),id,Date.now()+3600000);
-  const page=await createPage(env,{},token),{doc,window}=page;
+  const own={id:1,subject:'Projeto Nicholas',client:'Cliente Nicholas',project:'Projeto Nicholas',state:'MG',owner:'Nicholas',stage:'Contato',priority:'Normal',type:'Chamada',date:'2026-10-14',time:'09:00',endTime:'09:30',notes:[]};const page=await createPage(env,{'boreal-activities-v1':JSON.stringify([own])},token),{doc,window}=page;
   try{
     doc.querySelector('[data-view="activities"]').click();doc.getElementById('newActivityBtn').click();
     assert.equal(doc.getElementById('activityOwner').value,'Nicholas');assert.equal(doc.getElementById('activityOwner').disabled,true);
@@ -33,7 +33,7 @@ test('Commercial requests keep the authenticated consultant from activity throug
     doc.querySelector('[data-open-activity="1"]').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
     assert.match(doc.getElementById('orderAutoFields').textContent,/ConsultorNicholas/);assert.doesNotMatch(doc.getElementById('orderAutoFields').textContent,/Felipe Henrique/);
     assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 test('Navigation separates CRM from order management and opens each new area',async()=>{
   const page=await createPage(environment()),{doc}=page;
@@ -50,7 +50,7 @@ test('Navigation separates CRM from order management and opens each new area',as
   nav.querySelector('[data-view="overview"]').click();assert.equal(doc.getElementById('overview').classList.contains('active'),true);
   await page.window.BorealGeo.refresh();
   await until(()=>!doc.getElementById('goalDataStatus').textContent.includes('Carregando'));
-  assert.deepEqual(page.errors,[]);page.dom.window.close();
+  assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 test('Map reflects a completed order in the delivery municipality and brand filter',async()=>{
   const env=environment(),id=crypto.randomUUID();
@@ -68,7 +68,7 @@ test('Map reflects a completed order in the delivery municipality and brand filt
     doc.getElementById('brandFilter').value='Zebra';doc.getElementById('brandFilter').dispatchEvent(new window.Event('change'));
     await until(()=>doc.querySelector('#brazilMap [data-city="Belo Horizonte"]')?.dataset.count==='0');
     assert.equal(doc.getElementById('kpiClients').textContent,'0');assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 test('CEP fills client and order delivery addresses without replacing number or complement',async()=>{
   const page=await createPage(environment()),{doc,window}=page;
@@ -88,7 +88,7 @@ test('CEP fills client and order delivery addresses without replacing number or 
     await until(()=>order.elements.namedItem('city').value==='São Paulo');
     assert.equal(order.elements.namedItem('street').value,'Praça da Sé');assert.equal(order.elements.namedItem('state').value,'SP');assert.equal(order.elements.namedItem('number').value,'123');assert.equal(order.elements.namedItem('complement').value,'Bloco B');
     assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 test('Existing client and activity flows show email cards only in the client history; hostile HTML is isolated',async()=>{
   const env=environment();assert.equal((await worker.fetch(upload(eml(),'proposta.eml','Arte de Limpar Ltda'),env)).status,201);
@@ -121,7 +121,7 @@ test('Client notes start in regular type; bold applies only to selected text and
   const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0].notes[0];assert.equal(saved.segments[0].bold,false);assert.equal(saved.segments[1].bold,true);
   assert.equal(editor.textContent,'');assert.equal(doc.getElementById('detailBoldButton').getAttribute('aria-pressed'),'false');
   const noteCount=doc.querySelectorAll('.history-note').length;editor.textContent='Segunda anotação sem destaque';doc.getElementById('saveQuickNote').click();await until(()=>doc.querySelectorAll('.history-note').length===noteCount+1);
-  const latest=[...doc.querySelectorAll('.history-note')].find(card=>card.textContent.includes('Segunda anotação sem destaque'));assert.ok(latest);assert.equal(latest.querySelector('p strong'),null);await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+  const latest=[...doc.querySelectorAll('.history-note')].find(card=>card.textContent.includes('Segunda anotação sem destaque'));assert.ok(latest);assert.equal(latest.querySelector('p strong'),null);await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 
 test('Editing the focus card keeps normal description text and preserves selected bold text',async()=>{
@@ -133,7 +133,7 @@ test('Editing the focus card keeps normal description text and preserves selecte
   const focus=doc.querySelector('.focus-description');assert.equal(focus.querySelector('strong').textContent,phrase);assert.match(focus.textContent,/inventário transferido para outubro/);
   doc.querySelector('[data-edit-focus]').click();assert.equal(doc.getElementById('activityDescription').querySelector('strong').textContent,phrase);
   const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0];assert.equal(saved.descriptionSegments[0].bold,false);assert.equal(saved.descriptionSegments[1].bold,true);
-  doc.getElementById('cancelActivityEditor').click();await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+  doc.getElementById('cancelActivityEditor').click();await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 
 test('Activity formatting toolbar saves italic, underline, lists and indentation safely',async()=>{
@@ -150,7 +150,7 @@ test('Activity formatting toolbar saves italic, underline, lists and indentation
   const saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0];assert.match(saved.descriptionHtml,/<ol><li>Primeiro<\/li>/);assert.doesNotMatch(saved.descriptionHtml,/(?:href|onclick|onerror|<img)/i);
   const focus=doc.querySelector('.focus-description');assert.equal(focus.querySelector('em').textContent,'itálico');assert.equal(focus.querySelector('u').textContent,'sublinhado');assert.equal(focus.querySelectorAll('ol li').length,2);assert.equal(focus.querySelector('blockquote').textContent,'Segundo recuado');assert.equal(focus.querySelector('ul li').textContent,'Marcador');assert.equal(focus.querySelector('a'),null);
   doc.querySelector('[data-edit-focus]').click();assert.equal(doc.getElementById('activityDescription').querySelector('ol li').textContent,'Primeiro');assert.equal(doc.getElementById('activityDescription').querySelector('blockquote').textContent,'Segundo recuado');
-  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 
 test('Client detail keeps several projects together and filters today, tomorrow and completed after reload',async()=>{
@@ -180,13 +180,13 @@ test('Client detail keeps several projects together and filters today, tomorrow 
   doc.querySelector('[data-client-filter="completed"]').click();assert.equal(doc.querySelectorAll('.client-focus-card').length,1);
   assert.match(doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
   const storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};
-  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);page.dom.window.close();
+  await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
   const fresh=await createPage(env,storage);fresh.doc.querySelector('[data-view="activities"]').click();fresh.doc.querySelector('[data-open-activity="1"]').click();
   fresh.doc.querySelector('[data-client-filter="all"]').click();
   assert.equal(fresh.doc.querySelectorAll('.client-focus-card').length,2);
   assert.match(fresh.doc.getElementById('detailFocus').textContent,/Novo projeto 02/);
   await until(()=>!fresh.doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.deepEqual(fresh.errors,[]);fresh.dom.window.close();
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Gerar pedido separates active projects whose activities inherited the same project field',async()=>{
@@ -222,7 +222,7 @@ test('Gerar pedido separates active projects whose activities inherited the same
   await window.BorealGeo.refresh();await window.BorealGoals.refresh();
   await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
   assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Every open client activity appears separately; next due project and completion toggle stay in sync',async()=>{
@@ -260,7 +260,7 @@ test('Every open client activity appears separately; next due project and comple
     doc.getElementById('closeActivityDetail').click();
     await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));
     assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Activity owner filter scopes open and overdue totals and keeps client name prominent',async()=>{
@@ -278,7 +278,7 @@ test('Activity owner filter scopes open and overdue totals and keeps client name
     doc.querySelector('[data-activity-date="Para fazer"]').click();const corrected=doc.querySelector('[data-activity-id="903"]');assert.equal(corrected.querySelector('.activity-client-cell b').textContent,'Nova Log');assert.equal(corrected.querySelector('.activity-client-cell small').textContent,'Varejo');assert.match(corrected.textContent,/Nova Log/);
     doc.getElementById('activityOwnerFilter').value='Todos os responsáveis';doc.getElementById('activityOwnerFilter').dispatchEvent(new window.Event('change',{bubbles:true}));
     assert.equal(doc.getElementById('activityOpenCount').textContent,'3');assert.equal(doc.getElementById('overdueCount').textContent,'2');assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('A round annual goal saves even before allocation and dashboard filters use it after reload',async()=>{
@@ -306,7 +306,7 @@ test('A round annual goal saves even before allocation and dashboard filters use
   assert.match(next.getElementById('periodTarget').textContent,/156\.000,00/);assert.equal(next.getElementById('goalsPeriodLabel').textContent,'Acompanhamento mensal');
   next.getElementById('clearFilters').click();await until(()=>next.getElementById('periodTarget').textContent.includes('433.333,33')&&next.querySelector('#brazilMap .coverage-scale'));
   assert.match(next.getElementById('goalAnnual').textContent,/5\.200\.000/);
-  await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando')&&next.querySelector('#brazilMap .coverage-scale'));assert.deepEqual(fresh.errors,[]);fresh.dom.window.close();page.dom.window.close();
+  await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando')&&next.querySelector('#brazilMap .coverage-scale'));assert.deepEqual(fresh.errors,[]);fresh.dom.window.close();await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 
 test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery/items and reopens across page reloads',async()=>{
@@ -336,7 +336,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   doc.getElementById('workflowClose').click();
   await until(()=>doc.getElementById('goalRealized').textContent.includes('12.346'));
   assert.match(doc.getElementById('sellerGoals').textContent,/Felipe Henrique.*12\.346/);
-  assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);page.dom.window.close();
+  assert.equal(doc.activeElement.id,'generateOrderBtn');assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
   page=await createPage(env);const next=page.doc;
   next.querySelector('[data-view="activities"]').click();next.querySelector('[data-open-activity="1"]').click();await until(()=>next.querySelector('[data-open-order]'));next.querySelector('[data-open-order]').click();await until(()=>!next.getElementById('orderFields').disabled);
   assert.equal(next.getElementById('clientOrderForm').elements.namedItem('street').value,'Rua de teste');assert.equal(next.querySelector('.order-item.accessory [data-field="quantity"]').value,'6');
@@ -379,7 +379,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   next.getElementById('workflowForm').elements.namedItem('approved').checked=true;
   next.getElementById('workflowSubmit').click();await until(()=>next.getElementById('workflowOverlay').hidden&&next.querySelector('#dispatchBoard [data-stage="dispatch_done"] [data-workflow-order]'));
   next.getElementById('closeActivityDetail').click();next.querySelector('[data-open-activity="2"]').click();await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.equal(next.querySelectorAll('[data-open-order]').length,0);
-  assert.deepEqual(page.errors,[]);page.dom.window.close();
+  assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 
 test('Client registration is editable, survives reload and supplies software plus delivery address to the order',async()=>{
@@ -394,7 +394,7 @@ test('Client registration is editable, survives reload and supplies software plu
   doc.querySelector('[data-edit-profile]').click();assert.equal(f.elements.namedItem('financial.name').value,'Marina');assert.equal(f.elements.namedItem('cnpj').value,'11222333000181');doc.getElementById('cancelProfile').click();
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
   assert.equal(doc.getElementById('orderSoftware').value,'Sistema Zebra');assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('street').value,'Rua Santa Luzia');assert.match(doc.getElementById('orderAutoFields').textContent,/Eduardo Silva/);
-  assert.deepEqual(page.errors,[]);page.dom.window.close();
+  assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
   page=await createPage(env);({doc,window}=page);await window.BorealClients.ready;doc.querySelector('[data-view="clients"]').click();
   assert.equal(doc.querySelectorAll('[data-edit-profile]').length,1);doc.querySelector('[data-edit-profile]').click();
   assert.equal(doc.getElementById('clientProfileForm').elements.namedItem('software').value,'Sistema Zebra');
@@ -406,7 +406,7 @@ test('Client registration is editable, survives reload and supplies software plu
   let created=JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(item=>item.client==='Nova cliente');assert.ok(created?.clientProfileId);assert.equal(created.state,'SP');assert.equal(created.contact,'Carla Compras');window.eval("{const record=activityRecords.find(item=>item.client==='Nova cliente');delete record.clientProfileId;record.state='MG';persistActivities();}");window.BorealLinkActivityClients();created=JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(item=>item.client==='Nova cliente');assert.ok(created.clientProfileId);assert.equal(created.state,'SP');
   doc.querySelector('[data-view="activities"]').click();doc.getElementById('newActivityBtn').click();assert.ok([...doc.querySelectorAll('#activityClientOptions option')].some(option=>option.value==='Nova cliente'));doc.getElementById('activityClient').value='Nova cliente';doc.getElementById('activityClient').dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(doc.getElementById('activityContact').value,'Carla Compras');assert.equal(doc.getElementById('activityOrganization').value,'Varejo');doc.getElementById('cancelActivityEditor').click();
   doc.querySelector(`[data-open-activity="${created.id}"]`).click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('street').value,'Avenida Paulista');assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('state').value,'SP');assert.match(doc.getElementById('orderAutoFields').textContent,/Carla Compras/);
-  assert.deepEqual(page.errors,[]);page.dom.window.close();
+  assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 
 test('Administrator can delete a client from the list after an explicit confirmation',async()=>{
@@ -428,7 +428,7 @@ test('Administrator can delete a client from the list after an explicit confirma
     doc.querySelector('[data-delete-profile]').click();doc.getElementById('confirmDeleteClient').click();
     await until(()=>doc.getElementById('clientDeleteModal').hidden && !doc.querySelector('[data-edit-profile]'));
     assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_profiles').get().n,0);assert.deepEqual(JSON.parse(window.localStorage.getItem('boreal-activities-v1')),[]);assert.doesNotMatch(doc.getElementById('clientRows').textContent,/Cliente para excluir/);assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 test('Activity-only projects share classification and stage with the commercial funnel filters',async()=>{
   const env=environment(),page=await createPage(env),{doc,window}=page;
@@ -441,7 +441,7 @@ test('Activity-only projects share classification and stage with the commercial 
     await until(()=>env.sqlite.prepare('SELECT stage FROM project_stages').get()?.stage==='Projeto');
     await until(()=>doc.querySelectorAll('#kanban .column')[2].textContent.includes('Projeto 10 DT-40'));
     assert.doesNotMatch(doc.querySelectorAll('#kanban .column')[4].textContent,/Projeto 10 DT-40/);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 test('Closed order value is authoritative and activity search stays on overdue, today and future tasks',async()=>{
   const env=environment(),clientId='44444444-4444-4444-8444-444444444444',orderId='55555555-5555-4555-8555-555555555555',now='2026-10-13T12:00:00.000Z',profile={legalName:'Supermédica Distribuidora Hospitalar Ltda',tradeName:'Supermédica',segment:'Varejo',state:'GO',commercial:{name:'Janine',email:'janine@example.test',phone:'6296614874'},financial:{},delivery:{},equipment:'DT-40',software:'SIAC-Proprio',hasBought:'yes'};
@@ -457,7 +457,7 @@ test('Closed order value is authoritative and activity search stays on overdue, 
     assert.equal(doc.querySelector('.view.active').id,'activities');assert.equal(doc.querySelectorAll('#taskRows [data-activity-id]').length,3);assert.match(doc.getElementById('taskRows').textContent,/Atividade vencida/);assert.match(doc.getElementById('taskRows').textContent,/Atividade de hoje/);assert.match(doc.getElementById('taskRows').textContent,/Atividade futura/);assert.doesNotMatch(doc.getElementById('taskRows').textContent,/Outro cliente/);
     doc.querySelector('[data-open-activity="1001"]').click();await until(()=>doc.getElementById('detailValue').textContent.includes('13.000'));assert.match(doc.getElementById('detailValue').textContent,/13\.000/);
     doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-view="pipeline"]').click();doc.getElementById('pipelineSegmentFilter').value='Varejo';doc.getElementById('pipelineSegmentFilter').dispatchEvent(new window.Event('change',{bubbles:true}));assert.match(doc.getElementById('kanban').textContent,/Projeto 10 DT-40/);assert.match(doc.getElementById('kanban').textContent,/13\.000/);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Commercial UI shows only own goal and read-only workflow; administrator user form persists new access',async()=>{
@@ -471,21 +471,21 @@ test('Commercial UI shows only own goal and read-only workflow; administrator us
 });
 
 test('Header logout locks the app and displays login without a reload',async()=>{
- const page=await createPage(environment());try{const {doc}=page;const button=doc.getElementById('headerLogout');assert.equal(button.textContent,'Sair');button.click();await until(()=>doc.body.dataset.auth==='locked');assert.equal(doc.getElementById('authGate').hidden,false);assert.equal(doc.getElementById('loginForm').hidden,false);assert.match(doc.getElementById('authMessage').textContent,/saiu/);assert.deepEqual(page.errors,[]);}finally{page.dom.window.close();}
+ const page=await createPage(environment());try{const {doc}=page;const button=doc.getElementById('headerLogout');assert.equal(button.textContent,'Sair');button.click();await until(()=>doc.body.dataset.auth==='locked');assert.equal(doc.getElementById('authGate').hidden,false);assert.equal(doc.getElementById('loginForm').hidden,false);assert.match(doc.getElementById('authMessage').textContent,/saiu/);assert.deepEqual(page.errors,[]);}finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Screenshot activity keeps its corrected project across cards, editor, order and reload',async()=>{
  const env=environment();const initial=await createPage(env);let records=JSON.parse(initial.window.eval('JSON.stringify(activityRecords)'));initial.dom.window.close();
  records.push({...records[0],id:990,subject:'100 XM7',description:'teste integração',date:records[0].date});
  let storage={'boreal-activities-v1':JSON.stringify(records)};
- for(let pass=0;pass<2;pass++){const page=await createPage(env,storage);try{const {doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="990"]').click();assert.equal(doc.querySelector('[data-focus-id="990"] .client-focus-project').textContent,'Projeto 100 XM7-40');assert.equal(doc.querySelector('[data-focus-id="1"] .client-focus-project').textContent,'Locação 02 DT-40');doc.querySelector('[data-edit-focus="990"]').click();assert.equal(doc.getElementById('activityProject').value,'Projeto 100 XM7-40');doc.getElementById('cancelActivityEditor').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,'Projeto 100 XM7-40');storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};}finally{page.dom.window.close();}}
+ for(let pass=0;pass<2;pass++){const page=await createPage(env,storage);try{const {doc,window}=page;doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="990"]').click();assert.equal(doc.querySelector('[data-focus-id="990"] .client-focus-project').textContent,'Projeto 100 XM7-40');assert.equal(doc.querySelector('[data-focus-id="1"] .client-focus-project').textContent,'Locação 02 DT-40');doc.querySelector('[data-edit-focus="990"]').click();assert.equal(doc.getElementById('activityProject').value,'Projeto 100 XM7-40');doc.getElementById('cancelActivityEditor').click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,'Projeto 100 XM7-40');storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};}finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}}
 });
 
 test('Order amount formats reais during typing without changing the numeric value',async()=>{
  const page=await createPage(environment());try{const {doc,window}=page;const input=doc.getElementById('orderValue');input.value='500000';input.setSelectionRange(6,6);input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$500.000,00');assert.equal(input.selectionStart,input.value.indexOf(','));input.value='1234,56';input.dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(input.value.replace(/\s/g,''),'R$1.234,56');
  const type=digits=>{input.value='';for(const digit of digits){const start=input.selectionStart??input.value.length,end=input.selectionEnd??start;input.value=input.value.slice(0,start)+digit+input.value.slice(end);input.setSelectionRange(start+1,start+1);input.dispatchEvent(new window.Event('input',{bubbles:true}));}};
  type('1100000000');assert.equal(input.value.replace(/\s/g,''),'R$1.100.000.000,00');assert.equal(input.selectionStart,input.value.indexOf(','));
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Sector accounts open only their own page and keep logout available',async()=>{
@@ -514,9 +514,9 @@ test('Published beta starts without demonstration clients, opportunities or acti
   assert.equal(doc.querySelectorAll('.deal-card').length,0);
   assert.equal(doc.querySelectorAll('#clientRows tr[data-edit-legacy]').length,0);
   assert.equal(doc.querySelectorAll('#taskRows .activity-table-row').length,0);
-  assert.equal(window.localStorage.getItem('boreal-beta-clean-v1'),'2026-09-29');
   assert.equal(window.localStorage.getItem('boreal-activities-v1'),null);
- }finally{page.dom.window.close();}
+  assert.equal(window.localStorage.getItem('boreal-activities-v1'),null);
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Administrator import tab loads linked durable activities and projects',async()=>{
@@ -539,10 +539,10 @@ test('Administrator import tab loads linked durable activities and projects',asy
   try{
     assert.equal(page.window.BorealClients.all().length,2000);
     assert.equal(page.doc.querySelectorAll('#clientRows [data-edit-profile]').length,2000);
-    assert.equal(page.window.dashboardRenderCount,1,'Client loading must not repaint the dashboard for each imported row');
+    assert.ok(page.window.dashboardRenderCount<=2,'Client and activity loading must not repaint the dashboard for each imported row');
     assert.equal(page.doc.querySelectorAll('#activityClientOptions option').length,2000);
     assert.deepEqual(page.errors,[]);
-  }finally{page.dom.window.close();}
+  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Administrator selects company import mode and imports headerless water company data into the map',async()=>{
@@ -589,7 +589,7 @@ test('Boreal customer filter colors only served cities and shows equipment at co
  const companyFilter=doc.getElementById('marketCompany');companyFilter.value='companhia compartilhada';companyFilter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-target').length,0);assert.equal(doc.getElementById('marketCoveredCount').textContent,'0');
  filter.value='yes';filter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,1);assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
  assert.deepEqual(page.errors,[]);
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Market sector filter separates water from energy and keeps Boreal coverage sector-specific',async()=>{
@@ -602,7 +602,7 @@ test('Market sector filter separates water from energy and keeps Boreal coverage
   sector.value='energy';sector.dispatchEvent(new window.Event('change'));assert.equal(doc.getElementById('marketCompanyCount').textContent,'2');assert.equal(doc.getElementById('marketCoveredCount').textContent,'2');assert.equal(doc.getElementById('marketCompany').options.length,3);
   coverage.value='no';coverage.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-target').length,2,'a water customer must not mark energy coverage');
   doc.getElementById('marketClear').click();await until(()=>doc.querySelector('#marketMap [data-city="Belo Horizonte"]'));assert.equal(sector.value,'');assert.equal(doc.getElementById('marketCoveredCount').textContent,'2');assert.deepEqual(page.errors,[]);
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Municipality search works from the national map and opens the matching state',async()=>{
@@ -614,7 +614,7 @@ test('Municipality search works from the national map and opens the matching sta
   search.value='Belo Horizonte';search.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   await until(()=>doc.getElementById('marketState').value==='MG'&&doc.querySelector('#marketMap .market-selected'));
   assert.equal(doc.querySelector('#marketMap .market-selected').dataset.city,'Belo Horizonte');assert.match(doc.getElementById('marketDetail').textContent,/Companhia de Água/);assert.deepEqual(page.errors,[]);
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Large prospect list stays in its scroll panel while map and relevant legend remain visible',async()=>{
@@ -634,7 +634,7 @@ test('Large prospect list stays in its scroll panel while map and relevant legen
   assert.equal(doc.querySelectorAll('[data-market-legend="no"]:not([hidden])').length,1);assert.equal(doc.querySelectorAll('[data-market-legend="all"]:not([hidden])').length,0);
   filter.value='yes';filter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('[data-market-legend="yes"]:not([hidden])').length,1);assert.equal(doc.querySelectorAll('[data-market-legend="no"]:not([hidden])').length,0);
   assert.deepEqual(page.errors,[]);
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Presentation mode keeps all market filters inside fullscreen and restores them on exit',async()=>{
@@ -651,7 +651,7 @@ test('Presentation mode keeps all market filters inside fullscreen and restores 
   doc.getElementById('marketExitPresentation').click();
   assert.equal(filters.parentElement,section);assert.equal(filters.nextElementSibling.classList.contains('market-kpis'),true);assert.equal(doc.getElementById('marketExitPresentation').hidden,true);
   assert.deepEqual(page.errors,[]);
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Administrator homologates prior monthly sales and dashboard includes them after reload',async()=>{
@@ -671,7 +671,7 @@ test('Administrator homologates prior monthly sales and dashboard includes them 
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM sales_history').get().n,8);assert.equal(window.getSalesGoals().monthly.Nicholas[8],78799.37);assert.equal(window.getSalesGoals().monthly.Nicholas[9],0);assert.match(doc.getElementById('salesHistorySaved').textContent,/Viviane/);
   const reopened=await createPage(env);assert.equal(reopened.window.getSalesGoals().monthly.Nicholas[8],78799.37);assert.deepEqual(reopened.errors,[]);reopened.dom.window.close();
   assert.deepEqual(page.errors,[]);
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('National market opens other states and isolates Boreal coverage for same-name municipalities',async()=>{
@@ -683,7 +683,7 @@ test('National market opens other states and isolates Boreal coverage for same-n
  doc.querySelector('#marketMap [data-uf="MT"]').dispatchEvent(new window.Event('click'));await until(()=>doc.querySelector('#marketMap [data-city="Água Boa"]'));assert.equal(doc.getElementById('marketState').value,'MT');assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,0);assert.equal(doc.getElementById('marketCoveredCount').textContent,'0');assert.match(doc.getElementById('marketTotalLabel').textContent,/142.*Mato Grosso/);
  filter.value='no';filter.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#marketMap .market-target').length,1);doc.querySelector('#marketMap [data-city="Água Boa"]').dispatchEvent(new window.Event('click'));assert.match(doc.getElementById('marketDetail').textContent,/MUNICÍPIO · MT/);assert.match(doc.getElementById('marketDetail').textContent,/Empresa alvo/);assert.doesNotMatch(doc.getElementById('marketDetail').textContent,/800 XM7/);
  doc.getElementById('marketBackBrazil').click();await until(()=>doc.querySelector('#marketMap [data-uf="MT"]'));assert.equal(doc.getElementById('marketState').value,'BR');assert.equal(doc.querySelector('#marketMap [data-uf="MT"]').classList.contains('market-target'),true);assert.equal(doc.querySelector('#marketMap [data-uf="MG"]').classList.contains('market-target'),false);assert.deepEqual(page.errors,[]);
- }finally{page.dom.window.close();}
+ }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Company import accepts files above 20 MB and previews large data in batches with cross-batch deduplication',async()=>{

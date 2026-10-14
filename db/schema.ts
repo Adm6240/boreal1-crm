@@ -148,3 +148,18 @@ export const serviceOrders = sqliteTable('service_orders', {
  payload:text('payload').notNull(), revision:integer('revision').notNull().default(1),
  createdAt:text('created_at').notNull(), updatedAt:text('updated_at').notNull(),
 }, t=>[uniqueIndex('idx_service_request').on(t.requestKey),uniqueIndex('idx_service_active').on(t.activeKey),index('idx_service_serial').on(t.serialKey)]);
+
+export const clientAccess = sqliteTable('client_access', {
+ clientId:text('client_id').notNull().references(()=>historyClients.id),
+ userId:text('user_id').notNull().references(()=>appUsers.id),
+ grantedBy:text('granted_by').notNull(),
+},t=>[uniqueIndex('idx_client_access').on(t.clientId,t.userId)]);
+export const userActivities = sqliteTable('user_activities', {
+ userId:text('user_id').primaryKey().references(()=>appUsers.id),
+ cacheKey:text('cache_key'),
+ payload:text('payload').notNull(),revision:integer('revision').notNull(),updatedAt:text('updated_at').notNull(),
+});
+export const securityEvents = sqliteTable('security_events', {
+ id:integer('id').primaryKey({autoIncrement:true}),actorId:text('actor_id').notNull(),
+ action:text('action').notNull(),target:text('target').notNull(),createdAt:text('created_at').notNull(),
+},t=>[index('idx_security_events_date').on(t.createdAt)]);
