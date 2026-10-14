@@ -8,12 +8,12 @@ export async function allowedClients(env,actor){
  const ids=new Set();const name=identityKey(actor.consultantName);
  const explicit=(await env.DB.prepare('SELECT client_id FROM client_access WHERE user_id=?').bind(actor.id).all()).results||[];
  for(const row of explicit)ids.add(row.client_id);
- const profiles=(await env.DB.prepare('SELECT id,author_id,payload FROM client_profiles').all()).results||[];
- for(const row of profiles){const p=JSON.parse(row.payload);if(row.author_id===actor.id||name&&identityKey(p.consultant)===name)ids.add(row.id);}
- const imports=(await env.DB.prepare("SELECT client_id,payload FROM import_records WHERE client_id IS NOT NULL AND kind IN ('Atividades','Negócios')").all()).results||[];
- for(const row of imports){const p=JSON.parse(row.payload);if(name&&identityKey(p.owner)===name)ids.add(row.client_id);}
- const orders=(await env.DB.prepare('SELECT client_id,payload FROM client_orders').all()).results||[];
- for(const row of orders){const p=JSON.parse(row.payload);if(name&&identityKey(p.snapshot?.consultant)===name)ids.add(row.client_id);}
+ const profiles=(await env.DB.prepare("SELECT id,author_id,json_extract(payload,'$.consultant') AS consultant FROM client_profiles").all()).results||[];
+ for(const row of profiles){if(row.author_id===actor.id||name&&identityKey(row.consultant)===name)ids.add(row.id);}
+ const imports=(await env.DB.prepare("SELECT client_id,json_extract(payload,'$.owner') AS owner FROM import_records WHERE client_id IS NOT NULL AND kind IN ('Atividades','Negócios')").all()).results||[];
+ for(const row of imports){if(name&&identityKey(row.owner)===name)ids.add(row.client_id);}
+ const orders=(await env.DB.prepare("SELECT client_id,json_extract(payload,'$.snapshot.consultant') AS consultant FROM client_orders").all()).results||[];
+ for(const row of orders){if(name&&identityKey(row.consultant)===name)ids.add(row.client_id);}
  return ids;
 }
 export async function requireClient(env,actor,id){if(actor.role==='commercial'&&!(await allowedClients(env,actor)).has(id)){await audit(env,actor,'client_access_denied',id);throw new UserError('Você não tem acesso à carteira deste cliente.',403);}}
