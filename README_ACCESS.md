@@ -4,7 +4,7 @@
 
 - Senhas temporárias individuais são obrigatórias. Novos usuários e redefinições nunca usam a senha padrão compartilhada.
 - No primeiro acesso, é obrigatório escolher uma senha diferente. Não reintroduzir keepCurrent.
-- A migração de segurança encerra sessões anteriores, exige troca pessoal e desativa as três contas genéricas de setor sem excluir históricos. Administradores devem cadastrar pessoas individuais para os setores.
+- A migração de segurança encerra sessões anteriores, exige troca pessoal e desativa as três contas genéricas de setor e outros acessos ainda ligados a hashes compartilhados. A conta proprietária e todos os históricos são preservados. Administradores devem cadastrar pessoas individuais para os setores; contas pessoais bloqueadas precisam de redefinição individual e reativação.
 - Bcrypt custo 12, limite de 72 bytes, sessões opacas de oito horas, cookies Secure/HttpOnly e revogação em alterações relevantes.
 - APIs de dados verificam sessão e conclusão da troca inicial. Mutações verificam Origin quando presente.
 - Consultores acessam somente clientes vinculados às suas atividades importadas, pedidos, cadastros próprios ou autorizações adicionais de administrador. Toda leitura de mensagens, anexos e originais e toda alteração de cliente ou fase verifica essa carteira no servidor.

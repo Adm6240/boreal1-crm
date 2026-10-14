@@ -53,7 +53,8 @@ export async function login(request,env){const data=await body(request);let emai
  // A fixed dummy hash equalizes password checks for unregistered addresses.
  const hash=row?.password_hash||'$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW';
  const correct=await bcrypt.compare(data.password,hash);
- if(!correct||!row?.active||!row.password_hash){await audit(env,null,'login_failure',await hashToken(email));throw new UserError('E-mail, ID ou senha inválidos.',401);}
+ const retired=row?.email!==ownerEmail&&row?.password_hash?await env.DB.prepare('SELECT 1 AS retired WHERE EXISTS (SELECT 1 FROM auth_settings WHERE id IN (1,2) AND default_hash=?) OR (SELECT count(*) FROM app_users WHERE password_hash=?)>1').bind(row.password_hash,row.password_hash).first():null;
+ if(!correct||!row?.active||!row.password_hash||retired){await audit(env,null,'login_failure',await hashToken(email));throw new UserError('E-mail, ID ou senha inválidos.',401);}
  await env.DB.prepare('DELETE FROM auth_attempts WHERE key = ?').bind('email:'+await hashToken(email)).run();
  await audit(env,row,'login_success');
  return sessionResponse(env,row);

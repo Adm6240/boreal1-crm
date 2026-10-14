@@ -93,7 +93,11 @@ test('Sector migration creates ID logins with configured password and restricts 
  assert.equal(env.sqlite.prepare('SELECT count(*) AS n FROM app_users').get().n,4);
  const config=JSON.parse(env.sqlite.prepare('SELECT payload FROM goal_settings').get().payload);assert.deepEqual(config.annual,{'FELIPE HENRIQUE ALMEIDA DE OLIVEIRA':2160000});assert.equal(config.generalTarget,4500000);
  for(const [id,role] of [['Estoque','stock'],['Manutencao','maintenance'],['Expedição','dispatch']]){
-  const response=await worker.fetch(post('/api/auth/login',{email:id,password:initial}),env);assert.equal(response.status,200);const data=await response.clone().json();assert.equal(data.user.role,role);assert.equal(data.user.mustChangePassword,false);const session=cookie(response);
+  assert.equal((await worker.fetch(post('/api/auth/login',{email:id,password:initial}),env)).status,401);
+  const row=env.sqlite.prepare('SELECT id FROM app_users WHERE role=?').get(role),temporary=initial+role;
+  let response=await worker.fetch(request('/api/users/'+row.id+'/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:temporary})}),env);assert.equal(response.status,200);
+  response=await worker.fetch(post('/api/auth/login',{email:id,password:temporary}),env);assert.equal(response.status,200);const data=await response.clone().json();assert.equal(data.user.role,role);assert.equal(data.user.mustChangePassword,true);
+  response=await worker.fetch(post('/api/auth/password',{currentPassword:temporary,password:personal+role},cookie(response)),env);assert.equal(response.status,200);const session=cookie(response);
   assert.equal((await worker.fetch(get('/api/orders/workflow',session),env)).status,200);
   for(const path of ['/api/users','/api/clients','/api/coverage','/api/goals/config','/api/client-history?client=X&state=MG'])assert.equal((await worker.fetch(get(path,session),env)).status,403,path);
   const other=role==='stock'?'dispatch':'stock';assert.equal((await worker.fetch(post('/api/orders/workflow/11111111-1111-4111-8111-111111111111',{module:other},session),env)).status,403);

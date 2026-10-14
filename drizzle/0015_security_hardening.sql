@@ -31,3 +31,6 @@ DELETE FROM app_sessions WHERE user_id IN (SELECT id FROM app_users WHERE must_c
 
 --> statement-breakpoint
 UPDATE app_users SET active=0 WHERE id IN ('0cf93b80-41db-4222-a474-bf50cf467f29','1aa1d34e-795f-447d-8b15-20522571ea5d','83ed3776-f970-4e55-bb53-e915c742a0db') AND email NOT LIKE '%@%';
+
+--> statement-breakpoint
+UPDATE app_users SET active=0 WHERE email <> 'danielle.faria@borealtech.com.br' AND password_hash IS NOT NULL AND (password_hash IN (SELECT default_hash FROM auth_settings WHERE id IN (1,2)) OR (SELECT COUNT(*) FROM app_users shared WHERE shared.password_hash=app_users.password_hash)>1);
