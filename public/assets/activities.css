@@ -45,7 +45,7 @@
 .client-activity-filters button{border:1px solid #dce5f1;background:#fff;color:#465a72;border-radius:18px;padding:7px 13px;font-size:12px;cursor:pointer}
 .client-activity-filters button.active{background:#e8f1ff;border-color:#1769e0;color:#115ab5;font-weight:700}
 .client-focus-card{grid-template-columns:26px minmax(0,1fr) auto;align-items:start;padding:13px 15px}
-.client-focus-card.selected{border-color:#8cb5f2;box-shadow:0 0 0 1px #c9defa}
+.client-focus-card{cursor:pointer;transition:border-color .16s ease,box-shadow .16s ease,background .16s ease}.client-focus-card:hover{border-color:#8cb5f2;background:#fbfdff}.client-focus-card:focus-visible{outline:3px solid #1769e0;outline-offset:2px}.client-focus-card.selected{border-color:#3d86e5;box-shadow:0 0 0 2px #c9defa;background:#f8fbff}
 .client-focus-card.is-complete{background:#f8fafc}
 .client-focus-card .activity-check{height:20px;width:20px;margin-top:5px;border:1px solid #b8c6d8;border-radius:50%;background:#fff;cursor:pointer}
 .client-focus-card .activity-check.checked{background:#238a50;border-color:#238a50}
