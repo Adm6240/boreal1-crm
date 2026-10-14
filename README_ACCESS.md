@@ -26,3 +26,5 @@ O código não configura MFA nem a política de backup/restauração de D1 e R2.
 ## Verificação
 
 Executar build e testes antes de publicar. Cenários de segurança cobrem acessos cruzados, autorização administrativa, proteção de arquivos, atividades pessoais, conflitos de revisão, remoção de exemplos públicos, cabeçalhos, versões de dependências e migrações. Usar apenas dados fictícios nas verificações.
+
+O conector de impressão USB usa exclusivamente http://127.0.0.1:19183, origem exata e token aleatório local. CSP permite somente esse destino de loopback. O código de conexão fica em memória da aba e não é guardado em sessionStorage; após novo login, informar novamente o código do conector.
