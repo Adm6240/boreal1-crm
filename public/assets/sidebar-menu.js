@@ -5,6 +5,6 @@
  function apply(){document.body.dataset.menuExpanded=String(expanded);toggle.setAttribute('aria-expanded',String(expanded));toggle.title=expanded?'Recolher menu':'Expandir menu';toggle.querySelector('b').textContent=expanded?'«':'»';toggle.querySelector('span').textContent=expanded?'Recolher':'Expandir';scrim.hidden=!expanded;try{localStorage.setItem('boreal-sidebar-expanded',String(expanded));}catch{}}
  toggle.onclick=()=>{expanded=!expanded;apply();};scrim.onclick=()=>{expanded=false;apply();toggle.focus();};
  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&expanded&&document.activeElement?.closest('.sidebar')){expanded=false;apply();toggle.focus();}});
- document.addEventListener('boreal:view',()=>{if(expanded&&window.matchMedia?.('(max-width:760px)').matches){expanded=false;apply();}});
+ document.addEventListener('boreal:view',event=>{document.querySelectorAll('[data-operation-jump]').forEach(button=>{const active=button.dataset.operationJump===event.detail;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});if(expanded&&window.matchMedia?.('(max-width:760px)').matches){expanded=false;apply();}});
  apply();
 })();
