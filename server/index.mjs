@@ -1,3 +1,4 @@
+import {maintenanceApi} from './maintenance.mjs';
 import {salesHistory,previewSalesHistory,applySalesHistory} from './sales-history.mjs';
 import {importBody,planImport,applyImport,importHistory,importedData,updateImported} from './imports.mjs';
 import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from './market-analysis.mjs';
@@ -62,6 +63,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/auth/password' && request.method==='POST')return changePassword(request,env,auth);
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:auth});
   if(auth.mustChangePassword)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
+  if(url.pathname==='/api/maintenance'||url.pathname.startsWith('/api/maintenance/'))return json(await maintenanceApi(request,env,url,auth));
   if(url.pathname==='/api/users/default-password' && request.method==='PUT')return json(await setDefaultPassword(request,env,auth));
   const resetMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/password$/);
   if(resetMatch && request.method==='POST')return json(await resetPassword(request,env,resetMatch[1],auth));
@@ -88,7 +90,7 @@ async function api(request,env,url){
   if(importedMatch && request.method==='PUT')return json(await updateImported(env,Number(importedMatch[1]),await importBody(request),auth));
   const cepMatch=url.pathname.match(/^\/api\/cep\/([0-9]{8})$/);
   if(cepMatch && request.method==='GET'){
-    requireRole(auth,'admin','coordinator','commercial');
+    requireRole(auth,'admin','coordinator','commercial','dispatch','maintenance','stock');
     let response;
     try{response=await fetch(`https://viacep.com.br/ws/${cepMatch[1]}/json/`,{signal:AbortSignal.timeout(6000)});}catch{throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);}
     if(!response.ok)throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);

@@ -136,3 +136,15 @@ export const salesHistory = sqliteTable('sales_history', {
 export const projectStages = sqliteTable('project_stages', {
  clientId:text('client_id').notNull().references(()=>historyClients.id),projectKey:text('project_key').notNull(),projectName:text('project_name').notNull(),stage:text('stage').notNull(),source:text('source').notNull(),revision:integer('revision').notNull().default(1),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
 }, t=>[uniqueIndex('idx_project_stages_project').on(t.clientId,t.projectKey),index('idx_project_stages_stage').on(t.stage)]);
+
+export const serviceEquipment = sqliteTable('service_equipment', {
+ id:text('id').primaryKey(), serialKey:text('serial_key').notNull(), serial:text('serial').notNull(),
+ orderId:text('order_id').references(()=>clientOrders.id), clientId:text('client_id').references(()=>historyClients.id),
+ payload:text('payload').notNull(), createdAt:text('created_at').notNull(),
+}, t=>[uniqueIndex('idx_service_equipment_serial').on(t.serialKey)]);
+export const serviceOrders = sqliteTable('service_orders', {
+ id:integer('id').primaryKey({autoIncrement:true}), requestKey:text('request_key').notNull(),
+ serialKey:text('serial_key').notNull(), status:text('status').notNull(), activeKey:text('active_key'),
+ payload:text('payload').notNull(), revision:integer('revision').notNull().default(1),
+ createdAt:text('created_at').notNull(), updatedAt:text('updated_at').notNull(),
+}, t=>[uniqueIndex('idx_service_request').on(t.requestKey),uniqueIndex('idx_service_active').on(t.activeKey),index('idx_service_serial').on(t.serialKey)]);

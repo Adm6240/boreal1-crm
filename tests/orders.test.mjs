@@ -92,7 +92,7 @@ test('A generated order moves across Stock, Maintenance and Dispatch with one sh
   const initial=await (await worker.fetch(request('/api/orders/workflow'),env)).json();
   assert.equal(initial.orders.length,1);assert.equal(initial.orders[0].status,'awaiting_setup');
   assert.equal((await move({module:'stock',action:'maintenance_finish',revision:1,configurationNotes:'Teste'})).status,403);
-  assert.equal((await move({module:'stock',action:'stock_intake',revision:1,orderRef:'PED 100/2026',available:false})).status,200);
+  assert.equal((await move({module:'stock',action:'stock_intake',revision:1,orderRef:'PED 100/2026',available:false,warrantyMonths:36,saleAt:'2026-09-24'})).status,200);
   let current=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.equal(current.orders[0].status,'awaiting_goods');assert.equal(current.orders[0].number,'PED 100/2026');
   const second={...payload(),id:crypto.randomUUID(),snapshot:{...payload().snapshot,project:'Outro projeto'}};await save(env,second);
   const duplicate=await move({module:'stock',action:'stock_arrived',revision:1});assert.equal(duplicate.status,409);
@@ -108,7 +108,7 @@ test('A generated order moves across Stock, Maintenance and Dispatch with one sh
   const forDispatch=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.deepEqual(forDispatch.orders.find(order=>order.id===body.id).workflow.technicians,['Daniel','Vitor']);
   assert.equal((await move({module:'dispatch',action:'dispatch',revision:5,approved:true,dispatchAt:'2026-09-25'})).status,409);
   assert.equal((await move({module:'dispatch',action:'dispatch_prepare',revision:5})).status,200);
-  const base={module:'dispatch',action:'dispatch_save',revision:6,documentType:'invoice',invoiceNumber:'NF-1234',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,serialNotes:'Série conferida no lote A'};
+  const base={module:'dispatch',action:'dispatch_save',revision:6,documentType:'invoice',invoiceNumber:'NF-1234',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,equipmentSerials:[{itemIndex:0,serial:'S100'},{itemIndex:0,serial:'S101'}],serialNotes:'Série conferida no lote A'};
   for(const bad of [{documentType:'outro'},{invoiceNumber:''},{carrier:'Táxi'},{carrierName:''},{volumeCount:0},{serialChecked:null}]){
     assert.equal((await move({...base,...bad})).status,400);
   }

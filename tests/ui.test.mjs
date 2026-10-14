@@ -349,6 +349,8 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   next.querySelector('[data-view="stock"]').click();await until(()=>next.querySelector('#stockBoard [data-stage="awaiting_setup"] [data-workflow-order]'));
   next.querySelector('#stockBoard [data-stage="awaiting_setup"] [data-workflow-order]').click();
   next.getElementById('workflowForm').elements.namedItem('orderRef').value='PED 88/2026';
+  next.getElementById('workflowForm').elements.namedItem('warrantyMonths').value='36';
+  next.getElementById('workflowForm').elements.namedItem('saleAt').value='2026-10-14';
   next.querySelector('input[name="available"][value="yes"]').checked=true;next.getElementById('workflowSubmit').click();
   await until(()=>next.getElementById('workflowOverlay').hidden&&next.querySelector('#stockBoard [data-stage="maintenance"] [data-workflow-order]'));
   next.querySelector('[data-view="maintenance"]').click();await until(()=>next.querySelector('#maintenanceBoard [data-stage="maintenance"] [data-workflow-order]'));
@@ -369,6 +371,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   const shippingForm=next.getElementById('workflowForm');shippingForm.elements.namedItem('documentType').value='invoice';
   shippingForm.elements.namedItem('documentType').dispatchEvent(new page.window.Event('change',{bubbles:true}));
   shippingForm.elements.namedItem('invoiceNumber').value='NF 54321';shippingForm.elements.namedItem('carrier').value='Correios';
+  shippingForm.elements.namedItem('equipmentSerials_0').value='UI-S001\nUI-S002\nUI-S003';
   shippingForm.elements.namedItem('volumeCount').value='2';next.querySelector('input[name="serialChecked"][value="yes"]').checked=true;
   next.getElementById('workflowSubmit').click();await until(()=>next.getElementById('workflowOverlay').hidden&&next.querySelector('#dispatchBoard [data-stage="dispatch_preparing"] .order-ticket small'));
   next.querySelector('#dispatchBoard [data-stage="dispatch_preparing"] [data-workflow-order]').click();assert.match(next.getElementById('workflowBody').textContent,/NF 54321 · Correios · 2 volumes/);

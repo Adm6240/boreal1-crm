@@ -1,5 +1,6 @@
 import {UserError,limitedBody} from './email.mjs';
 import {orderData} from './orders.mjs';
+import {normalizeSerial, validateSerials, equipmentStatements} from './maintenance.mjs';
 import {setProjectStage} from './project-stages.mjs';
 
 const steps={
@@ -24,12 +25,12 @@ export async function listWorkflowOrders(env){
 
 export async function advanceWorkflow(request,env,id,user){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);
-  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,8192)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,262144)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
   if(!body||typeof body!=='object'||!Number.isSafeInteger(body.revision))throw new UserError('Reabra o pedido antes de movimentá-lo.');
-  const step=steps[body.action];if(!step||body.module!==step.module)throw new UserError('Ação indisponível para este setor.',403);
+  const step=body.action==='stock_warranty'?{module:'stock',from:null,to:null,label:'Garantia e data de venda cadastradas'}:steps[body.action];if(!step||body.module!==step.module)throw new UserError('Ação indisponível para este setor.',403);
   const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id = ?').bind(id).first();
   if(!row)throw new UserError('Pedido não encontrado.',404);
-  if(row.status!==step.from||row.revision!==body.revision)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
+  if((step.from&&row.status!==step.from)||row.revision!==body.revision)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   const workflow=JSON.parse(row.workflow||'{}'),now=new Date().toISOString();let orderRef=row.order_ref,details={};
   if(body.action==='stock_intake'){
     if(typeof body.available!=='boolean')throw new UserError('Informe se há mercadoria disponível.');
@@ -37,7 +38,15 @@ export async function advanceWorkflow(request,env,id,user){
     if(!/^[\p{L}\p{N}][\p{L}\p{N} ._/-]{0,79}$/u.test(orderRef))throw new UserError('Informe o número do pedido (até 80 caracteres).');
     const duplicate=await env.DB.prepare('SELECT id FROM client_orders WHERE order_ref = ? AND id != ?').bind(orderRef,id).first();
     if(duplicate)throw new UserError('Este número já pertence a outro pedido.',409);
-    details={available:body.available,orderRef};
+    if(!Number.isSafeInteger(body.warrantyMonths)||body.warrantyMonths<0||body.warrantyMonths>120)throw new UserError('Informe a garantia do projeto de 0 a 120 meses.');
+    workflow.warrantyMonths=body.warrantyMonths;workflow.saleAt=date(body.saleAt,'data de venda');
+    details={available:body.available,orderRef,warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
+  }
+  if(body.action==='stock_warranty'){
+    if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já enviado; dados históricos exigem revisão administrativa.');
+    if(workflow.warrantyMonths!=null)throw new UserError('Garantia já cadastrada.');
+    if(!Number.isSafeInteger(body.warrantyMonths)||body.warrantyMonths<0||body.warrantyMonths>120)throw new UserError('Informe garantia de 0 a 120 meses.');
+    workflow.warrantyMonths=body.warrantyMonths;workflow.saleAt=date(body.saleAt,'data de venda');details={warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
   }
   if(body.action==='maintenance_start'){
     if(!Array.isArray(body.technicians)||body.technicians.length<1||body.technicians.length>technicians.size||new Set(body.technicians).size!==body.technicians.length||body.technicians.some(name=>!technicians.has(name)))throw new UserError('Selecione um ou mais técnicos da Manutenção.');
@@ -61,23 +70,28 @@ export async function advanceWorkflow(request,env,id,user){
     if(typeof body.serialChecked!=='boolean')throw new UserError('Informe se os números de série foram retirados e conferidos.');
     const serialNotes=typeof body.serialNotes==='string'?body.serialNotes.trim():'';
     if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
-    workflow.shipping={documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    const equipmentSerials=validateSerials(body.equipmentSerials,JSON.parse(row.payload).items);
+    for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior&&prior.order_id!==id)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
+    workflow.shipping={equipmentSerials,documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked};
   }
   if(body.action==='dispatch'){
     if(!workflow.shipping?.documentType||!workflow.shipping?.carrier||!workflow.shipping?.volumeCount||workflow.shipping?.serialChecked!==true)throw new UserError('Complete o preparo e confirme os números de série antes do envio.');
     if(body.approved!==true)throw new UserError('Confirme o despacho do pedido.');
-    workflow.dispatchAt=date(body.dispatchAt,'data de despacho');details={dispatchAt:workflow.dispatchAt};
+    validateSerials(workflow.shipping.equipmentSerials,JSON.parse(row.payload).items);
+    if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
+    workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
   }
   if(body.action==='stock_complete'){
     workflow.receivedAt=date(body.receivedAt,'data de recebimento');
     if(workflow.receivedAt<workflow.dispatchAt)throw new UserError('O recebimento não pode ser anterior ao despacho.');
     details={receivedAt:workflow.receivedAt};
   }
-  const status=typeof step.to==='function'?step.to(body):step.to;
+  const status=typeof step.to==='function'?step.to(body):(step.to||row.status);workflow.mutationKey=crypto.randomUUID();
   workflow.events=[...(workflow.events||[]),{action:body.action,label:step.label,status,at:now,by:user,...details}];
   let updated;
-  try{updated=await env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision).first();}
+  try{const update=env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
+    if(body.action==='dispatch'){const results=await env.DB.batch([update,...equipmentStatements(env,row,workflow,now)]);updated=results[0].results?.[0];}else updated=await update.first();}
   catch(error){if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
   if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   if(status==='completed'){
