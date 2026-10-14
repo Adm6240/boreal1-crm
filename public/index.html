@@ -174,8 +174,19 @@
   </section>
 
   <section id="maintenance" class="view order-area">
-    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Manutenção</h1><p>Configuração de pedidos novos</p></div></div>
-    <p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p><div class="kanban order-board maintenance-board" id="maintenanceBoard"></div>
+    <div class="title-row"><div><p class="eyebrow">OPERAÇÃO</p><h1>Manutenção</h1></div></div>
+    <div class="operation-tabs" role="group" aria-label="Seções de Manutenção">
+      <button type="button" data-operation-tab="orders" data-operation-area="maintenance" aria-pressed="true" class="active">Gerenciador de Pedidos</button>
+      <button type="button" data-operation-tab="aftersales" data-operation-area="maintenance" aria-pressed="false">Pós-venda</button>
+    </div>
+    <div id="maintenanceOrdersSection" data-operation-panel="orders">
+      <div class="operation-toolbar"><div><h2>Gerenciador de Pedidos</h2><p>Pedidos encaminhados pelos consultores</p></div><div role="group" aria-label="Visualização dos pedidos"><button type="button" class="secondary" data-operation-layout="board" data-operation-area="maintenance" aria-pressed="true">Quadro</button><button type="button" class="secondary" data-operation-layout="list" data-operation-area="maintenance" aria-pressed="false">Lista</button></div></div>
+      <div class="operation-filters"><label>Pesquisar pedido<input data-order-search="maintenance" placeholder="Pedido, cliente, projeto ou equipamento"></label><label>Etapa<select data-order-status="maintenance"><option value="">Todas as etapas</option></select></label></div>
+      <p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p>
+      <div class="kanban order-board maintenance-board" id="maintenanceBoard"></div>
+      <div class="operation-list" id="maintenanceList" hidden></div>
+    </div>
+    <div id="maintenanceAftersalesSection" data-operation-panel="aftersales" hidden></div>
   </section>
 
   <section id="accounting" class="view order-area">
@@ -184,8 +195,19 @@
   </section>
 
   <section id="dispatch" class="view order-area">
-    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Expedição</h1></div></div>
-    <p class="flow-status" id="dispatchStatus" role="status" aria-live="polite"></p><div class="kanban order-board dispatch-board" id="dispatchBoard"></div>
+    <div class="title-row"><div><p class="eyebrow">OPERAÇÃO</p><h1>Expedição</h1></div></div>
+    <div class="operation-tabs" role="group" aria-label="Seções de Expedição">
+      <button type="button" data-operation-tab="orders" data-operation-area="dispatch" aria-pressed="true" class="active">Gerenciador de Pedidos</button>
+      <button type="button" data-operation-tab="aftersales" data-operation-area="dispatch" aria-pressed="false">Pós-venda</button>
+    </div>
+    <div id="dispatchOrdersSection" data-operation-panel="orders">
+      <div class="operation-toolbar"><div><h2>Gerenciador de Pedidos</h2><p>Pedidos encaminhados pelos consultores</p></div><div role="group" aria-label="Visualização dos pedidos"><button type="button" class="secondary" data-operation-layout="board" data-operation-area="dispatch" aria-pressed="true">Quadro</button><button type="button" class="secondary" data-operation-layout="list" data-operation-area="dispatch" aria-pressed="false">Lista</button></div></div>
+      <div class="operation-filters"><label>Pesquisar pedido<input data-order-search="dispatch" placeholder="Pedido, cliente, projeto ou equipamento"></label><label>Etapa<select data-order-status="dispatch"><option value="">Todas as etapas</option></select></label></div>
+      <p class="flow-status" id="dispatchStatus" role="status" aria-live="polite"></p>
+      <div class="kanban order-board dispatch-board" id="dispatchBoard"></div>
+      <div class="operation-list" id="dispatchList" hidden></div>
+    </div>
+    <div id="dispatchAftersalesSection" data-operation-panel="aftersales" hidden></div>
   </section>
 
   <section id="settings" class="view">

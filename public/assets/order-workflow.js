@@ -22,19 +22,29 @@
     const shipping=order.workflow?.shipping,shippingLine=shipping?`<small>${shipping.documentType==='invoice'?`NF ${escape(shipping.invoiceNumber)}`:'Declaração de conteúdo'} · ${escape(shipping.carrier)} · ${shipping.volumeCount} ${shipping.volumeCount===1?'volume':'volumes'}</small>`:'';
     return `<button type="button" class="order-ticket" data-workflow-order="${escape(order.id)}"><span class="order-ticket-ref">${escape(heading)}</span><strong>${escape(order.snapshot.client)}</strong><span class="order-ticket-items">${escape(equipment(order))}</span>${team}${shippingLine}${when?`<small>${escape(when)}</small>`:''}</button>`;
   }
+
+  const operationState={};
+  const allowed=area=>area==='maintenance'?['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing','dispatched','completed']:['dispatch_pending','dispatch_preparing','dispatched','completed'];
+  function filteredOrders(area){const q=(document.querySelector(`[data-order-search="${area}"]`)?.value||'').trim().toLocaleLowerCase('pt-BR'),status=document.querySelector(`[data-order-status="${area}"]`)?.value;return orders.filter(o=>allowed(area).includes(o.status)&&(!status||o.status===status)&&[o.number,o.snapshot.client,o.snapshot.project,equipment(o)].join(' ').toLocaleLowerCase('pt-BR').includes(q));}
+  function applyOperation(area){const state=operationState[area];if(!state)return;el(area+'OrdersSection').hidden=state.tab!=='orders';el(area+'AftersalesSection').hidden=state.tab!=='aftersales';el(area+'Board').hidden=state.layout==='list';el(area+'List').hidden=state.layout!=='list';document.querySelectorAll(`[data-operation-area="${area}"]`).forEach(b=>{const active=b.dataset.operationTab?b.dataset.operationTab===state.tab:b.dataset.operationLayout===state.layout;b.setAttribute('aria-pressed',String(active));b.classList.toggle('active',active);});try{localStorage.setItem('boreal-operation-'+area,JSON.stringify(state));}catch{}}
+  for(const area of ['maintenance','dispatch']){if(!el(area+'OrdersSection'))continue;let saved;try{saved=JSON.parse(localStorage.getItem('boreal-operation-'+area)||'{}');}catch{saved={};}operationState[area]={tab:saved.tab==='aftersales'?'aftersales':'orders',layout:saved.layout==='list'?'list':'board'};const select=document.querySelector(`[data-order-status="${area}"]`);select.innerHTML='<option value="">Todas as etapas</option>'+stages.filter(([s])=>allowed(area).includes(s)).map(([s,l])=>`<option value="${s}">${l}</option>`).join('');document.querySelectorAll(`[data-order-search="${area}"],[data-order-status="${area}"]`).forEach(n=>n.addEventListener('input',render));applyOperation(area);}
+  document.addEventListener('click',event=>{const b=event.target.closest('[data-operation-area]');if(!b)return;const area=b.dataset.operationArea;if(b.dataset.operationTab)operationState[area].tab=b.dataset.operationTab;if(b.dataset.operationLayout)operationState[area].layout=b.dataset.operationLayout;applyOperation(area);});
+  function renderOrderList(area){const target=el(area+'List');if(!target)return;const list=filteredOrders(area);target.innerHTML=`<table class="operation-table"><thead><tr><th>Pedido</th><th>Cliente / projeto</th><th>Equipamentos</th><th>Etapa</th><th>Técnicos</th><th>Despacho</th></tr></thead><tbody>${list.map(o=>`<tr><td><button type="button" data-workflow-order="${escape(o.id)}">${escape(o.orderRef||'Sem número')}</button></td><td>${escape(o.snapshot.client)}<small>${escape(o.snapshot.project)}</small></td><td>${escape(equipment(o))}</td><td>${escape(statusLabel(o))}</td><td>${escape(o.workflow.technicians?.join(', ')||'—')}</td><td>${date(o.workflow.dispatchAt)}</td></tr>`).join('')||'<tr><td colspan="6">Nenhum pedido encontrado.</td></tr>'}</tbody></table>`;}
+
   function render(){
+    for(const area of ['maintenance','dispatch'])renderOrderList(area);
     el('stockBoard').innerHTML=stages.map(([status,label])=>{
       const list=orders.filter(order=>order.status===status);
       return `<section class="column order-column" data-stage="${status}"><div class="column-head"><b>${label} <span>${list.length}</span></b></div>${list.length?list.map(ticket).join(''):'<div class="pipeline-empty"><b>Nenhum pedido</b><span>Os pedidos desta etapa aparecerão aqui.</span></div>'}</section>`;
     }).join('');
     el('maintenanceBoard').innerHTML=maintenanceStages.map(([status,label])=>{
-      const list=orders.filter(order=>status==='maintenance_done'?['dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status):order.status===status);
+      const list=filteredOrders('maintenance').filter(order=>status==='maintenance_done'?['dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status):order.status===status);
       return `<section class="column order-column" data-stage="${status}"><div class="column-head"><b>${label} <span>${list.length}</span></b></div>${list.length?list.map(ticket).join(''):'<div class="pipeline-empty"><b>Nenhum pedido</b><span>Os pedidos desta etapa aparecerão aqui.</span></div>'}</section>`;
     }).join('');
     const waiting=orders.filter(order=>order.status==='maintenance').length,progress=orders.filter(order=>order.status==='maintenance_in_progress').length;
     el('maintenanceStatus').textContent=`${waiting} ${waiting===1?'pedido aguardando':'pedidos aguardando'} · ${progress} em execução`;
     el('dispatchBoard').innerHTML=dispatchStages.map(([status,label])=>{
-      const list=orders.filter(order=>status==='dispatch_done'?['dispatched','completed'].includes(order.status):order.status===status);
+      const list=filteredOrders('dispatch').filter(order=>status==='dispatch_done'?['dispatched','completed'].includes(order.status):order.status===status);
       return `<section class="column order-column" data-stage="${status}"><div class="column-head"><b>${label} <span>${list.length}</span></b></div>${list.length?list.map(ticket).join(''):'<div class="pipeline-empty"><b>Nenhum pedido</b><span>Os pedidos desta etapa aparecerão aqui.</span></div>'}</section>`;
     }).join('');
     const waitingDispatch=orders.filter(order=>order.status==='dispatch_pending').length,preparing=orders.filter(order=>order.status==='dispatch_preparing').length;
