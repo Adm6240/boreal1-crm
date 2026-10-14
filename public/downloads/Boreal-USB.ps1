@@ -1,4 +1,4 @@
-﻿# Boreal Workstation - local USB label connector, Windows PowerShell 5.1+
+﻿# Boreal Workstation - local Zebra label connector (USB / Bluetooth Windows queue), Windows PowerShell 5.1+
 # No installation, administrator account, scheduled task or firewall change.
 $ErrorActionPreference = 'Stop'
 $BorealOrigin = 'https://boreal-workstation.danielle-faria141475.chatgpt.site'
@@ -22,13 +22,13 @@ public static class BorealRawPrinter {
 }
 '@
 function Get-BorealPrinters {
- @((Get-CimInstance Win32_Printer) | Where-Object { $_.Name -match 'RW[ -]?420' -and $_.PortName -match '^USB' } | ForEach-Object { [ordered]@{name=$_.Name;port=$_.PortName} })
+ @((Get-CimInstance Win32_Printer) | Where-Object { (($_.Name -match 'RW[ -]?420' -or $_.DriverName -match 'RW[ -]?420') -and $_.PortName -match '^USB') -or (($_.Name -match 'ZQ[ -]?520' -or $_.DriverName -match 'ZQ[ -]?520') -and $_.PortName -match '^(COM[0-9]+:?$|USB)') } | ForEach-Object { [ordered]@{name=$_.Name;port=$_.PortName} })
 }
 $BorealJobs = @{}
 $BorealListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback,$BorealPort)
 try { $BorealListener.Start() } catch { Write-Host 'Porta ocupada. Feche outro conector Boreal antes de iniciar.'; Read-Host 'Enter para fechar'; exit 1 }
-Write-Host 'Conector Boreal USB em funcionamento. Mantenha esta janela aberta.'
-Write-Host 'No CRM, abra Expedição > Pós-venda > OS > Imprimir etiqueta > Configurar USB.'
+Write-Host 'Conector Boreal Zebra em funcionamento. Mantenha esta janela aberta.'
+Write-Host 'No CRM, abra Expedição > Pós-venda > OS > Imprimir etiqueta > Configurar impressao.'
 Write-Host ('Codigo de conexao (copie para o CRM): ' + $BorealToken)
 Write-Host 'Feche esta janela para interromper o conector.'
 try {
@@ -58,13 +58,13 @@ try {
      if($BorealJobs.ContainsKey([string]$BorealData.jobId)){
       $BorealPrevious=$BorealJobs[[string]$BorealData.jobId];if($BorealPrevious.os -ne $BorealData.os -or $BorealPrevious.printer -ne $BorealData.printer){throw 'Identificador ja utilizado.'};$BorealResponse=$BorealPrevious.response
      }else{
-      $BorealPrinter=@(Get-BorealPrinters | Where-Object {$_.name -ceq [string]$BorealData.printer});if($BorealPrinter.Count -ne 1){throw 'RW-420 USB nao encontrada na fila do Windows.'}
+      $BorealPrinter=@(Get-BorealPrinters | Where-Object {$_.name -ceq [string]$BorealData.printer});if($BorealPrinter.Count -ne 1){throw 'Impressora nao encontrada. Configure a ZQ-520 na porta COM Bluetooth ou a RW-420 USB no Windows.'}
       $BorealDigits=[string]$BorealData.os;$BorealBarcodeWidth=(11*(3+$BorealDigits.Length/2)+13)*2;$BorealX=[int]((240-$BorealBarcodeWidth)/2)
       $BorealZpl="^XA^PW240^LL120^LH0,0^BY2^FO$BorealX,8^BCN,55,N,N,N^FD>;$BorealDigits^FS^FO0,74^A0N,22,18^FB240,1,0,C,0^FD$BorealDigits^FS^PQ1^XZ"
       # Record before spooling: an ambiguous transport failure never silently prints twice.
       $BorealJobs[[string]$BorealData.jobId]=@{os=$BorealDigits;printer=$BorealData.printer;response=@{error='Envio anterior incerto. Confira a fila e a etiqueta antes de imprimir novamente.'}}
       $BorealSpoolId=[BorealRawPrinter]::Send([string]$BorealData.printer,[Text.Encoding]::ASCII.GetBytes($BorealZpl))
-      $BorealResponse=@{ok=$true;spoolJobId=$BorealSpoolId;message='Etiqueta enviada a fila USB. Confira a impressao fisica.'};$BorealJobs[[string]$BorealData.jobId].response=$BorealResponse
+      $BorealResponse=@{ok=$true;spoolJobId=$BorealSpoolId;message='Etiqueta enviada a fila do Windows. Confira a impressao fisica.'};$BorealJobs[[string]$BorealData.jobId].response=$BorealResponse
       Write-Host ("OS $BorealDigits enviada para " + $BorealData.printer)
      }
     }else{$BorealStatus=404;throw 'Recurso nao encontrado.'}
