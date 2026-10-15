@@ -35,7 +35,6 @@ function validate(body,client){
     if(category && !['Impressora móvel','Impressora de mesa','Coletor de dados','Outro equipamento'].includes(category))throw new UserError('Selecione um tipo de equipamento válido.');
     return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),category,quantity:item.quantity};
   });
-  if(!items.some(item=>item.kind==='equipment'))throw new UserError('Adicione pelo menos um equipamento.');
   return {snapshot,movement,orderValue,delivery,items,notes:text(body.notes,'Observações',3000)};
 }
 export function orderData(row){return {id:row.id,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),orderRef:row.order_ref||null,workflow:JSON.parse(row.workflow||'{}'),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
@@ -90,6 +89,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   }
   if(!row || row.id!==body.id)throw new UserError('Não foi possível identificar este pedido. Reabra o formulário.',409);
   if(row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
+  if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já despachado. Os dados da saída estão preservados no histórico.',409);
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
   const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, project_key = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,projectKey,user,new Date().toISOString(),row.id,client.id,body.revision).first();
   if(!updated)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);

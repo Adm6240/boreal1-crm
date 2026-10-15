@@ -19,6 +19,21 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   await window.BorealAuth.ready;await window.BorealGoalsReady;await window.BorealImportsReady;await window.BorealActivitiesReady;
   return {dom,window,errors,doc:window.document};
 }
+
+test('Inventory UI registers individual components, displays kit capacity, records entries and edits movement notes',async()=>{
+ const env=environment(),page=await createPage(env),{doc,window}=page;
+ try{
+  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryContent .inv-stats'));
+  doc.querySelector('[data-inv-tab="catalog"]').click();let f=doc.getElementById('inventoryItem');f.elements.sku.value='XM7-BAT';f.elements.name.value='Bateria XM7-40';f.elements.kind.value='accessory';f.elements.minimum.value='2';f.querySelector('[type="submit"]').click();
+  await until(()=>env.sqlite.prepare('SELECT count(*) n FROM inventory_items').get().n===1);await until(()=>!f.querySelector('[type="submit"]').disabled);
+  doc.querySelector('[data-inv-tab="entry"]').click();f=doc.getElementById('inventoryEntry');f.elements.itemId.selectedIndex=1;f.elements.quantity.value='7';f.elements.reference.value='Saldo inicial';f.querySelector('[type="submit"]').click();await until(()=>env.sqlite.prepare('SELECT balance FROM inventory_items').get().balance===7);await until(()=>!f.querySelector('[type="submit"]').disabled);
+  doc.querySelector('[data-inv-tab="catalog"]').click();f=doc.getElementById('inventoryKit');f.elements.name.value='Kit bateria';f.querySelector('select').selectedIndex=1;f.querySelector('[data-stock-quantity]').value='2';f.querySelector('[type="submit"]').click();await until(()=>env.sqlite.prepare('SELECT count(*) n FROM inventory_kits').get().n===1);await until(()=>!f.querySelector('[type="submit"]').disabled);
+  doc.querySelector('[data-inv-tab="dashboard"]').click();assert.match(doc.getElementById('inventoryContent').textContent,/Kit bateria3/);assert.match(doc.getElementById('inventoryBalances').textContent,/Bateria XM7-40/);
+  doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelector('[data-inv-note]'));doc.querySelector('[data-inv-note]').value='Conferência concluída';doc.querySelector('[data-save-note]').click();await until(()=>env.sqlite.prepare('SELECT note FROM inventory_movements').get().note==='Conferência concluída');
+  await window.BorealInventory.prepareDispatch({id:'demo',workflow:{shipping:{}},items:[]});
+  assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
 test('Commercial requests keep the authenticated consultant from activity through order generation',async()=>{
   const env=environment(),id='67dac2fe-2030-422e-ba97-0c0ab4710f4e',token='nicholas-session',now='2026-09-29T12:00:00.000Z';
   env.sqlite.prepare('INSERT INTO app_users (id,user_code,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,0,1,?,?,?)').run(id,'Nicholas','nicholas.penha@borealtech.com.br','Nicholas','commercial','Nicholas','test-hash','test',now,now);
@@ -368,6 +383,10 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   next.querySelector('#dispatchBoard [data-stage="dispatch_pending"] [data-workflow-order]').click();assert.match(next.getElementById('workflowBody').textContent,/Técnicos responsáveisDaniel, Vitor/);
   next.getElementById('workflowSubmit').click();await until(()=>next.getElementById('workflowOverlay').hidden&&next.querySelector('#dispatchBoard [data-stage="dispatch_preparing"] [data-workflow-order]'));
   next.querySelector('#dispatchBoard [data-stage="dispatch_preparing"] [data-workflow-order]').click();
+  env.sqlite.prepare("INSERT INTO inventory_items VALUES ('ui-stock','UI-XM7','Equipamento de teste','equipment',0,0,'2026-10-15')").run();
+  env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('ui-entry','ui-stock',10,'2026-10-15','entry',NULL,'{}','',1,'fixture','2026-10-15')").run();
+  await page.window.BorealInventory.prepareDispatch({id:'ui-dispatch',workflow:{shipping:{}},items:[]});
+  await until(()=>next.querySelector('#dispatchStockLines select'));next.querySelector('#dispatchStockLines select').value='ui-stock';next.querySelector('#dispatchStockLines input').value='3';
   const shippingForm=next.getElementById('workflowForm');shippingForm.elements.namedItem('documentType').value='invoice';
   shippingForm.elements.namedItem('documentType').dispatchEvent(new page.window.Event('change',{bubbles:true}));
   shippingForm.elements.namedItem('invoiceNumber').value='NF 54321';shippingForm.elements.namedItem('carrier').value='Correios';

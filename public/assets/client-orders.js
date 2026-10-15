@@ -91,7 +91,7 @@
     el('orderSoftware').value=snapshot.software || 'Não cadastrado';el('orderSoftwareHelp').textContent=snapshot.software?'Preenchido automaticamente a partir do cadastro.':'O software ainda não está cadastrado para este cliente.';
   }
   function updateItems(){
-    const equipment=[...el('orderEquipmentList').children];equipment.forEach((row,i)=>{const button=row.querySelector('button');button.disabled=equipment.length===1;button.setAttribute('aria-label',`Remover equipamento ${i+1}`);});
+    const equipment=[...el('orderEquipmentList').children];equipment.forEach((row,i)=>{const button=row.querySelector('button');button.disabled=false;button.setAttribute('aria-label',`Remover equipamento ${i+1}`);});
     [...el('orderAccessoryList').children].forEach((row,i)=>row.querySelector('button').setAttribute('aria-label',`Remover acessório ${i+1}`));
     el('orderNoAccessories').hidden=!!el('orderAccessoryList').children.length;
   }

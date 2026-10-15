@@ -45,7 +45,7 @@ test('Order validation rejects invalid quantities, missing delivery, forged stat
   for(const quantity of [0,-1,1.5,100001,'2'])assert.equal((await save(env,{...body,items:[{...body.items[0],quantity}]})).status,400);
   assert.equal((await save(env,{...body,delivery:{...body.delivery,street:''}})).status,400);
   assert.equal((await save(env,{...body,delivery:{...body.delivery,postalCode:'123'}})).status,400);
-  assert.equal((await save(env,{...body,items:[body.items[1]]})).status,400);
+  assert.equal((await save(env,{...body,items:[]})).status,400);
   for(const movement of ['', 'Troca', 'CL300'])assert.equal((await save(env,{...body,movement})).status,400);
   for(const orderValue of [null,'12000',-1,1.234,1e13])assert.equal((await save(env,{...body,orderValue})).status,400);
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM history_clients').get().n,0);
@@ -108,7 +108,9 @@ test('A generated order moves across Stock, Maintenance and Dispatch with one sh
   const forDispatch=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.deepEqual(forDispatch.orders.find(order=>order.id===body.id).workflow.technicians,['Daniel','Vitor']);
   assert.equal((await move({module:'dispatch',action:'dispatch',revision:5,approved:true,dispatchAt:'2026-09-25'})).status,409);
   assert.equal((await move({module:'dispatch',action:'dispatch_prepare',revision:5})).status,200);
-  const base={module:'dispatch',action:'dispatch_save',revision:6,documentType:'invoice',invoiceNumber:'NF-1234',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,equipmentSerials:[{itemIndex:0,serial:'S100'},{itemIndex:0,serial:'S101'}],serialNotes:'Série conferida no lote A'};
+  env.sqlite.prepare("INSERT INTO inventory_items VALUES ('fixture-stock','FIXTURE','XM7-40','equipment',0,0,'2026-01-01')").run();
+  env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('initial','fixture-stock',10,'2026-01-01','entry',NULL,'{}','',1,'fixture','2026-01-01')").run();
+  const base={stockLines:[{itemId:'fixture-stock',quantity:2}],module:'dispatch',action:'dispatch_save',revision:6,documentType:'invoice',invoiceNumber:'NF-1234',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,equipmentSerials:[{itemIndex:0,serial:'S100'},{itemIndex:0,serial:'S101'}],serialNotes:'Série conferida no lote A'};
   for(const bad of [{documentType:'outro'},{invoiceNumber:''},{carrier:'Táxi'},{carrierName:''},{volumeCount:0},{serialChecked:null}]){
     assert.equal((await move({...base,...bad})).status,400);
   }

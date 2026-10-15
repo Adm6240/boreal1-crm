@@ -1,4 +1,16 @@
-import { sqliteTable, text, integer, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
+import {sql} from 'drizzle-orm';
+
+export const inventoryItems = sqliteTable('inventory_items', {
+ id:text('id').primaryKey(),sku:text('sku').notNull(),name:text('name').notNull(),kind:text('kind').notNull(),
+ balance:integer('balance').notNull().default(0),minimum:integer('minimum').notNull().default(0),createdAt:text('created_at').notNull(),
+},t=>[uniqueIndex('idx_inventory_sku').on(t.sku),check('inventory_nonnegative',sql`${t.balance} >= 0`)]);
+export const inventoryKits = sqliteTable('inventory_kits', {
+ id:text('id').primaryKey(),name:text('name').notNull(),components:text('components').notNull(),createdAt:text('created_at').notNull(),
+},t=>[uniqueIndex('idx_inventory_kit_name').on(t.name)]);
+export const inventoryMovements = sqliteTable('inventory_movements', {
+ id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>inventoryItems.id),delta:integer('delta').notNull(),date:text('date').notNull(),kind:text('kind').notNull(),orderId:text('order_id').references(()=>clientOrders.id),context:text('context').notNull(),note:text('note').notNull().default(''),revision:integer('revision').notNull().default(1),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
+},t=>[uniqueIndex('idx_inventory_order_item').on(t.orderId,t.itemId),index('idx_inventory_movement_date').on(t.date),check('inventory_delta_nonzero',sql`${t.delta} != 0`)]);
 
 export const historyClients = sqliteTable('history_clients', {
   id: text('id').primaryKey(),

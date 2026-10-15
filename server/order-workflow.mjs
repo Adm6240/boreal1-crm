@@ -1,6 +1,7 @@
 import {UserError,limitedBody} from './email.mjs';
 import {orderData} from './orders.mjs';
 import {normalizeSerial, validateSerials, equipmentStatements} from './maintenance.mjs';
+import {validateStockLines,stockDispatchStatements} from './inventory.mjs';
 import {setProjectStage} from './project-stages.mjs';
 
 const steps={
@@ -72,7 +73,8 @@ export async function advanceWorkflow(request,env,id,user){
     if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
     const equipmentSerials=validateSerials(body.equipmentSerials,JSON.parse(row.payload).items);
     for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior&&prior.order_id!==id)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
-    workflow.shipping={equipmentSerials,documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    const stockLines=await validateStockLines(env,body.stockLines);
+    workflow.shipping={stockLines,equipmentSerials,documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked};
   }
   if(body.action==='dispatch'){
@@ -80,6 +82,7 @@ export async function advanceWorkflow(request,env,id,user){
     if(body.approved!==true)throw new UserError('Confirme o despacho do pedido.');
     validateSerials(workflow.shipping.equipmentSerials,JSON.parse(row.payload).items);
     if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
+    workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines);
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
   }
   if(body.action==='stock_complete'){
@@ -87,12 +90,12 @@ export async function advanceWorkflow(request,env,id,user){
     if(workflow.receivedAt<workflow.dispatchAt)throw new UserError('O recebimento não pode ser anterior ao despacho.');
     details={receivedAt:workflow.receivedAt};
   }
-  const status=typeof step.to==='function'?step.to(body):(step.to||row.status);workflow.mutationKey=crypto.randomUUID();
-  workflow.events=[...(workflow.events||[]),{action:body.action,label:step.label,status,at:now,by:user,...details}];
+  let status=typeof step.to==='function'?step.to(body):(step.to||row.status);if(status==='maintenance'&&!JSON.parse(row.payload).items.some(item=>item.kind==='equipment'))status='dispatch_pending';workflow.mutationKey=crypto.randomUUID();
+  workflow.events=[...(workflow.events||[]),{action:body.action,label:status==='dispatch_pending'&&step.module==='stock'?'Mercadoria disponível; enviado à Expedição':step.label,status,at:now,by:user,...details}];
   let updated;
   try{const update=env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
-    if(body.action==='dispatch'){const results=await env.DB.batch([update,...equipmentStatements(env,row,workflow,now)]);updated=results[0].results?.[0];}else updated=await update.first();}
-  catch(error){if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
+    if(body.action==='dispatch'){const results=await env.DB.batch([update,...stockDispatchStatements(env,row,workflow,now),...equipmentStatements(env,row,workflow,now)]);updated=results[0].results?.[0];}else updated=await update.first();}
+  catch(error){if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
   if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   if(status==='completed'){
     const project=JSON.parse(updated.payload)?.snapshot?.project;
