@@ -127,6 +127,20 @@
       "when": 1792079098602,
       "tag": "0017_ordinary_purple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1792083056791,
+      "tag": "0018_cool_patriot",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1792083169332,
+      "tag": "0019_gigantic_masque",
+      "breakpoints": true
     }
   ]
 }

@@ -175,3 +175,16 @@ export const securityEvents = sqliteTable('security_events', {
  id:integer('id').primaryKey({autoIncrement:true}),actorId:text('actor_id').notNull(),
  action:text('action').notNull(),target:text('target').notNull(),createdAt:text('created_at').notNull(),
 },t=>[index('idx_security_events_date').on(t.createdAt)]);
+
+export const inventoryImportBatches = sqliteTable('inventory_import_batches', {
+ id:text('id').primaryKey(),fingerprint:text('fingerprint').notNull(),filename:text('filename').notNull(),payload:text('payload').notNull(),status:text('status').notNull(),revision:integer('revision').notNull().default(1),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),appliedAt:text('applied_at'),
+},t=>[uniqueIndex('idx_inventory_import_fingerprint').on(t.fingerprint)]);
+export const inventoryImportItems = sqliteTable('inventory_import_items', {
+ itemId:text('item_id').primaryKey().references(()=>inventoryItems.id),identityKey:text('identity_key').notNull(),batchId:text('batch_id').notNull().references(()=>inventoryImportBatches.id),status:text('status').notNull(),sourceBalance:integer('source_balance'),historyNet:integer('history_net').notNull(),reason:text('reason').notNull(),payload:text('payload').notNull(),revision:integer('revision').notNull().default(1),
+},t=>[uniqueIndex('idx_inventory_import_identity').on(t.identityKey)]);
+export const inventoryImportLines = sqliteTable('inventory_import_lines', {
+ id:text('id').primaryKey(),batchId:text('batch_id').notNull().references(()=>inventoryImportBatches.id),itemId:text('item_id').references(()=>inventoryItems.id),recordKey:text('record_key').notNull(),status:text('status').notNull(),date:text('date').notNull(),payload:text('payload').notNull(),
+},t=>[index('idx_inventory_import_record').on(t.recordKey),index('idx_inventory_import_item').on(t.itemId)]);
+export const inventoryImportDrafts = sqliteTable('inventory_import_drafts', {
+ batchId:text('batch_id').notNull().references(()=>inventoryImportBatches.id),identityKey:text('identity_key').notNull(),payload:text('payload').notNull(),
+},t=>[uniqueIndex('idx_inventory_draft_item').on(t.batchId,t.identityKey)]);
