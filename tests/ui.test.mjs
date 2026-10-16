@@ -21,6 +21,8 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   return {dom,window,errors,doc:window.document};
 }
 
+function openStockImport({doc,window}){doc.querySelector('[data-view="settings"]').click();doc.querySelector('[data-settings-tab="imports"]').click();const mode=doc.getElementById('importMode');mode.value='stock';mode.dispatchEvent(new window.Event('change'));}
+
 test('Stock movement filters show expandable kit, condition and contact after project',async()=>{
  const env=environment();kitHistory(env,{legacy:true});kitHistory(env,{number:'NOVO',condition:'new'});const page=await createPage(env),{doc,window}=page;
  try{
@@ -52,7 +54,7 @@ test('Movement observation opens on focus, hides Save after persistence and relo
 test('Administrator removes one stock import with a scoped preview and can restore it from the removed imports section',async()=>{
  const env=environment();kitHistory(env);const page=await createPage(env),{doc,window}=page;
  try{
-  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));doc.querySelector('[data-inv-tab="import"]').click();await until(()=>doc.querySelector('[data-remove-stock-import]'));
+  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));openStockImport(page);await until(()=>doc.querySelector('[data-remove-stock-import]'));
   doc.querySelector('[data-remove-stock-import]').click();await until(()=>doc.getElementById('stockRemovalConfirmed'));assert.match(doc.getElementById('stockImportRemoval').textContent,/5 registros de histórico/);doc.getElementById('stockRemovalConfirmed').checked=true;doc.getElementById('stockRemovalApply').click();
   await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_batches').get().n===0);await until(()=>doc.querySelector('[data-restore-stock-import]'));assert.equal(doc.querySelector('[data-remove-stock-import]'),null);assert.match(doc.getElementById('stockImportStatus').textContent,/Dados importados removidos/);
   doc.querySelector('#stockImportHistory details').open=true;doc.querySelector('[data-restore-stock-import]').click();await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_batches').get().n===1);await until(()=>doc.querySelector('[data-remove-stock-import]'));assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_lines').get().n,5);assert.deepEqual(page.errors,[]);
@@ -802,14 +804,20 @@ test('Generate order starts a new purchase for the same project; history edits t
  }finally{window.close();}
 });
 
-test('Stock spreadsheet tab previews variants, keeps disputed balances pending and resumes without duplicating',async()=>{
+test('Administrator stock import in Settings previews variants, keeps disputed balances pending and resumes without duplicating',async()=>{
  const env=environment(),page=await createPage(env),{window,doc}=page,X=(await import('xlsx')).default;
  try{
-  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('[data-inv-tab="import"]'));doc.querySelector('[data-inv-tab="import"]').click();assert.ok(doc.getElementById('stockImportFile'));assert.match(doc.getElementById('inventoryContent').textContent,/334 ou 344/);
+  assert.equal(doc.querySelector('[data-inv-tab="import"]'),null);openStockImport(page);assert.ok(doc.getElementById('stockImportFile'));assert.match(doc.getElementById('stockImportPanel').textContent,/334 ou 344/);
   window.XLSX=X;const workbook=X.utils.book_new();X.utils.book_append_sheet(workbook,X.utils.aoa_to_sheet([['MODELO','TIPO DE PRODUTO','DESCRIÇÃO','CONFIGURAÇÃO','STATUS','EQUIPAMENTO','SALDO','ENTRADA','SAÍDA','CLIENTE','DATA','MOVIMENTAÇÃO'],['XM7-40','IMPRESSORA','Impressora XM7-40','Bluetooth','USADO','XM7-40',3,3,0,'Fornecedor','2026-10-09','Compra'],['Bateria XM7-40','BATERIA','Bateria XM7-40','','NOVO','XM7-40',344,334,0,'Fornecedor','2026-10-09','Compra'],['Capa XM7-40','CAPA','Capa XM7-40','Padrão','NOVO','XM7-40',-8,0,4,'Cliente','2026-10-09','DEVOLVIDO']]),'Estoque Geral');const bytes=X.write(workbook,{type:'array',bookType:'xlsx'});
   Object.defineProperty(doc.getElementById('stockImportFile'),'files',{configurable:true,value:[{name:'Estoque conferido.xlsx',size:bytes.byteLength,arrayBuffer:async()=>new Uint8Array(bytes).buffer}]});doc.getElementById('stockImportFile').dispatchEvent(new window.Event('change'));await until(()=>doc.getElementById('stockImportStatus').textContent.includes('registros de histórico'));assert.ok(doc.getElementById('stockImportCapsRow'));doc.getElementById('stockImportCapsRow').selectedIndex=1;
   doc.getElementById('stockImportPreview').click();await until(()=>doc.querySelectorAll('[data-import-item]').length===3);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_items').get().n,0);assert.match(doc.getElementById('stockImportItems').textContent,/Aguardando conferência/);assert.equal(doc.getElementById('stockImportPrevious').disabled,true);
   doc.getElementById('stockImportApply').click();assert.match(doc.getElementById('stockImportStatus').textContent,/Marque a confirmação/);doc.getElementById('stockImportConfirmed').checked=true;doc.getElementById('stockImportApply').click();await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_items').get().n===3);await until(()=>doc.getElementById('stockImportStatus').textContent.includes('concluída'));assert.equal(env.sqlite.prepare('SELECT SUM(balance) n FROM inventory_items').get().n,3);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);await until(()=>doc.querySelectorAll('form[data-pending]').length===2);
-  doc.querySelector('[data-inv-tab="dashboard"]').click();await until(()=>doc.getElementById('inventoryBalances').textContent.includes('Aguardando conferência'));doc.querySelector('[data-inv-tab="import"]').click();await until(()=>doc.querySelectorAll('[data-import-item]').length===3);assert.equal(doc.getElementById('stockImportApply').disabled,true);assert.deepEqual(page.errors,[]);
+  doc.querySelector('[data-view="stock"]').click();doc.querySelector('[data-inv-tab="dashboard"]').click();await until(()=>doc.getElementById('inventoryBalances').textContent.includes('Aguardando conferência'));openStockImport(page);await until(()=>doc.querySelectorAll('[data-import-item]').length===3);assert.equal(doc.getElementById('stockImportApply').disabled,true);assert.deepEqual(page.errors,[]);
  }finally{window.close();}
+});
+
+
+test('Stock users cannot access spreadsheet import through inventory or Settings',async()=>{
+ const env=environment();env.sqlite.prepare("UPDATE app_users SET role='stock',consultant_name=NULL").run();const page=await createPage(env),{window,doc}=page;await window.BorealInventory.refresh();await window.BorealOrderFlow.refresh();
+ try{assert.equal(doc.querySelector('[data-inv-tab="import"]'),null);assert.equal(doc.querySelector('[data-settings-tab="imports"]').hidden,true);const mode=doc.getElementById('importMode');mode.value='stock';mode.dispatchEvent(new window.Event('change'));assert.equal(doc.getElementById('stockImportPanel').hidden,true);assert.equal(doc.getElementById('stockImportFile'),null);window.BorealStockImport.mount(doc.getElementById('stockImportPanel'));assert.equal(doc.getElementById('stockImportFile'),null);assert.match(doc.getElementById('stockImportPanel').textContent,/somente para o administrador/);assert.deepEqual(page.errors,[]);}finally{await window.BorealFlushActivities?.();window.close();}
 });

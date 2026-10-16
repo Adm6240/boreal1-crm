@@ -6,7 +6,7 @@ const digest=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256
 const text=(v,max=300)=>String(v??'').trim().replace(/\s+/g,' ').slice(0,max);
 const quantity=v=>Number.isSafeInteger(v)&&Math.abs(v)<=1000000;
 const list=async stmt=>(await stmt.all()).results||[];
-const canWrite=auth=>{if(!['admin','stock'].includes(auth.role))throw new UserError('Importações disponíveis para o Estoque e a administração.',403);};
+const canWrite=auth=>{if(auth.role!=='admin')throw new UserError('A importação de estoque é exclusiva do administrador.',403);};
 async function body(request){try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,1024*1024)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Dados de importação inválidos.');}}
 async function batch(env,id){const b=await env.DB.prepare('SELECT * FROM inventory_import_batches WHERE id=?').bind(id).first();if(!b)throw new UserError('Importação não encontrada.',404);return b;}
 function cleanItem(item){if(!item||!text(item.key,2000)||!text(item.name,200))throw new UserError('Item sem identificação.');const balances=(Array.isArray(item.balances)?item.balances:[]).slice(0,200).map(b=>({value:quantity(b.value)?b.value:null,sheet:text(b.sheet,100),line:Number.isSafeInteger(b.line)?b.line:0,date:text(b.date,10)}));return {key:text(item.key,2000),name:text(item.name,200),model:text(item.model,100),code:text(item.code,80),condition:['new','used','refurbished'].includes(item.condition)?item.condition:'unknown',variant:text(item.variant,200),equipment:text(item.equipment,100),brand:text(item.brand,100),product:text(item.product,100),kind:item.kind==='equipment'?'equipment':'accessory',balances,source:(item.source||[]).slice(0,10)};}

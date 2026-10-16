@@ -10,12 +10,11 @@
  const canWrite=()=>['admin','stock'].includes(window.BorealAuth?.user?.role);
  async function api(path,body,method='POST'){const response=await fetch('/api/inventory'+path,{credentials:'same-origin',...(body?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível acessar o estoque.');return result;}
  const options=(selected='')=>'<option value="">Selecione um item</option>'+data.items.filter(i=>i.verificationStatus!=='pending').map(i=>`<option value="${esc(i.id)}" ${i.id===selected?'selected':''}>${esc(i.sku)} · ${esc(i.name)} · saldo ${i.balance}</option>`).join('');
- root.innerHTML=`<p class="inv-intro">Controle cada equipamento e acessório individualmente. A baixa acontece na confirmação do despacho.</p><nav class="inv-tabs" aria-label="Seções do estoque">${[['dashboard','Análise de estoque'],['entry','Entrada de mercadoria'],['movements','Movimentações'],['catalog','Itens e kits'],['import','Importar planilha'],['orders','Pedidos']].map(([id,label])=>`<button type="button" data-inv-tab="${id}" aria-pressed="${id===tab}">${label}</button>`).join('')}</nav><p id="inventoryMessage" role="status" aria-live="polite"></p><div id="inventoryContent"></div>`;
+ root.innerHTML=`<p class="inv-intro">Controle cada equipamento e acessório individualmente. A baixa acontece na confirmação do despacho.</p><nav class="inv-tabs" aria-label="Seções do estoque">${[['dashboard','Análise de estoque'],['entry','Entrada de mercadoria'],['movements','Movimentações'],['catalog','Itens e kits'],['orders','Pedidos']].map(([id,label])=>`<button type="button" data-inv-tab="${id}" aria-pressed="${id===tab}">${label}</button>`).join('')}</nav><p id="inventoryMessage" role="status" aria-live="polite"></p><div id="inventoryContent"></div>`;
  function message(text,error=false){if(!el('inventoryMessage'))return;el('inventoryMessage').textContent=text;el('inventoryMessage').className=error?'inv-error':'inv-success';}
  function render(){
   el('stockOrdersPanel').hidden=tab!=='orders';el('inventoryContent').hidden=tab==='orders';root.querySelectorAll('[data-inv-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.invTab===tab)));
   if(tab==='orders')return;
-  if(tab==='import'){window.BorealStockImport?.mount(el('inventoryContent'));return;}
   const content=el('inventoryContent');
   if(tab==='dashboard'){
    const total=data.items.reduce((sum,i)=>sum+i.balance,0),low=data.items.filter(i=>i.balance<=i.minimum),empty=data.items.filter(i=>!i.balance);
