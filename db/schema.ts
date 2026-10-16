@@ -11,6 +11,9 @@ export const inventoryKits = sqliteTable('inventory_kits', {
 export const inventoryMovements = sqliteTable('inventory_movements', {
  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>inventoryItems.id),delta:integer('delta').notNull(),date:text('date').notNull(),kind:text('kind').notNull(),orderId:text('order_id').references(()=>clientOrders.id),context:text('context').notNull(),note:text('note').notNull().default(''),revision:integer('revision').notNull().default(1),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
 },t=>[uniqueIndex('idx_inventory_order_item').on(t.orderId,t.itemId),index('idx_inventory_movement_date').on(t.date),check('inventory_delta_nonzero',sql`${t.delta} != 0`)]);
+export const inventoryMovementNotes = sqliteTable('inventory_movement_notes', {
+ movementId:text('movement_id').primaryKey(),note:text('note').notNull(),revision:integer('revision').notNull(),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
+});
 
 export const historyClients = sqliteTable('history_clients', {
   id: text('id').primaryKey(),

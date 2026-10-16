@@ -46,8 +46,16 @@ export async function inventoryApi(request,env,url,auth,user){
  }
  const match=path.match(/^\/api\/inventory\/movements\/([^/]+)$/);
  if(match&&request.method==='PATCH'){
-  role(auth,'stock');const b=await body(request),note=txt(b.note??'','observação',3000,false);if(!Number.isSafeInteger(b.revision))throw new UserError('Atualize as movimentações.');
-  const result=await env.DB.prepare('UPDATE inventory_movements SET note=?,revision=revision+1 WHERE id=? AND revision=? RETURNING id').bind(note,match[1],b.revision).first();if(!result)throw new UserError('A observação mudou. Atualize a lista.',409);return {saved:true};
+  role(auth,'stock');const b=await body(request),note=txt(b.note??'','observação',3000,false);if(!Number.isSafeInteger(b.revision)||b.revision<1)throw new UserError('Atualize as movimentações.');
+  const id=match[1],live=await env.DB.prepare('SELECT id FROM inventory_movements WHERE id=?').bind(id).first();let result;
+  if(live)result=await env.DB.prepare('UPDATE inventory_movements SET note=?,revision=revision+1 WHERE id=? AND revision=? RETURNING note,revision').bind(note,id,b.revision).first();
+  else{
+   const historical=await env.DB.prepare("SELECT id FROM inventory_import_lines WHERE id=? AND status='accepted' AND item_id IS NOT NULL").bind(id).first();if(!historical)throw new UserError('Movimentação não encontrada.',404);
+   const prior=await env.DB.prepare('SELECT revision FROM inventory_movement_notes WHERE movement_id=?').bind(id).first();
+   if(prior)result=await env.DB.prepare('UPDATE inventory_movement_notes SET note=?,revision=revision+1,updated_by=?,updated_at=? WHERE movement_id=? AND revision=? RETURNING note,revision').bind(note,user,now,id,b.revision).first();
+   else if(b.revision===1)result=await env.DB.prepare('INSERT INTO inventory_movement_notes (movement_id,note,revision,updated_by,updated_at) VALUES (?,?,2,?,?) ON CONFLICT(movement_id) DO NOTHING RETURNING note,revision').bind(id,note,user,now).first();
+  }
+  if(!result)throw new UserError('A observação mudou em outra sessão. Atualize a lista antes de salvar.',409);return {saved:true,...result};
  }
  throw new UserError('Operação de estoque não encontrada.',404);
 }

@@ -36,6 +36,19 @@ test('Stock movement filters show expandable kit, condition and contact after pr
  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
+test('Movement observation opens on focus, hides Save after persistence and reloads the saved text',async()=>{
+ const env=environment();kitHistory(env);const page=await createPage(env),{doc,window}=page;
+ try{
+  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelector('[data-inv-note]'));
+  let field=doc.querySelector('[data-inv-note]'),id=field.dataset.invNote,button=doc.querySelector('[data-save-note]');assert.equal(field.readOnly,true);assert.equal(button.hidden,true);
+  field.focus();assert.equal(field.readOnly,false);assert.equal(button.hidden,false);field.value='Teste salvo';field.dispatchEvent(new window.Event('input',{bubbles:true}));button.click();
+  await until(()=>button.hidden&&field.readOnly);assert.equal(env.sqlite.prepare('SELECT note FROM inventory_movement_notes WHERE movement_id=?').get(id).note,'Teste salvo');assert.equal(field.closest('.inv-note-editor').querySelector('[role="status"]').textContent,'Salvo');
+  doc.getElementById('inventoryReload').click();await until(()=>doc.querySelector('[data-inv-note]')!==field);field=doc.querySelector('[data-inv-note]');assert.equal(field.value,'Teste salvo');assert.equal(field.readOnly,true);
+  field.focus();field.value='Descartar';field.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(field.value,'Teste salvo');assert.equal(field.readOnly,true);assert.equal(doc.querySelector('[data-save-note]').hidden,true);
+  assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
+
 test('Inventory UI registers individual components, displays kit capacity, records entries and edits movement notes',async()=>{
  const env=environment(),page=await createPage(env),{doc,window}=page;
  try{

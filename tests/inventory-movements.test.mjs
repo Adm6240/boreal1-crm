@@ -29,3 +29,14 @@ test('Flat history preserves individual quantities and condition is recorded for
  const r=await worker.fetch(request('/api/inventory/items',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'manual',sku:'manual',name:'Manual',kind:'equipment',minimum:0,condition:'new'})}),env);assert.equal(r.status,200);
  const inventory=await (await worker.fetch(request('/api/inventory'),env)).json();assert.equal(inventory.items.find(i=>i.id==='manual').condition,'new');
 });
+
+test('Historical observations persist across reads, preserve source notes and reject stale concurrent edits',async()=>{
+ const env=environment(),id=historyLine(env);const original=env.sqlite.prepare('SELECT payload FROM inventory_import_lines WHERE id=?').get(id).payload;
+ const save=(note,revision)=>worker.fetch(request('/api/inventory/movements/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({note,revision})}),env);
+ const responses=await Promise.all([save('Primeira anotação',1),save('Edição concorrente',1)]);assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+ const saved=await responses.find(r=>r.status===200).json();assert.equal(saved.revision,2);assert.equal(saved.note,'Primeira anotação');
+ let fresh=(await read(env)).movements[0];assert.equal(fresh.note,'Primeira anotação');assert.equal(fresh.revision,2);
+ assert.equal((await save('',2)).status,200);fresh=(await read(env)).movements[0];assert.equal(fresh.note,'');assert.equal(fresh.revision,3);
+ assert.equal(env.sqlite.prepare('SELECT payload FROM inventory_import_lines WHERE id=?').get(id).payload,original);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ env.sqlite.prepare("UPDATE app_users SET role='dispatch'").run();assert.equal((await save('Não permitido',3)).status,403);
+});
