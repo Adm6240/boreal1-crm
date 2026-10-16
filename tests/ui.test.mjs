@@ -5,6 +5,7 @@ import {createHash,webcrypto} from 'node:crypto';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import worker from '../server/index.mjs';
 import {environment,eml,upload,request} from './helpers.mjs';
+import {kitHistory} from './inventory-movement-fixtures.mjs';
 
 async function until(check){for(let i=0;i<300;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
 async function createPage(env,savedStorage={},sessionToken="fixture-admin-session",hostname='boreal.test'){
@@ -19,6 +20,21 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   await window.BorealAuth.ready;await window.BorealGoalsReady;await window.BorealImportsReady;await window.BorealActivitiesReady;
   return {dom,window,errors,doc:window.document};
 }
+
+test('Stock movement filters show expandable kit, condition and contact after project',async()=>{
+ const env=environment();kitHistory(env,{legacy:true});kitHistory(env,{number:'NOVO',condition:'new'});const page=await createPage(env),{doc,window}=page;
+ try{
+  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));
+  doc.getElementById('inventoryCondition').value='new';doc.getElementById('inventoryCondition').dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#inventoryBalances tbody tr').length,5);
+  doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelectorAll('[data-expand-movement]').length===2);
+  const f=doc.getElementById('inventoryFilters');f.elements.number.value='5947';f.elements.condition.value='used';f.querySelector('[type="submit"]').click();await until(()=>doc.querySelectorAll('[data-expand-movement]').length===1);
+  let button=doc.querySelector('[data-expand-movement]');assert.equal(button.textContent,'+');assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(doc.querySelectorAll('.inv-child-row[hidden]').length,4);
+  const headings=[...doc.querySelectorAll('#inventoryMovements th')].map(h=>h.textContent);assert.equal(headings[headings.indexOf('Projeto')+1],'Contato');assert.match(doc.getElementById('inventoryMovements').textContent,/Solicitante de teste/);
+  button.click();assert.equal(button.getAttribute('aria-expanded'),'true');assert.equal(doc.querySelectorAll('.inv-child-row[hidden]').length,0);button.click();assert.equal(doc.querySelectorAll('.inv-child-row[hidden]').length,4);
+  f.elements.condition.value='new';f.querySelector('[type="submit"]').click();await until(()=>doc.querySelector('#inventoryMovements .inv-empty'));assert.equal(f.elements.number.value,'5947');
+  assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
 
 test('Inventory UI registers individual components, displays kit capacity, records entries and edits movement notes',async()=>{
  const env=environment(),page=await createPage(env),{doc,window}=page;
@@ -383,7 +399,7 @@ test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery
   next.querySelector('#dispatchBoard [data-stage="dispatch_pending"] [data-workflow-order]').click();assert.match(next.getElementById('workflowBody').textContent,/Técnicos responsáveisDaniel, Vitor/);
   next.getElementById('workflowSubmit').click();await until(()=>next.getElementById('workflowOverlay').hidden&&next.querySelector('#dispatchBoard [data-stage="dispatch_preparing"] [data-workflow-order]'));
   next.querySelector('#dispatchBoard [data-stage="dispatch_preparing"] [data-workflow-order]').click();
-  env.sqlite.prepare("INSERT INTO inventory_items VALUES ('ui-stock','UI-XM7','Equipamento de teste','equipment',0,0,'2026-10-15')").run();
+  env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at) VALUES ('ui-stock','UI-XM7','Equipamento de teste','equipment',0,0,'2026-10-15')").run();
   env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('ui-entry','ui-stock',10,'2026-10-15','entry',NULL,'{}','',1,'fixture','2026-10-15')").run();
   await page.window.BorealInventory.prepareDispatch({id:'ui-dispatch',workflow:{shipping:{}},items:[]});
   await until(()=>next.querySelector('#dispatchStockLines select'));next.querySelector('#dispatchStockLines select').value='ui-stock';next.querySelector('#dispatchStockLines input').value='3';

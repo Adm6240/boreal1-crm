@@ -1,3 +1,4 @@
+import {listInventoryMovements} from './inventory-movements.mjs';
 import {UserError,limitedBody} from './email.mjs';
 const txt=(v,label,max=200,required=true)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())throw new UserError('Preencha '+label+' (até '+max+' caracteres).');return v.trim();};
 const qty=(v,min=1)=>{if(!Number.isSafeInteger(v)||v<min||v>1000000)throw new UserError('Quantidade inválida. Use um número inteiro de '+min+' a 1.000.000.');return v;};
@@ -12,31 +13,24 @@ export async function validateStockLines(env,lines){
  return result;
 }
 export function stockDispatchStatements(env,row,workflow,now){
- const p=JSON.parse(row.payload),context=JSON.stringify({client:p.snapshot.client,model:p.movement,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),project:p.snapshot.project,consultant:p.snapshot.consultant});
+ const p=JSON.parse(row.payload),context=JSON.stringify({client:p.snapshot.client,model:p.movement,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),project:p.snapshot.project,contact:p.snapshot.contact||'',consultant:p.snapshot.consultant});
  return workflow.shipping.stockLines.map(line=>env.DB.prepare(`INSERT INTO inventory_movements (id,item_id,delta,date,kind,order_id,context,note,revision,author_id,created_at) SELECT ?,?,?,?,'dispatch',?,?,?,1,?,? FROM client_orders WHERE id=? AND json_extract(workflow,'$.mutationKey')=?`).bind(crypto.randomUUID(),line.itemId,-line.quantity,workflow.dispatchAt,row.id,context,'',workflow.events.at(-1).by,now,row.id,workflow.mutationKey));
 }
 export async function inventoryApi(request,env,url,auth,user){
  role(auth,'stock','dispatch','coordinator');
  const path=url.pathname,now=new Date().toISOString();
  if(path==='/api/inventory'&&request.method==='GET'){
-  const items=(await env.DB.prepare("SELECT i.*,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,json_extract(c.payload,'$.condition') AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.sku").all()).results||[];
+  const items=(await env.DB.prepare("SELECT i.id,i.sku,i.name,i.kind,i.balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.sku").all()).results||[];
   const kits=(await env.DB.prepare('SELECT * FROM inventory_kits ORDER BY name').all()).results||[];
   return {items,kits:kits.map(k=>({...k,components:JSON.parse(k.components)}))};
  }
- if(path==='/api/inventory/movements'&&request.method==='GET'){
-  const params=[],where=[];
-  if(url.searchParams.get('q')){where.push("(i.name LIKE ? OR i.sku LIKE ? OR m.context LIKE ?)");const search='%'+txt(url.searchParams.get('q'),'busca',200)+'%';params.push(search,search,search);}
-  for(const [param,op] of [['from','>='],['to','<=']])if(url.searchParams.get(param)){where.push('m.date '+op+' ?');params.push(inventoryDate(url.searchParams.get(param)));}
-  const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)throw new UserError('Página inválida.');
-  const archive=`SELECT l.id,l.item_id,COALESCE(json_extract(l.payload,'$.entry'),0)-COALESCE(json_extract(l.payload,'$.exit'),0) delta,l.date,'historical' kind,NULL order_id,json_object('client',json_extract(l.payload,'$.client'),'reference',b.filename||' · '||json_extract(l.payload,'$.sheet')||' · linha '||json_extract(l.payload,'$.line'),'model',json_extract(l.payload,'$.movement'),'number',json_extract(l.payload,'$.reference'),'project',json_extract(l.payload,'$.project'),'consultant',json_extract(l.payload,'$.consultant'),'source',b.filename,'sheet',json_extract(l.payload,'$.sheet'),'line',json_extract(l.payload,'$.line'),'noStockImpact',1) context,COALESCE(json_extract(l.payload,'$.note'),'') note,1 revision,b.author_id,b.created_at FROM inventory_import_lines l JOIN inventory_import_batches b ON b.id=l.batch_id WHERE l.status='accepted' AND l.item_id IS NOT NULL`;
-  const rows=(await env.DB.prepare(`SELECT m.*,i.name,i.sku FROM (SELECT * FROM inventory_movements UNION ALL ${archive}) m JOIN inventory_items i ON i.id=m.item_id ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY m.date DESC,m.created_at DESC,m.id DESC LIMIT 51 OFFSET ?`).bind(...params,offset).all()).results||[];
-  return {movements:rows.slice(0,50).map(m=>({...m,context:JSON.parse(m.context)})),hasMore:rows.length>50};
- }
+ if(path==='/api/inventory/movements'&&request.method==='GET')return listInventoryMovements(env,url,inventoryDate);
  if(request.method==='POST'&&path==='/api/inventory/items'){
   role(auth,'stock');const b=await body(request),id=key(b.id),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),minimum=qty(b.minimum,0);
   if(!['equipment','accessory'].includes(b.kind))throw new UserError('Selecione equipamento ou acessório.');
+  const condition=b.condition||'unknown';if(!['new','used','refurbished','unknown'].includes(condition))throw new UserError('Condição de estoque inválida.');
   const existing=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(existing){if(existing.sku===sku&&existing.name===name)return {item:existing};throw new UserError('Identificador já utilizado.',409);}
-  await env.DB.prepare('INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at) VALUES (?,?,?,?,0,?,?)').bind(id,sku,name,b.kind,minimum,now).run();return {created:true};
+  await env.DB.prepare('INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at,condition) VALUES (?,?,?,?,0,?,?,?)').bind(id,sku,name,b.kind,minimum,now,condition).run();return {created:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/kits'){
   role(auth,'stock');const b=await body(request),id=key(b.id),name=txt(b.name,'nome do kit'),components=await validateStockLines(env,b.components);

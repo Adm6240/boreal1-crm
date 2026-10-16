@@ -31,7 +31,7 @@ test('Accessory-only order goes straight to dispatch; insufficient stock rolls b
  await post(env,'/api/inventory/entries',{id:crypto.randomUUID(),itemId:cable,quantity:2,date:'2026-10-15',reference:'NF nova'});
  const results=await Promise.all([move(env,o.id,dispatch),move(env,o.id,dispatch)]);assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
  assert.equal(env.sqlite.prepare('SELECT balance FROM inventory_items WHERE id=?').get(battery).balance,1);assert.equal(env.sqlite.prepare('SELECT balance FROM inventory_items WHERE id=?').get(cable).balance,1);
- const read=await (await worker.fetch(request('/api/inventory/movements?q=EST-1'),env)).json();assert.equal(read.movements.length,2);const m=read.movements[0];assert.equal(m.note,'');assert.deepEqual(m.context,{client:'Cliente Estoque',model:'Venda',number:'EST-1',project:'Projeto estoque',consultant:'Consultor'});
+ const read=await (await worker.fetch(request('/api/inventory/movements?q=EST-1'),env)).json();assert.equal(read.movements.length,2);const m=read.movements[0];assert.equal(m.note,'');assert.deepEqual(m.context,{client:'Cliente Estoque',model:'Venda',number:'EST-1',project:'Projeto estoque',contact:'',consultant:'Consultor'});
  assert.equal((await move(env,o.id,dispatch)).status,409);
  const edited=await post(env,'/api/client-orders?client=Cliente%20Estoque&state=MG',{...o.p,revision:5,notes:'Alterado'});assert.equal(edited.status,409);
 });
