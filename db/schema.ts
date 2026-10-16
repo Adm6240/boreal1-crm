@@ -191,3 +191,9 @@ export const inventoryImportLines = sqliteTable('inventory_import_lines', {
 export const inventoryImportDrafts = sqliteTable('inventory_import_drafts', {
  batchId:text('batch_id').notNull().references(()=>inventoryImportBatches.id),identityKey:text('identity_key').notNull(),payload:text('payload').notNull(),
 },t=>[uniqueIndex('idx_inventory_draft_item').on(t.batchId,t.identityKey)]);
+export const inventoryImportTrash = sqliteTable('inventory_import_trash', {
+ id:text('id').primaryKey(),batchId:text('batch_id').notNull(),filename:text('filename').notNull(),summary:text('summary').notNull(),status:text('status').notNull(),removedBy:text('removed_by').notNull(),removedAt:text('removed_at').notNull(),restoredAt:text('restored_at'),
+});
+export const inventoryImportTrashRows = sqliteTable('inventory_import_trash_rows', {
+ trashId:text('trash_id').notNull().references(()=>inventoryImportTrash.id),entity:text('entity').notNull(),rowKey:text('row_key').notNull(),payload:text('payload').notNull(),
+},t=>[uniqueIndex('idx_inventory_trash_row').on(t.trashId,t.entity,t.rowKey)]);

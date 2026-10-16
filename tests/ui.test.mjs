@@ -49,6 +49,16 @@ test('Movement observation opens on focus, hides Save after persistence and relo
  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
+test('Administrator removes one stock import with a scoped preview and can restore it from the removed imports section',async()=>{
+ const env=environment();kitHistory(env);const page=await createPage(env),{doc,window}=page;
+ try{
+  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));doc.querySelector('[data-inv-tab="import"]').click();await until(()=>doc.querySelector('[data-remove-stock-import]'));
+  doc.querySelector('[data-remove-stock-import]').click();await until(()=>doc.getElementById('stockRemovalConfirmed'));assert.match(doc.getElementById('stockImportRemoval').textContent,/5 registros de histórico/);doc.getElementById('stockRemovalConfirmed').checked=true;doc.getElementById('stockRemovalApply').click();
+  await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_batches').get().n===0);await until(()=>doc.querySelector('[data-restore-stock-import]'));assert.equal(doc.querySelector('[data-remove-stock-import]'),null);assert.match(doc.getElementById('stockImportStatus').textContent,/Dados importados removidos/);
+  doc.querySelector('#stockImportHistory details').open=true;doc.querySelector('[data-restore-stock-import]').click();await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_batches').get().n===1);await until(()=>doc.querySelector('[data-remove-stock-import]'));assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_lines').get().n,5);assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
+
 test('Inventory UI registers individual components, displays kit capacity, records entries and edits movement notes',async()=>{
  const env=environment(),page=await createPage(env),{doc,window}=page;
  try{
