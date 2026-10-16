@@ -348,6 +348,10 @@ test('A round annual goal saves even before allocation and dashboard filters use
   await until(()=>doc.getElementById('goalDataStatus').textContent.includes('pedidos gerados'));
   assert.match(doc.getElementById('bonusSuperValue').textContent,/5\.200\.000/);assert.equal(doc.getElementById('goalPercent').textContent,'0%');assert.match(doc.getElementById('goalRemaining').textContent,/5\.200\.000/);
   assert.match(doc.getElementById('periodTarget').textContent,/130% da anual ÷ 12.*433\.333,33/);assert.match(doc.getElementById('periodRealized').textContent,/R\$\s0/);assert.equal(doc.getElementById('periodPercent').textContent,'0%');
+  doc.querySelector('[data-goal-target="general"]').click();
+  assert.equal(doc.querySelector('[data-goal-target="general"]').getAttribute('aria-pressed'),'true');assert.match(doc.getElementById('goalAnnualLabel').textContent,/META ANUAL · 100%/);assert.match(doc.getElementById('goalAnnual').textContent,/4\.000\.000/);
+  assert.match(doc.getElementById('periodTarget').textContent,/100% da anual ÷ 12.*333\.333,33/);assert.match(doc.getElementById('monthlyGoalDescription').textContent,/meta mensal/i);assert.equal(doc.getElementById('monthlyGoalLegend').textContent,'Meta 100%');
+  doc.querySelector('[data-goal-target="super"]').click();assert.match(doc.getElementById('goalAnnual').textContent,/5\.200\.000/);
   assert.equal(doc.querySelector('#monthlyGoals .month-column:nth-child(9) .month-actual').classList.contains('met'),false);
   const saved=JSON.parse(env.sqlite.prepare('SELECT payload FROM goal_settings').get().payload);assert.equal(saved.monthly,undefined);
   const storage={'boreal-goals-settings-v1':JSON.stringify({...saved,monthly:{Danielle:[80000,95000,105000,110000,130000,135000,145000,150000,165000]}}),'boreal-goals-updated-at':window.localStorage.getItem('boreal-goals-updated-at')};
@@ -357,6 +361,8 @@ test('A round annual goal saves even before allocation and dashboard filters use
   next.getElementById('ownerFilter').value='Danielle';next.getElementById('ownerFilter').dispatchEvent(new fresh.window.Event('change',{bubbles:true}));
   await until(()=>next.getElementById('goalDataStatus').textContent.includes('pedidos gerados'));
   assert.match(next.getElementById('goalAnnual').textContent,/1\.872\.000/);assert.match(next.getElementById('periodTarget').textContent,/156\.000,00/);assert.match(next.getElementById('periodRealized').textContent,/R\$\s0/);assert.equal(next.getElementById('periodPercent').textContent,'0%');
+  next.querySelector('[data-goal-target="general"]').click();assert.match(next.getElementById('goalAnnual').textContent,/1\.440\.000/);assert.match(next.getElementById('periodTarget').textContent,/120\.000,00/);assert.match(next.getElementById('sellerGoals').textContent,/Meta anual.*1\.440\.000/s);
+  next.querySelector('[data-goal-target="super"]').click();assert.match(next.getElementById('goalAnnual').textContent,/1\.872\.000/);assert.match(next.getElementById('sellerGoals').textContent,/Supermeta anual.*1\.872\.000/s);
   assert.equal(next.querySelector('#monthlyGoals .month-column:nth-child(9) .month-actual').classList.contains('met'),false);
   next.getElementById('periodFilter').value='Este mês';next.getElementById('periodFilter').dispatchEvent(new fresh.window.Event('change',{bubbles:true}));
   assert.match(next.getElementById('periodTarget').textContent,/156\.000,00/);assert.equal(next.getElementById('goalsPeriodLabel').textContent,'Acompanhamento mensal');

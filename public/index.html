@@ -5,7 +5,7 @@
   <title>Boreal Workstation</title>
   <meta name="description" content="CRM comercial da Boreal Technologies">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%230d2b62'/%3E%3Cpath d='M17 14h23a11 11 0 010 22H28v14H17V14zm11 9v5h11a2.5 2.5 0 000-5H28z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/imports.css?v=48"><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=23"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=64"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
+  <link rel="stylesheet" href="assets/imports.css?v=48"><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/dashboard.css"><link rel="stylesheet" href="assets/goals-dashboard.css?v=24"><link rel="stylesheet" href="assets/goal-target-switch.css?v=1"><link rel="stylesheet" href="assets/settings.css?v=10"><link rel="stylesheet" href="assets/activities.css?v=64"><link rel="stylesheet" href="assets/geo-dashboard.css"><link rel="stylesheet" href="assets/vector-map.css"><link rel="stylesheet" href="assets/vector-regions.css"><link rel="stylesheet" href="assets/state-maps.css?v=6"><link rel="stylesheet" href="assets/pipeline.css?v=7"><link rel="stylesheet" href="assets/order-areas.css?v=24">
 <link rel="stylesheet" href="assets/client-history.css?v=13"><link rel="stylesheet" href="assets/client-orders.css?v=27"><link rel="stylesheet" href="assets/clients.css?v=15"><link rel="stylesheet" href="assets/order-workflow.css?v=27"><link rel="stylesheet" href="assets/postal-code.css?v=31"><link rel="stylesheet" href="assets/coverage.css?v=32">
 <link rel="stylesheet" href="assets/auth.css?v=35"><link rel="stylesheet" href="assets/header-layout.css?v=36"><link rel="stylesheet" href="assets/market-analysis.css?v=52"><link rel="stylesheet" href="assets/maintenance.css"><link rel="stylesheet" href="assets/sidebar-menu.css"><link rel="stylesheet" href="assets/inventory.css"></head>
 <body data-role="" data-auth="locked">
@@ -32,7 +32,7 @@
     <button class="nav" type="button" data-view="dispatch" aria-expanded="false" aria-controls="dispatchSubsections" title="Expedição" aria-label="Expedição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h12v12H2V7Zm12 4h4l4 4v4h-8v-8ZM6 19a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0M5 10h6"/></svg><span>Expedição</span><i class="sidebar-subsection-arrow" aria-hidden="true">⌄</i></button>
     <div class="sidebar-subsections" data-sector="dispatch" id="dispatchSubsections" data-subsections-open="false" role="group" aria-label="Subseções de Expedição"><button type="button" data-operation-jump="dispatch">Gerenciamento de Pedido</button><button type="button" data-operation-jump="dispatch-aftersales">Pós-venda</button></div>
   </nav>
-<div class="sidebar-footer">  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button><p class="sidebar-version" aria-label="Versão ativa 88"><i></i><span class="version-full">Versão ativa · 88</span><span class="version-short">v88</span></p><button type="button" id="sidebarToggle" aria-expanded="false" aria-controls="borealSidebar" title="Expandir menu"><b aria-hidden="true">»</b><span>Expandir</span></button></div>
+<div class="sidebar-footer">  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button><p class="sidebar-version" aria-label="Versão ativa 95"><i></i><span class="version-full">Versão ativa · 95</span><span class="version-short">v95</span></p><button type="button" id="sidebarToggle" aria-expanded="false" aria-controls="borealSidebar" title="Expandir menu"><b aria-hidden="true">»</b><span>Expandir</span></button></div>
 </aside><button type="button" id="sidebarScrim" aria-label="Recolher menu" hidden></button>
 <main>
   <header>
@@ -61,24 +61,24 @@
     </div>
     <article class="panel goals-panel" aria-labelledby="goalsTitle">
       <div class="panel-head goals-head">
-        <div><p class="eyebrow">METAS COMERCIAIS</p><h2 id="goalsTitle">Desempenho da equipe em 2026</h2><p>Supermeta anual, ritmo acumulado e resultado por vendedor</p></div>
+        <div><p class="eyebrow">METAS COMERCIAIS</p><h2 id="goalsTitle">Desempenho da equipe em 2026</h2><p id="goalViewDescription">Supermeta anual, ritmo acumulado e resultado por vendedor</p><div class="goal-target-switch" role="group" aria-label="Meta usada nos indicadores"><button type="button" data-goal-target="general" aria-pressed="false">Meta</button><button type="button" data-goal-target="super" class="active" aria-pressed="true">Super Meta</button></div></div>
         <div class="goals-period"><span id="goalsPeriodLabel">Acompanhamento mensal</span><b id="goalUpdatedAt">Referência: setembro de 2026</b><small id="goalDataStatus" role="status" aria-live="polite">Carregando pedidos gerados…</small><button type="button" id="retryGoalActuals" class="filter-btn" hidden>Atualizar valores</button></div>
       </div>
       <div class="goals-overview">
-        <section class="annual-score" aria-label="Supermeta anual">
-          <div class="goal-ring" id="goalRing"><div><strong id="goalPercent">0%</strong><span>da supermeta anual</span></div></div>
+        <section class="annual-score" id="goalAnnualScore" aria-label="Supermeta anual">
+          <div class="goal-ring" id="goalRing"><div><strong id="goalPercent">0%</strong><span id="goalRingLabel">da supermeta anual</span></div></div>
           <div class="annual-copy">
             <span class="goal-kicker" id="goalAnnualLabel">SUPERMETA ANUAL · 130%</span>
             <h3 id="goalAnnual">R$ 0</h3>
             <p><strong id="goalRealized">R$ 0</strong> realizados até <span id="goalActualThrough">setembro</span></p>
             <div class="annual-metrics">
-              <div><span>Falta para a supermeta</span><b id="goalRemaining">R$ 0</b></div>
+              <div><span id="goalRemainingLabel">Falta para a supermeta</span><b id="goalRemaining">R$ 0</b></div>
               <div><span>Projeção de fechamento</span><b id="goalProjection">R$ 0</b></div>
             </div>
             <div class="pace-status" id="goalPaceStatus"></div>
           </div>
         </section>
-        <section class="period-score" aria-label="Acompanhamento da supermeta mensal">
+        <section class="period-score" id="goalPeriodScore" aria-label="Acompanhamento da supermeta mensal">
           <span class="goal-kicker">ACOMPANHAMENTO MENSAL</span>
           <div class="period-value"><strong id="periodRealized">R$ 0</strong><span id="periodPercent">0%</span></div>
           <p id="periodTarget">Meta mensal (130% da anual ÷ 12): R$ 0</p>
@@ -97,7 +97,7 @@
           <div class="seller-grid" id="sellerGoals"></div>
         </section>
         <section class="monthly-section">
-          <div class="goals-subhead"><div><h3>Evolução mensal</h3><p>Realizado x supermeta mensal</p></div><div class="chart-legend"><span><i></i>Realizado</span><span><i></i>Meta 130%</span></div></div>
+          <div class="goals-subhead"><div><h3>Evolução mensal</h3><p id="monthlyGoalDescription">Realizado x supermeta mensal</p></div><div class="chart-legend"><span><i></i>Realizado</span><span><i></i><b id="monthlyGoalLegend">Meta 130%</b></span></div></div>
           <div class="monthly-chart" id="monthlyGoals" aria-label="Gráfico de evolução mensal das vendas"></div>
         </section>
       </div>
@@ -269,6 +269,6 @@
 <div class="modal" id="modal" aria-hidden="true"><div class="modal-box"><div class="modal-head"><div><p class="eyebrow" id="modalEyebrow">NOVA OPORTUNIDADE</p><h2 id="modalTitle">Cadastrar oportunidade</h2></div><button id="closeModal" aria-label="Fechar">×</button></div><form id="recordForm"><div class="form-grid" id="formFields"></div><div class="modal-actions"><button type="button" class="secondary" id="cancelModal">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form></div></div>
 <div class="drawer" id="drawer"><div class="drawer-head"><div><p class="eyebrow">DETALHES DA OPORTUNIDADE</p><h2 id="drawerTitle"></h2></div><button id="closeDrawer">×</button></div><div class="deal-progress"><i></i><i></i><i></i><i></i></div><div id="drawerBody"></div></div><div class="scrim" id="scrim"></div>
 <div class="toast" id="toast">✓ Registro salvo com sucesso</div>
-<script src="assets/auth.js?v=35"></script><script src="assets/app.js?v=66"></script><script src="assets/goals-dashboard.js?v=33"></script><script src="assets/settings.js?v=33"></script><script src="assets/rich-notes.js?v=18"></script><script src="assets/activity-identity.js"></script><script src="assets/activities.js?v=66"></script><script src="assets/geo-dashboard.js?v=33"></script><script src="assets/secure-activities.js"></script>
+<script src="assets/auth.js?v=35"></script><script src="assets/app.js?v=66"></script><script src="assets/goals-dashboard.js?v=34"></script><script src="assets/settings.js?v=33"></script><script src="assets/rich-notes.js?v=18"></script><script src="assets/activity-identity.js"></script><script src="assets/activities.js?v=66"></script><script src="assets/geo-dashboard.js?v=33"></script><script src="assets/secure-activities.js"></script>
 <script src="assets/purify.min.js"></script><script src="assets/client-history.js?v=16"></script><script src="assets/inventory-import-parser.js"></script><script src="assets/inventory.js"></script><script src="assets/inventory-import.js"></script><script src="assets/order-workflow.js?v=33"></script><script src="assets/postal-code.js?v=31"></script><script src="assets/client-orders.js?v=66"></script><script src="assets/clients.js?v=65"></script>
 <script src="assets/users.js?v=35"></script><script src="assets/client-access.js"></script><script src="assets/imports.js?v=66"></script><script src="assets/market-analysis.js?v=48"></script><script src="assets/company-import-parser.js"></script><script src="assets/sales-history-parser.js"></script><script src="assets/sales-history.js"></script><script src="assets/market-import.js?v=48"></script><script src="assets/service-label.js"></script><script src="assets/maintenance.js"></script><script src="assets/sidebar-menu.js"></script></body></html>
