@@ -119,7 +119,7 @@
     }
     if(action==='maintenance_finish')body.configurationNotes=form.elements.namedItem('configurationNotes').value;
     if(action==='dispatch_save'){
-      try{body.stockLines=window.BorealInventory.readDispatch();}catch(error){el('workflowError').textContent=error.message;return;}
+      try{body.stockLines=window.BorealInventory.readDispatch();body.serialStock=window.BorealSerialStock?.readDispatch();}catch(error){el('workflowError').textContent=error.message;return;}
       body.equipmentSerials=selected.items.flatMap((item,i)=>item.kind==='equipment'?form.elements.namedItem('equipmentSerials_'+i).value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean).map(serial=>({itemIndex:i,serial})):[]);
       body.documentType=form.elements.namedItem('documentType').value;
       body.invoiceNumber=form.elements.namedItem('invoiceNumber').value;

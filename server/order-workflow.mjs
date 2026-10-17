@@ -1,3 +1,4 @@
+import {validateSerialDispatch,serialDispatchStatements} from './inventory-serials.mjs';
 import {UserError,limitedBody} from './email.mjs';
 import {orderData} from './orders.mjs';
 import {normalizeSerial, validateSerials, equipmentStatements} from './maintenance.mjs';
@@ -26,13 +27,13 @@ export async function listWorkflowOrders(env){
 
 export async function advanceWorkflow(request,env,id,user){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);
-  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,262144)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,1048576)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
   if(!body||typeof body!=='object'||!Number.isSafeInteger(body.revision))throw new UserError('Reabra o pedido antes de movimentá-lo.');
   const step=body.action==='stock_warranty'?{module:'stock',from:null,to:null,label:'Garantia e data de venda cadastradas'}:steps[body.action];if(!step||body.module!==step.module)throw new UserError('Ação indisponível para este setor.',403);
   const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id = ?').bind(id).first();
   if(!row)throw new UserError('Pedido não encontrado.',404);
   if((step.from&&row.status!==step.from)||row.revision!==body.revision)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
-  const workflow=JSON.parse(row.workflow||'{}'),now=new Date().toISOString();let orderRef=row.order_ref,details={};
+  const workflow=JSON.parse(row.workflow||'{}'),now=new Date().toISOString();let serialPlan=null;let orderRef=row.order_ref,details={};
   if(body.action==='stock_intake'){
     if(typeof body.available!=='boolean')throw new UserError('Informe se há mercadoria disponível.');
     orderRef=String(body.orderRef||'').trim();
@@ -74,7 +75,8 @@ export async function advanceWorkflow(request,env,id,user){
     const equipmentSerials=validateSerials(body.equipmentSerials,JSON.parse(row.payload).items);
     for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior&&prior.order_id!==id)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
     const stockLines=await validateStockLines(env,body.stockLines);
-    workflow.shipping={stockLines,equipmentSerials,documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
+    workflow.shipping={serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked};
   }
   if(body.action==='dispatch'){
@@ -83,6 +85,7 @@ export async function advanceWorkflow(request,env,id,user){
     validateSerials(workflow.shipping.equipmentSerials,JSON.parse(row.payload).items);
     if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
     workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines);
+    serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
   }
   if(body.action==='stock_complete'){
@@ -94,8 +97,8 @@ export async function advanceWorkflow(request,env,id,user){
   workflow.events=[...(workflow.events||[]),{action:body.action,label:status==='dispatch_pending'&&step.module==='stock'?'Mercadoria disponível; enviado à Expedição':step.label,status,at:now,by:user,...details}];
   let updated;
   try{const update=env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
-    if(body.action==='dispatch'){const results=await env.DB.batch([update,...stockDispatchStatements(env,row,workflow,now),...equipmentStatements(env,row,workflow,now)]);updated=results[0].results?.[0];}else updated=await update.first();}
-  catch(error){if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
+    if(body.action==='dispatch'){const results=await env.DB.batch([update,...serialDispatchStatements(env,row,workflow,serialPlan,now),...stockDispatchStatements(env,row,workflow,now),...equipmentStatements(env,row,workflow,now)]);updated=results[0].results?.[0];}else updated=await update.first();}
+  catch(error){if(/serial_revision|serial_balance|idx_serial_kit_slot|idx_serial_shortage/.test(String(error)))throw new UserError('O estoque por seriais mudou. Atualize a separação antes de despachar.',409);if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
   if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   if(status==='completed'){
     const project=JSON.parse(updated.payload)?.snapshot?.project;

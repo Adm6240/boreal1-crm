@@ -1,3 +1,4 @@
+import {serialApi} from './inventory-serials.mjs';
 import {inventoryImportRemoval} from './inventory-import-removal.mjs';
 import {maintenanceApi} from './maintenance.mjs';
 import {requireClient,allowedClients,accessApi,personalActivities,secureResponse,audit} from './security.mjs';
@@ -148,6 +149,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/project-stages' && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');const client=await ensureForUser(env,context(url));return json({project:await saveProjectStage(request,env,client,user)});}
   if(url.pathname.startsWith('/api/inventory/import-trash')||/^\/api\/inventory\/imports\/[^/]+\/removal$/.test(url.pathname))return json(await inventoryImportRemoval(request,env,url,auth,user));
   if(url.pathname.startsWith('/api/inventory/imports'))return json(await inventoryImportApi(request,env,url,auth,user));
+  if(url.pathname.startsWith('/api/inventory/serial-stock'))return json(await serialApi(request,env,url,auth,user));
   if(url.pathname==='/api/inventory'||url.pathname.startsWith('/api/inventory/'))return json(await inventoryApi(request,env,url,auth,user));
   if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed'].includes(order.status));return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
   const workflowMatch=url.pathname.match(/^\/api\/orders\/workflow\/([a-f0-9-]{36})$/);

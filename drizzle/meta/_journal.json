@@ -162,6 +162,13 @@
       "when": 1792166299625,
       "tag": "0022_colossal_magneto",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1792210668817,
+      "tag": "0023_public_whistler",
+      "breakpoints": true
     }
   ]
 }
