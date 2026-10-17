@@ -26,7 +26,7 @@ function openStockImport({doc,window}){doc.querySelector('[data-view="settings"]
 test('Stock movement filters show expandable kit, condition and contact after project',async()=>{
  const env=environment();kitHistory(env,{legacy:true});kitHistory(env,{number:'NOVO',condition:'new'});const page=await createPage(env),{doc,window}=page;
  try{
-  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));
+  doc.querySelector('[data-view="stock"]').click();doc.querySelector('[data-inventory-jump="dashboard"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));
   doc.getElementById('inventoryCondition').value='new';doc.getElementById('inventoryCondition').dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#inventoryBalances tbody tr').length,5);
   doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelectorAll('[data-expand-movement]').length===2);
   const f=doc.getElementById('inventoryFilters');f.elements.number.value='5947';f.elements.condition.value='used';f.querySelector('[type="submit"]').click();await until(()=>doc.querySelectorAll('[data-expand-movement]').length===1);
@@ -41,7 +41,7 @@ test('Stock movement filters show expandable kit, condition and contact after pr
 test('Movement observation opens on focus, hides Save after persistence and reloads the saved text',async()=>{
  const env=environment();kitHistory(env);const page=await createPage(env),{doc,window}=page;
  try{
-  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelector('[data-inv-note]'));
+  doc.querySelector('[data-view="stock"]').click();doc.querySelector('[data-inventory-jump="dashboard"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelector('[data-inv-note]'));
   let field=doc.querySelector('[data-inv-note]'),id=field.dataset.invNote,button=doc.querySelector('[data-save-note]');assert.equal(field.readOnly,true);assert.equal(button.hidden,true);
   field.focus();assert.equal(field.readOnly,false);assert.equal(button.hidden,false);field.value='Teste salvo';field.dispatchEvent(new window.Event('input',{bubbles:true}));button.click();
   await until(()=>button.hidden&&field.readOnly);assert.equal(env.sqlite.prepare('SELECT note FROM inventory_movement_notes WHERE movement_id=?').get(id).note,'Teste salvo');assert.equal(field.closest('.inv-note-editor').querySelector('[role="status"]').textContent,'Salvo');
@@ -54,7 +54,7 @@ test('Movement observation opens on focus, hides Save after persistence and relo
 test('Administrator removes one stock import with a scoped preview and can restore it from the removed imports section',async()=>{
  const env=environment();kitHistory(env);const page=await createPage(env),{doc,window}=page;
  try{
-  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));openStockImport(page);await until(()=>doc.querySelector('[data-remove-stock-import]'));
+  doc.querySelector('[data-view="stock"]').click();doc.querySelector('[data-inventory-jump="dashboard"]').click();await until(()=>doc.querySelector('#inventoryBalances table'));openStockImport(page);await until(()=>doc.querySelector('[data-remove-stock-import]'));
   doc.querySelector('[data-remove-stock-import]').click();await until(()=>doc.getElementById('stockRemovalConfirmed'));assert.match(doc.getElementById('stockImportRemoval').textContent,/5 registros de histórico/);doc.getElementById('stockRemovalConfirmed').checked=true;doc.getElementById('stockRemovalApply').click();
   await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_batches').get().n===0);await until(()=>doc.querySelector('[data-restore-stock-import]'));assert.equal(doc.querySelector('[data-remove-stock-import]'),null);assert.match(doc.getElementById('stockImportStatus').textContent,/Dados importados removidos/);
   doc.querySelector('#stockImportHistory details').open=true;doc.querySelector('[data-restore-stock-import]').click();await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_batches').get().n===1);await until(()=>doc.querySelector('[data-remove-stock-import]'));assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_import_lines').get().n,5);assert.deepEqual(page.errors,[]);
@@ -64,11 +64,12 @@ test('Administrator removes one stock import with a scoped preview and can resto
 test('Inventory UI registers individual components, displays kit capacity, records entries and edits movement notes',async()=>{
  const env=environment(),page=await createPage(env),{doc,window}=page;
  try{
-  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#inventoryContent .inv-stats'));
-  doc.querySelector('[data-inv-tab="catalog"]').click();let f=doc.getElementById('inventoryItem');f.elements.sku.value='XM7-BAT';f.elements.name.value='Bateria XM7-40';f.elements.kind.value='accessory';f.elements.minimum.value='2';f.querySelector('[type="submit"]').click();
+  doc.querySelector('[data-view="stock"]').click();assert.equal(window.BorealInventory.currentSection(),'orders');assert.equal(doc.querySelectorAll('#stockSubsections [data-inventory-jump]').length,4);
+  doc.querySelector('[data-inventory-jump="dashboard"]').click();await until(()=>doc.querySelector('#inventoryContent .inv-stats'));assert.equal(doc.querySelector('[data-inventory-jump="dashboard"]').getAttribute('aria-current'),'page');
+  doc.querySelector('[data-inventory-jump="entry"]').click();let f=doc.getElementById('inventoryItem');assert.ok(doc.getElementById('inventoryEntry'));assert.ok(doc.getElementById('inventoryKit'));f.elements.sku.value='XM7-BAT';f.elements.name.value='Bateria XM7-40';f.elements.kind.value='accessory';f.elements.minimum.value='2';f.querySelector('[type="submit"]').click();
   await until(()=>env.sqlite.prepare('SELECT count(*) n FROM inventory_items').get().n===1);await until(()=>!f.querySelector('[type="submit"]').disabled);
   doc.querySelector('[data-inv-tab="entry"]').click();f=doc.getElementById('inventoryEntry');f.elements.itemId.selectedIndex=1;f.elements.quantity.value='7';f.elements.reference.value='Saldo inicial';f.querySelector('[type="submit"]').click();await until(()=>env.sqlite.prepare('SELECT balance FROM inventory_items').get().balance===7);await until(()=>!f.querySelector('[type="submit"]').disabled);
-  doc.querySelector('[data-inv-tab="catalog"]').click();f=doc.getElementById('inventoryKit');f.elements.name.value='Kit bateria';f.querySelector('select').selectedIndex=1;f.querySelector('[data-stock-quantity]').value='2';f.querySelector('[type="submit"]').click();await until(()=>env.sqlite.prepare('SELECT count(*) n FROM inventory_kits').get().n===1);await until(()=>!f.querySelector('[type="submit"]').disabled);
+  doc.querySelector('[data-inv-tab="entry"]').click();f=doc.getElementById('inventoryKit');f.elements.name.value='Kit bateria';f.querySelector('select').selectedIndex=1;f.querySelector('[data-stock-quantity]').value='2';f.querySelector('[type="submit"]').click();await until(()=>env.sqlite.prepare('SELECT count(*) n FROM inventory_kits').get().n===1);await until(()=>!f.querySelector('[type="submit"]').disabled);
   doc.querySelector('[data-inv-tab="dashboard"]').click();assert.match(doc.getElementById('inventoryContent').textContent,/Kit bateria3/);assert.match(doc.getElementById('inventoryBalances').textContent,/Bateria XM7-40/);
   doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelector('[data-inv-note]'));doc.querySelector('[data-inv-note]').value='Conferência concluída';doc.querySelector('[data-save-note]').click();await until(()=>env.sqlite.prepare('SELECT note FROM inventory_movements').get().note==='Conferência concluída');
   await window.BorealInventory.prepareDispatch({id:'demo',workflow:{shipping:{}},items:[]});
