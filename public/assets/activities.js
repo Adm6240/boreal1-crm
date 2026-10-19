@@ -146,6 +146,7 @@ function openActivityDetail(id,preserveFilter=false){
   renderProjectStages(record);loadProjectStage(record);
   renderClientFocus();renderDetailTimeline(record);
   document.getElementById('activityDetail').classList.add('open');document.getElementById('activityDetailScrim').classList.add('open');document.getElementById('activityDetail').setAttribute('aria-hidden','false');
+  document.dispatchEvent(new CustomEvent('boreal:activity-detail',{detail:record}));
 }
 function renderDetailTimeline(record){if(window.BorealHistory){window.BorealHistory.render(record);return}const notes=record.notes||[];document.getElementById('detailTimeline').innerHTML=notes.length?notes.map(note=>`<div class="timeline-item"><time>${safe(note.date)}</time><span class="timeline-dot"></span><div>${window.BorealNotes?.render(note)||safe(note.text)}<small>${safe(note.author)}</small></div></div>`).join(''):'<div class="activity-table-empty" style="min-width:0;min-height:150px"><b>Histórico ainda vazio</b><span>As próximas anotações aparecerão aqui.</span></div>'}
 function closeActivityDetail(){document.getElementById('activityDetail').classList.remove('open');document.getElementById('activityDetailScrim').classList.remove('open');document.getElementById('activityDetail').setAttribute('aria-hidden','true')}

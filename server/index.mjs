@@ -11,7 +11,7 @@ import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
 import {inventoryApi} from './inventory.mjs';
 import {inventoryImportApi} from './inventory-import.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
-import {listProfiles,saveProfile,deleteProfile,classifyProfile} from './clients.mjs';
+import {listProfiles,saveProfile,savePreRegistration,deleteProfile,classifyProfile} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
 import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword} from './users.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
@@ -139,6 +139,7 @@ async function api(request,env,url){
     return json(result);
   }
   if(url.pathname==='/api/clients' && request.method==='POST'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,null,ensureForUser,user,auth)},201);}
+  if(url.pathname==='/api/clients/pre-registration' && request.method==='POST'){requireRole(auth,'admin','coordinator','commercial');return json({client:await savePreRegistration(request,env,ensureForUser,user,auth)});}
   const clientMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
   if(clientMatch && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,clientMatch[1],ensureForUser,user)});}
   if(clientMatch && request.method==='DELETE'){requireRole(auth,'admin');return json(await deleteProfile(request,env,clientMatch[1]));}

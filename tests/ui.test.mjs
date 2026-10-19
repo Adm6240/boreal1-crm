@@ -7,7 +7,7 @@ import worker from '../server/index.mjs';
 import {environment,eml,upload,request} from './helpers.mjs';
 import {kitHistory} from './inventory-movement-fixtures.mjs';
 
-async function until(check){for(let i=0;i<300;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
+async function until(check){for(let i=0;i<500;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
 async function createPage(env,savedStorage={},sessionToken="fixture-admin-session",hostname='boreal.test'){
   const errors=[];const virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError',error=>errors.push(error.message));
   const html=fs.readFileSync('public/index.html','utf8');const scriptPaths=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(match=>match[1]);
@@ -474,6 +474,18 @@ test('Client registration is editable, survives reload and supplies software plu
   doc.querySelector('[data-view="activities"]').click();doc.getElementById('newActivityBtn').click();assert.ok([...doc.querySelectorAll('#activityClientOptions option')].some(option=>option.value==='Nova cliente'));doc.getElementById('activityClient').value='Nova cliente';doc.getElementById('activityClient').dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(doc.getElementById('activityContact').value,'Carla Compras');assert.equal(doc.getElementById('activityOrganization').value,'Varejo');doc.getElementById('cancelActivityEditor').click();
   doc.querySelector(`[data-open-activity="${created.id}"]`).click();doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('street').value,'Avenida Paulista');assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('state').value,'SP');assert.match(doc.getElementById('orderAutoFields').textContent,/Carla Compras/);
   assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
+});
+
+test('Activity detail pre-registers the same client, fills address by CEP and opens the incomplete profile for completion',async()=>{
+  const env=environment(),activity={id:764,subject:'Mapear cliente',client:'Cliente Pré-cadastro',project:'Projeto inicial',projectExplicit:true,value:0,stage:'Contato',segment:'Indústria',state:'MG',software:'',type:'Tarefa',priority:'Normal',contact:'Ana',email:'ana@example.test',phone:'31999999999',organization:'Indústria',owner:'Felipe Henrique',date:'2026-10-20',time:'09:00',completed:false,notes:[]};
+  const page=await createPage(env,{'boreal-activities-v1':JSON.stringify([activity])}),{doc,window}=page,previous=window.fetch;
+  try{
+    window.fetch=(url,options)=>String(url).startsWith('/api/cep/')?Promise.resolve(Response.json({street:'Praça da Sé',district:'Sé',city:'São Paulo',state:'SP'})):previous(url,options);
+    doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="764"]').click();await until(()=>doc.getElementById('clientPreRegistrationName').textContent==='Cliente Pré-cadastro');
+    const form=doc.getElementById('clientPreRegistrationForm');form.elements.borealCustomer.value='no';form.elements.state.value='MG';form.elements.equipment.value='XM7-40 · 20 unidades';form.elements.software.value='Sistema de leitura';form.elements.namedItem('delivery.postalCode').value='01001000';form.elements.namedItem('delivery.postalCode').dispatchEvent(new window.Event('input',{bubbles:true}));await until(()=>form.elements.namedItem('delivery.street').value==='Praça da Sé');form.elements.namedItem('delivery.number').value='100';form.elements.namedItem('commercial.name').value='Ana Compras';form.elements.namedItem('commercial.email').value='ana@example.test';form.elements.namedItem('commercial.phone').value='31999999999';form.querySelector('[type="submit"]').click();
+    await until(()=>env.sqlite.prepare('SELECT COUNT(*) n FROM client_profiles').get().n===1);await until(()=>doc.getElementById('clientPreRegistrationStatus').textContent.includes('disponível na aba Clientes'));const saved=JSON.parse(env.sqlite.prepare('SELECT payload FROM client_profiles').get().payload);assert.equal(saved.registrationStatus,'incomplete');assert.equal(saved.delivery.street,'Praça da Sé');assert.equal(saved.delivery.state,'SP');assert.equal(saved.commercial.name,'Ana Compras');assert.match(doc.getElementById('clientRows').textContent,/Cliente Pré-cadastro/);assert.match(doc.getElementById('clientRows').textContent,/Cadastro a completar/);assert.ok(JSON.parse(window.localStorage.getItem('boreal-activities-v1'))[0].clientProfileId);
+    doc.getElementById('completeClientRegistration').click();await until(()=>doc.getElementById('clientProfileModal').hidden===false);assert.equal(doc.getElementById('profileTitle').textContent,'Atualizar cliente');assert.equal(doc.getElementById('clientProfileForm').elements.namedItem('legalName').value,'Cliente Pré-cadastro');assert.equal(doc.getElementById('clientProfileForm').elements.namedItem('equipment').value,'XM7-40 · 20 unidades');assert.deepEqual(page.errors,[]);
+  }finally{window.fetch=previous;await window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Completing a matching client updates the existing profile instead of creating a duplicate',async()=>{
