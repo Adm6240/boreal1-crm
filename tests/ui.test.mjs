@@ -569,6 +569,18 @@ test('Opportunity overview filters imported ISO dates by current month, quarter 
     assert.deepEqual(page.errors,[]);
   }finally{page.dom.window.close();}
 });
+test('Dashboard KPI cards open the real filtered opportunity records with pagination',async()=>{
+  const page=await createPage(environment()),{doc,window}=page;
+  try{
+    await window.BorealImportsReady;
+    window.eval(`(()=>{const now=new Date(),date=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-10',make=(index,stage)=>({id:'breakdown-'+index,stage,segment:'Varejo',client:'Cliente '+index,project:'Projeto '+index,value:10,date,sourceDate:date,owner:'D',ownerName:'Danielle',state:'MG',contact:'',phone:'',note:''});deals.splice(0,deals.length,...Array.from({length:52},(_,index)=>make(index+1,'Perdido')),make(99,'Concluído'));renderDashboard()})()`);
+    assert.equal(doc.getElementById('kpiLost').textContent,'52');assert.equal(doc.getElementById('kpiWon').textContent,'1');assert.equal(doc.getElementById('kpiOpen').textContent,'0');
+    doc.querySelector('[data-opportunity-list="lost"]').click();assert.equal(doc.getElementById('opportunityBreakdown').hidden,false);assert.equal(doc.querySelectorAll('#opportunityBreakdownRows tr').length,50);assert.match(doc.getElementById('opportunityBreakdownTitle').textContent,/perdidos/i);assert.match(doc.getElementById('opportunityBreakdownRange').textContent,/1–50 de 52/);
+    doc.getElementById('opportunityBreakdownNext').click();assert.equal(doc.querySelectorAll('#opportunityBreakdownRows tr').length,2);assert.match(doc.getElementById('opportunityBreakdownRange').textContent,/51–52 de 52/);
+    doc.querySelector('[data-opportunity-list="won"]').click();assert.match(doc.getElementById('opportunityBreakdownRows').textContent,/Cliente 99/);doc.querySelector('[data-breakdown-deal]').click();assert.equal(doc.getElementById('drawerTitle').textContent,'Cliente 99');
+    assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
 test('Closed order value is authoritative and activity search stays on overdue, today and future tasks',async()=>{
   const env=environment(),clientId='44444444-4444-4444-8444-444444444444',orderId='55555555-5555-4555-8555-555555555555',now='2026-10-13T12:00:00.000Z',profile={legalName:'Supermédica Distribuidora Hospitalar Ltda',tradeName:'Supermédica',segment:'Varejo',state:'GO',commercial:{name:'Janine',email:'janine@example.test',phone:'6296614874'},financial:{},delivery:{},equipment:'DT-40',software:'SIAC-Proprio',hasBought:'yes'};
   env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(clientId,`GO|${profile.legalName.toLocaleLowerCase('pt-BR')}`,profile.legalName,'GO','supermedica-route',now);
