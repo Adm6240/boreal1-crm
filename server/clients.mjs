@@ -112,14 +112,15 @@ export async function savePreRegistration(request,env,ensureClient,user,actor){
   if(!existing && draft.revision!==0)throw new UserError('Reabra o pré-cadastro e tente novamente.',409);
   const base=existing?JSON.parse(existing.payload):{legalName:history.name,tradeName:'',segment:'',state:history.state,icmsStatus:'',cnpj:'',stateRegistration:'',municipalRegistration:'',delivery:{recipient:history.name,postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:history.state},commercial:{name:'',email:'',phone:''},financial:{name:'',email:'',phone:''},equipment:'',software:'',hasBought:'',lastSaleDate:'',lastSaleDescription:''};
   const assignedOwner=actor?.role==='commercial'?actor.consultantName:draft.owner;
-  const profile={...base,legalName:history.name,state:history.state,segment:draft.segment||base.segment||'',equipment:draft.equipment,software:draft.software,hasBought:draft.borealCustomer,borealCustomer:draft.borealCustomer,consultant:assignedOwner||base.consultant||'',delivery:{recipient:base.delivery?.recipient||history.name,...draft.delivery},commercial:{...draft.commercial},financial:{name:'',email:'',phone:'',...(base.financial||{})}};
+  const profile={...base,legalName:draft.client,state:draft.state,segment:draft.segment||base.segment||'',equipment:draft.equipment,software:draft.software,hasBought:draft.borealCustomer,borealCustomer:draft.borealCustomer,consultant:assignedOwner||base.consultant||'',delivery:{recipient:base.delivery?.recipient||draft.client,...draft.delivery},commercial:{...draft.commercial},financial:{name:'',email:'',phone:'',...(base.financial||{})}};
   if(completeProfile(profile))delete profile.registrationStatus;else profile.registrationStatus='incomplete';
   const serialized=JSON.stringify(profile),now=new Date().toISOString(),nextRevision=(existing?.revision||0)+1;
   const statements=[];
+  if(history.name!==draft.client || history.state!==draft.state)statements.push(env.DB.prepare('UPDATE history_clients SET legacy_key=?,name=?,state=? WHERE id=?').bind(context.key,draft.client,draft.state,history.id));
   if(existing)statements.push(env.DB.prepare('UPDATE client_profiles SET cnpj = ?, payload = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND revision = ?').bind(profile.cnpj||null,serialized,user,now,history.id,draft.revision));
   else statements.push(env.DB.prepare('INSERT INTO client_profiles (id,cnpj,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,1,?,?,?,?)').bind(history.id,profile.cnpj||null,serialized,user,user,now,now));
   if(assignedOwner)statements.push(env.DB.prepare("INSERT INTO client_access (client_id,user_id,granted_by) SELECT ?,id,? FROM app_users WHERE active=1 AND role='commercial' AND LOWER(TRIM(COALESCE(consultant_name,name)))=LOWER(TRIM(?)) LIMIT 1 ON CONFLICT DO NOTHING").bind(history.id,user,assignedOwner));
-  await env.DB.batch(statements);
+  try{await env.DB.batch(statements);}catch(error){if(/unique|constraint/i.test(error.message))throw new UserError('Já existe um cliente com este nome e UF.',409);throw error;}
   const saved=await env.DB.prepare('SELECT * FROM client_profiles WHERE id = ?').bind(history.id).first();
   if(saved?.revision!==nextRevision || saved?.payload!==serialized)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra o pré-cadastro.',409);
   return profileData(saved);

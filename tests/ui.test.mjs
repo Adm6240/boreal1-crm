@@ -517,6 +517,25 @@ test('Activity detail pre-registers the same client, fills address by CEP and op
   }finally{window.fetch=previous;await window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
+test('Imported client pre-registration fixes its missing state without resaving every activity and can generate an order',async()=>{
+  const env=environment(),{applyImport}=await import('../server/imports.mjs');
+  await applyImport(env,{filename:'clientes-sem-uf.xlsx',rows:[
+    {kind:'Clientes',row:{importar:'SIM',cliente_id:'CLI-SEM-UF',nome:'Agua _SP',estado:'',consultor_destino:'Danielle'}},
+    {kind:'Atividades',row:{importar:'SIM',atividade_id:'ATI-SEM-UF',cliente_id:'CLI-SEM-UF',assunto:'Contato Agua',negocio_titulo:'Projeto Agua SP',consultor_destino:'Danielle',concluida:'NÃO',data_vencimento:'2026-10-19'}},
+  ]},{role:'admin',authId:'fixture'});
+  const page=await createPage(env),{doc,window}=page;
+  try{
+    await until(()=>doc.querySelector('[data-open-activity^="800000"]'));doc.querySelector('[data-open-activity^="800000"]').click();
+    const form=doc.getElementById('clientPreRegistrationForm');form.elements.borealCustomer.value='no';form.elements.state.value='SP';form.elements.namedItem('delivery.state').value='SP';form.elements.namedItem('delivery.city').value='São Paulo';form.elements.namedItem('commercial.name').value='Contato SP';form.querySelector('[type="submit"]').click();
+    await until(()=>doc.getElementById('clientPreRegistrationStatus').textContent.includes('disponível na aba Clientes'));
+    assert.equal(env.sqlite.prepare("SELECT state FROM history_clients WHERE name='Agua _SP'").get().state,'SP');
+    assert.equal(JSON.parse(env.sqlite.prepare("SELECT payload FROM client_profiles WHERE id=(SELECT id FROM history_clients WHERE name='Agua _SP')").get().payload).state,'SP');
+    await new Promise(resolve=>setTimeout(resolve,50));assert.equal(env.sqlite.prepare("SELECT revision FROM import_records WHERE kind='Atividades'").get().revision,1);
+    doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
+    assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('state').value,'SP');assert.match(doc.getElementById('orderAutoFields').textContent,/Danielle/);assert.deepEqual(page.errors,[]);
+  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
+
 test('Completing a matching client updates the existing profile instead of creating a duplicate',async()=>{
   const env=environment(),base={legalName:'Arte de Limpar Ltda',tradeName:'Arte de Limpar',segment:'Varejo',state:'MG',icmsStatus:'taxpayer',cnpj:'11.222.333/0001-81',stateRegistration:'ISENTO',municipalRegistration:'123',delivery:{recipient:'Almoxarifado',postalCode:'30100-000',street:'Rua A',number:'57',complement:'',district:'Centro',city:'Belo Horizonte',state:'MG'},commercial:{name:'Eduardo',email:'eduardo@example.test',phone:'31999999999'},financial:{name:'Marina',email:'marina@example.test',phone:'3133333333'},equipment:'DT-40',software:'Sistema anterior',hasBought:'yes',lastSaleDate:'2026-09-01',lastSaleDescription:'Duas impressoras'};
   const created=await worker.fetch(request('/api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,origin:{name:base.legalName,state:'MG'},profile:base})}),env);assert.equal(created.status,201,await created.clone().text());const original=(await created.json()).client;

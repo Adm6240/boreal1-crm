@@ -7,7 +7,7 @@
   const incomplete=profile=>!profile || profile.registrationStatus==='incomplete' || !profile.cnpj || !profile.icmsStatus || !['yes','no'].includes(profile.hasBought);
   function profileFor(record){return window.BorealClients?.getById?.(record.clientProfileId)||window.BorealClients?.get?.(record.client,record.state)||null;}
   function status(text,error=false){const node=el('clientPreRegistrationStatus');node.textContent=text;node.classList.toggle('error',error);}
-  function lock(state){busy=state;for(const control of form.elements)control.disabled=state;form.setAttribute('aria-busy',String(state));}
+  function lock(state){busy=state;for(const control of form.elements)control.disabled=state;el('generateOrderBtn').disabled=state;form.setAttribute('aria-busy',String(state));}
   async function render(record){
     const token=++renderToken;currentRecord=record;await window.BorealClients?.ready;if(token!==renderToken||currentRecord!==record)return;
     currentProfile=profileFor(record);const profile=currentProfile;
@@ -29,8 +29,7 @@
     const payload={clientProfileId:profile?.id||record.clientProfileId||null,revision:profile?.revision||0,client:record.client,state:value('state'),owner:record.owner||'',segment:record.segment==='Não informado'?'':record.segment||'',profile:{borealCustomer:value('borealCustomer'),equipment:value('equipment'),software:value('software'),delivery:{postalCode:value('delivery.postalCode'),street:value('delivery.street'),number:value('delivery.number'),complement:value('delivery.complement'),district:value('delivery.district'),city:value('delivery.city'),state:value('delivery.state')},commercial:{name:value('commercial.name'),email:value('commercial.email'),phone:value('commercial.phone')}}};
     try{
       const response=await fetch('/api/clients/pre-registration',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),data=await response.json();if(!response.ok)throw new Error(data.error||'Não foi possível salvar o pré-cadastro.');
-      const saved=data.client;for(const activity of activityRecords){if(activity.id===record.id || activity.clientProfileId===saved.id || activity.client===record.client&&(!oldState||activity.state===oldState)){activity.clientProfileId=saved.id;activity.client=saved.legalName;activity.state=saved.state;activity.contact=saved.commercial?.name||activity.contact;activity.email=saved.commercial?.email||activity.email;activity.phone=saved.commercial?.phone||activity.phone;activity.software=saved.software||activity.software;}}
-      persistActivities();renderActivities();await window.BorealClients.reload();currentProfile=window.BorealClients.getById(saved.id);record.clientProfileId=saved.id;record.state=saved.state;await render(record);status('Pré-cadastro salvo. O cliente já está disponível na aba Clientes.');toast('Cliente incluído na base para conclusão do cadastro.');
+      const saved=data.client;window.BorealClients.upsert(saved,record.client,oldState);currentProfile=saved;record.clientProfileId=saved.id;record.client=saved.legalName;record.state=saved.state;record.contact=saved.commercial?.name||record.contact;record.email=saved.commercial?.email||record.email;record.phone=saved.commercial?.phone||record.phone;record.software=saved.software||record.software;window.BorealAcceptImportedActivityState?.(record);persistActivities();renderActivities();await render(record);status('Pré-cadastro salvo. O cliente já está disponível na aba Clientes.');toast('Cliente incluído na base para conclusão do cadastro.');
     }catch(error){status(error.message,true);lock(false);}
   });
   el('completeClientRegistration').onclick=async()=>{
