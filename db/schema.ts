@@ -119,6 +119,13 @@ export const goalSettings = sqliteTable('goal_settings', {
   updatedAt: text('updated_at').notNull(),
 });
 
+export const activitySettings = sqliteTable('activity_settings', {
+  id: integer('id').primaryKey(),
+  scheduleNext: integer('schedule_next').notNull().default(1),
+  updatedBy: text('updated_by'),
+  updatedAt: text('updated_at'),
+});
+
 export const appSessions = sqliteTable('app_sessions', {
   tokenHash: text('token_hash').primaryKey(),
   userId: text('user_id').notNull().references(() => appUsers.id),

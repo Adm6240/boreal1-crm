@@ -21,6 +21,35 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   return {dom,window,errors,doc:window.document};
 }
 
+test('Completing an activity offers a clean follow-up for the same client and project, controlled by administrator settings',async()=>{
+ const env=environment(),original={id:91234,subject:'Contato inicial',client:'Cliente Follow-up',clientProfileId:null,project:'Projeto XM7-40',projectExplicit:true,state:'MG',owner:'Danielle',stage:'Projeto',value:0,priority:'Normal',type:'Reunião',date:'2026-10-19',time:'10:00',endTime:'10:30',contact:'Ana',email:'ana@example.test',phone:'31999999999',organization:'Concessionária',notes:[{text:'Histórico anterior'}],description:'Histórico anterior',completed:false};
+ const page=await createPage(env,{'boreal-activities-v1':JSON.stringify([original])}),{doc,window}=page;
+ try{
+  await window.BorealActivitySettingsReady;
+  doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-complete-activity="91234"]').click();
+  assert.equal(doc.getElementById('activityEditor').classList.contains('open'),true);
+  assert.equal(doc.getElementById('activityClient').value,'Cliente Follow-up');
+  assert.equal(doc.getElementById('activityProject').value,'Projeto XM7-40');
+  assert.equal(doc.getElementById('activityContact').value,'Ana');
+  assert.equal(doc.getElementById('activitySubject').value,'');
+  assert.equal(doc.getElementById('activityDescription').textContent,'');
+  assert.equal(JSON.parse(window.localStorage.getItem('boreal-activities-v1')).length,1);
+  doc.getElementById('activitySubject').value='Retornar com proposta';doc.getElementById('activityEditorForm').requestSubmit();
+  const records=JSON.parse(window.localStorage.getItem('boreal-activities-v1'));
+  assert.equal(records.length,2);assert.equal(records.find(r=>r.id===91234).completed,true);
+  assert.equal(records.find(r=>r.subject==='Retornar com proposta').completed,false);
+  assert.deepEqual(records.find(r=>r.subject==='Retornar com proposta').notes,[]);
+  doc.querySelector('[data-view="settings"]').click();doc.querySelector('[data-settings-tab="activities"]').click();
+  doc.getElementById('scheduleNextActivity').checked=false;doc.getElementById('activitySettingsForm').requestSubmit();
+  await until(()=>window.BorealActivitySettings.scheduleNext===false);
+  assert.equal(env.sqlite.prepare('SELECT schedule_next FROM activity_settings WHERE id=1').get().schedule_next,0);
+  doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-complete-activity="91234"]').click();doc.querySelector('[data-complete-activity="91234"]').click();
+  assert.equal(doc.getElementById('activityEditor').classList.contains('open'),false);
+  assert.equal(JSON.parse(window.localStorage.getItem('boreal-activities-v1')).length,2);
+  assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
+
 function openStockImport({doc,window}){doc.querySelector('[data-view="settings"]').click();doc.querySelector('[data-settings-tab="imports"]').click();const mode=doc.getElementById('importMode');mode.value='stock';mode.dispatchEvent(new window.Event('change'));}
 
 test('Stock movement filters show expandable kit, condition and contact after project',async()=>{

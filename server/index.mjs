@@ -15,6 +15,7 @@ import {listProfiles,saveProfile,savePreRegistration,deleteProfile,classifyProfi
 import {listCoverage} from './coverage.mjs';
 import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword} from './users.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
+import {readActivitySettings,saveActivitySettings} from './activity-settings.mjs';
 import {listProjectStages,saveProjectStage} from './project-stages.mjs';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -102,6 +103,8 @@ async function api(request,env,url){
   if(url.pathname==='/api/sales-history/apply' && request.method==='POST')return json(await applySalesHistory(request,env,auth));
   if(url.pathname==='/api/goals/config' && request.method==='GET')return json(await readGoalSettings(env,auth));
   if(url.pathname==='/api/goals/config' && request.method==='PUT')return json(await saveGoalSettings(request,env,auth));
+  if(url.pathname==='/api/activities/config' && request.method==='GET')return json(await readActivitySettings(env,auth));
+  if(url.pathname==='/api/activities/config' && request.method==='PUT')return json(await saveActivitySettings(request,env,auth));
   if(url.pathname==='/api/imports/preview' && request.method==='POST'){const p=await planImport(env,await importBody(request),auth);return json({counts:p.counts,issues:p.issues,ready:p.ready.map(i=>({kind:i.kind,key:i.key,line:i.line,label:i.label,owner:i.owner}))});}
   if(url.pathname==='/api/imports/apply' && request.method==='POST')return json(await applyImport(env,await importBody(request),auth));
   if(url.pathname==='/api/imports/history' && request.method==='GET')return json(await importHistory(env,auth));
