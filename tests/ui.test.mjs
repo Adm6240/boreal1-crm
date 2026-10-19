@@ -539,6 +539,36 @@ test('Activity-only projects share classification and stage with the commercial 
     assert.doesNotMatch(doc.querySelectorAll('#kanban .column')[4].textContent,/Projeto 10 DT-40/);
   }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
+test('Commercial funnel paginates 50 opportunities and resets to the first page when filtered',async()=>{
+  const page=await createPage(environment()),{doc,window}=page;
+  try{
+    await window.BorealImportsReady;
+    window.eval(`deals.splice(0,deals.length,...Array.from({length:120},(_,index)=>({id:'page-'+index,stage:'Contato',segment:index<70?'Varejo':'Indústria',client:'Cliente '+(index+1),project:'Projeto '+(index+1),value:100,date:'2026-10-15',sourceDate:'2026-10-15',owner:'D',ownerName:index<70?'Danielle':'Felipe Henrique',state:'MG',contact:'',phone:'',note:''})));renderKanban()`);
+    assert.equal(doc.querySelectorAll('#kanban .deal-card').length,50);
+    assert.match(doc.querySelector('[data-pipeline-range]').textContent,/1–50 de 120/);
+    assert.equal(doc.querySelector('#kanban .column-head span').textContent,'120');
+    doc.querySelector('[data-pipeline-next]').click();
+    assert.equal(doc.querySelectorAll('#kanban .deal-card').length,50);
+    assert.match(doc.querySelector('[data-pipeline-range]').textContent,/51–100 de 120/);
+    doc.getElementById('pipelineSegmentFilter').value='Varejo';doc.getElementById('pipelineSegmentFilter').dispatchEvent(new window.Event('change',{bubbles:true}));
+    assert.equal(doc.querySelectorAll('#kanban .deal-card').length,50);
+    assert.match(doc.querySelector('[data-pipeline-range]').textContent,/1–50 de 70/);
+    assert.match(doc.getElementById('pipelineTotal').textContent,/70 oportunidades/);
+    assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
+
+test('Opportunity overview filters imported ISO dates by current month, quarter and year',async()=>{
+  const page=await createPage(environment()),{doc,window}=page;
+  try{
+    await window.BorealImportsReady;
+    window.eval(`(()=>{const now=new Date(),year=now.getFullYear(),month=String(now.getMonth()+1).padStart(2,'0'),make=(id,sourceDate,ownerName='Danielle')=>({id,stage:'Contato',segment:'Varejo',client:'Cliente '+id,project:'Projeto '+id,value:100,date:sourceDate,sourceDate,owner:'D',ownerName,state:'MG',contact:'',phone:'',note:''});deals.splice(0,deals.length,make(1,year+'-'+month+'-05'),make(2,year+'-'+month+'-15','Felipe Henrique'),make(3,year+'-01-10'),make(4,(year-1)+'-12-10'));renderDashboard()})()`);
+    doc.getElementById('periodFilter').value='Este mês';doc.getElementById('periodFilter').dispatchEvent(new window.Event('change',{bubbles:true}));assert.equal(doc.getElementById('kpiOpen').textContent,'2');
+    doc.getElementById('periodFilter').value='Este ano';doc.getElementById('periodFilter').dispatchEvent(new window.Event('change',{bubbles:true}));assert.equal(doc.getElementById('kpiOpen').textContent,'3');
+    doc.getElementById('ownerFilter').value='Danielle';doc.getElementById('ownerFilter').dispatchEvent(new window.Event('change',{bubbles:true}));assert.equal(doc.getElementById('kpiOpen').textContent,'2');
+    assert.deepEqual(page.errors,[]);
+  }finally{page.dom.window.close();}
+});
 test('Closed order value is authoritative and activity search stays on overdue, today and future tasks',async()=>{
   const env=environment(),clientId='44444444-4444-4444-8444-444444444444',orderId='55555555-5555-4555-8555-555555555555',now='2026-10-13T12:00:00.000Z',profile={legalName:'Supermédica Distribuidora Hospitalar Ltda',tradeName:'Supermédica',segment:'Varejo',state:'GO',commercial:{name:'Janine',email:'janine@example.test',phone:'6296614874'},financial:{},delivery:{},equipment:'DT-40',software:'SIAC-Proprio',hasBought:'yes'};
   env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(clientId,`GO|${profile.legalName.toLocaleLowerCase('pt-BR')}`,profile.legalName,'GO','supermedica-route',now);
