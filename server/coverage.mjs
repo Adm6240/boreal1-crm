@@ -1,13 +1,13 @@
 const categories=new Set(['Impressora móvel','Impressora de mesa','Coletor de dados','Outro equipamento']);
 const knownBrands=['Bixolon','Zebra','Urovo'];
 
-function brandFor(item){
+export function brandFor(item){
   const supplied=String(item.brand||'').trim();
   const known=knownBrands.find(name=>new RegExp(`\\b${name}\\b`,'i').test(supplied||item.description||''));
   return known||supplied||'Não informada';
 }
 
-function categoryFor(item){
+export function categoryFor(item){
   if(categories.has(item.category))return item.category;
   const model=String(item.description||'').toUpperCase();
   if(/\b(?:XM7|SPP|ZQ[0-9]|RW[0-9])[-\w]*/.test(model))return 'Impressora móvel';

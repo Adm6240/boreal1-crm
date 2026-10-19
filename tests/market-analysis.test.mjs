@@ -52,7 +52,9 @@ test('Market matches company identities, rejects ambiguous acronyms and reflects
  const env=environment();await marketApply(body({rows:[{estado:'MG',municipio:'Belo Horizonte',companhia:entries[0].company,sigla:'COPASA'}]}),env,admin);
  env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run('copasa','copasa|mg','COPASA','MG','copasa-route','2026-01-01');
  env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run('copasa',JSON.stringify(profile),admin.authId,admin.authId,'2026-01-01','2026-01-01');
- const data=await marketData(env,{role:'commercial'},'MG');assert.equal(data.entries[0].client.lastSaleDescription,'800 impressoras XM7-40');assert.equal(data.entries[0].borealClient,true);
+ const order={number:'PED-COPASA-1',delivery:{city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Zebra',category:'Impressora móvel',description:'ZQ521',quantity:12}]};
+ env.sqlite.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,workflow,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run('order-copasa','copasa','renovacao',JSON.stringify(order),'dispatched',JSON.stringify({events:[{status:'dispatched',at:'2026-10-18T10:00:00.000Z'}]}),1,admin.authId,admin.authId,'2026-10-18','2026-10-18');
+ const data=await marketData(env,{role:'commercial'},'MG');assert.equal(data.entries[0].client.lastSaleDescription,'800 impressoras XM7-40');assert.equal(data.entries[0].borealClient,true);assert.deepEqual(data.equipmentByClient.copasa,[{brand:'Zebra',category:'Impressora móvel',description:'ZQ521',quantity:12,deliveryDate:'2026-10-18',orderNumber:'PED-COPASA-1',source:'Pedido despachado/concluído'}]);
 });
 
 test('National import validates all 27 UFs, keeps same-name cities separate and reimports without duplicates',async()=>{

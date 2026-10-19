@@ -595,6 +595,7 @@ test('Closed order value is authoritative and activity search stays on overdue, 
     assert.equal(doc.querySelector('.view.active').id,'activities');assert.equal(doc.querySelectorAll('#taskRows [data-activity-id]').length,3);assert.match(doc.getElementById('taskRows').textContent,/Atividade vencida/);assert.match(doc.getElementById('taskRows').textContent,/Atividade de hoje/);assert.match(doc.getElementById('taskRows').textContent,/Atividade futura/);assert.doesNotMatch(doc.getElementById('taskRows').textContent,/Outro cliente/);
     doc.querySelector('[data-open-activity="1001"]').click();await until(()=>doc.getElementById('detailValue').textContent.includes('13.000'));assert.match(doc.getElementById('detailValue').textContent,/13\.000/);
     doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-view="pipeline"]').click();doc.getElementById('pipelineSegmentFilter').value='Varejo';doc.getElementById('pipelineSegmentFilter').dispatchEvent(new window.Event('change',{bubbles:true}));assert.match(doc.getElementById('kanban').textContent,/Projeto 10 DT-40/);assert.match(doc.getElementById('kanban').textContent,/13\.000/);
+    [...doc.querySelectorAll('.deal-card')].find(card=>card.textContent.includes('Projeto 10 DT-40')).click();assert.match(doc.getElementById('drawerBody').textContent,/Detalhes da compra/);assert.match(doc.getElementById('drawerBody').textContent,/10 × Urovo · DT-40/);assert.match(doc.getElementById('drawerBody').textContent,/Goiânia \/ GO/);assert.match(doc.getElementById('drawerBody').textContent,/13\/10\/2026/);
   }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
@@ -711,6 +712,8 @@ test('Boreal customer filter colors only served cities and shows equipment at co
  const profile={legalName:'COPASA',state:'MG',commercial:{name:''},hasBought:'yes',equipment:'800 impressoras XM7-40',lastSaleDate:'2026-09-30',lastSaleDescription:'800 impressoras XM7-40'};
  env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run('copasa','copasa|mg','COPASA','MG','copasa-route','2026-01-01');
  env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run('copasa',JSON.stringify(profile),'test','test','2026-01-01','2026-01-01');
+ const order={number:'PED-102',snapshot:{client:'COPASA',state:'MG',project:'Renovação móvel',consultant:'Danielle'},orderValue:24000,delivery:{city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Zebra',category:'Impressora móvel',description:'ZQ521',quantity:12}]};
+ env.sqlite.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,workflow,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run('copasa-order','copasa','renovacao movel',JSON.stringify(order),'completed',JSON.stringify({events:[{status:'completed',at:'2026-10-18T10:00:00.000Z'}]}),1,'test','test','2026-10-18','2026-10-18');
  const page=await createPage(env),{doc,window}=page;
  try{
  doc.querySelector('[data-view="market-analysis"]').click();await until(()=>doc.querySelector('#marketMap [data-uf="MG"]'));
@@ -719,6 +722,7 @@ test('Boreal customer filter colors only served cities and shows equipment at co
  assert.equal(doc.querySelectorAll('#marketMap .market-boreal').length,1);assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
  doc.querySelector('#marketMap [data-city="Belo Horizonte"]').dispatchEvent(new window.Event('click'));
  assert.match(doc.getElementById('marketDetail').textContent,/800 impressoras XM7-40/);assert.match(doc.getElementById('marketDetail').textContent,/não representa uma distribuição por município/);
+ const brand=doc.getElementById('marketBrand');brand.value='zebra';brand.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelector('#marketMap [data-city="Belo Horizonte"]').classList.contains('market-brand-zebra'),true);assert.match(doc.getElementById('marketDetail').textContent,/12 × Zebra · ZQ521/);assert.match(doc.getElementById('marketDetail').textContent,/18\/10\/2026/);assert.equal(doc.querySelectorAll('[data-brand-legend]:not([hidden])').length,3);brand.value='';brand.dispatchEvent(new window.Event('change'));
  filter.value='no';filter.dispatchEvent(new window.Event('change'));
  assert.equal(doc.querySelectorAll('#marketMap .market-target').length,1);assert.equal(doc.querySelectorAll('#marketMap .market-shared').length,0);assert.equal(doc.getElementById('marketCompanyCount').textContent,'1');assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
  assert.match(doc.getElementById('marketDetail').textContent,/já atendida por uma companhia/);assert.doesNotMatch(doc.getElementById('marketDetail').textContent,/800 impressoras/);
@@ -784,7 +788,7 @@ test('Presentation mode keeps all market filters inside fullscreen and restores 
   doc.exitFullscreen=()=>{fullscreen=null;doc.dispatchEvent(new window.Event('fullscreenchange'));return Promise.resolve();};
   doc.getElementById('marketPresentation').click();
   assert.equal(filters.parentElement,board);assert.equal(filters.nextElementSibling.classList.contains('market-board-body'),true);
-  for(const id of ['marketState','marketSector','marketCompany','marketBorealClient','marketMunicipality','marketClear'])assert.equal(board.contains(doc.getElementById(id)),true);
+  for(const id of ['marketState','marketSector','marketCompany','marketBorealClient','marketBrand','marketMunicipality','marketClear'])assert.equal(board.contains(doc.getElementById(id)),true);
   assert.equal(doc.getElementById('marketExitPresentation').hidden,false);
   doc.getElementById('marketExitPresentation').click();
   assert.equal(filters.parentElement,section);assert.equal(filters.nextElementSibling.classList.contains('market-kpis'),true);assert.equal(doc.getElementById('marketExitPresentation').hidden,true);
