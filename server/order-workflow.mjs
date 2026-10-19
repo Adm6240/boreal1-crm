@@ -19,6 +19,16 @@ const technicians=new Set(['Daniel','Felipe M.','Vitor']);
 const carriers=new Set(['Correios','Latam','Interna','Transportadora']);
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
 function date(value,label){if(typeof value!=='string'||!datePattern.test(value)||Number.isNaN(Date.parse(value+'T12:00:00Z'))||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw new UserError(`Informe a ${label} válida.`);return value;}
+function validateSerialRows(value,items,equipmentSerials){
+  if(value===undefined)return null;
+  if(!Array.isArray(value)||value.length>2000)throw new UserError('Confira a tabela de seriais.');
+  const clean=(v,label)=>{if(typeof v!=='string'||!v.trim()||v.length>120||/[\x00-\x1f]/.test(v))throw new UserError(`Informe ${label} em todas as linhas da tabela.`);return v.trim();};
+  const rows=value.map((row,index)=>{if(!row||typeof row!=='object'||!Number.isSafeInteger(row.itemIndex)||items[row.itemIndex]?.kind!=='equipment'||!Number.isSafeInteger(row.unitIndex)||row.unitIndex<0)throw new UserError('Linha inválida na tabela de seriais.');return {itemIndex:row.itemIndex,unitIndex:row.unitIndex,equipment:clean(row.equipment,'o S/N do equipamento'),seal:clean(row.seal,'o lacre'),battery:clean(row.battery,'o S/N da bateria'),charger:clean(row.charger,'o S/N da fonte')};});
+  items.forEach((item,itemIndex)=>{if(item.kind!=='equipment')return;const expected=Array.from({length:item.quantity},(_,unitIndex)=>`${itemIndex}:${unitIndex}`),actual=rows.filter(row=>row.itemIndex===itemIndex).map(row=>`${row.itemIndex}:${row.unitIndex}`);if(actual.length!==expected.length||expected.some(key=>!actual.includes(key)))throw new UserError(`Preencha uma linha completa por unidade de ${item.description}.`);});
+  for(const field of ['equipment','seal','battery','charger']){const seen=new Set();for(const row of rows){const key=normalizeSerial(row[field]);if(seen.has(key))throw new UserError(`${field==='seal'?'Lacre':'Número de série'} repetido na tabela: ${row[field]}`);seen.add(key);}}
+  if(rows.some(row=>!equipmentSerials.some(entry=>entry.itemIndex===row.itemIndex&&normalizeSerial(entry.serial)===normalizeSerial(row.equipment))))throw new UserError('Os números de série da tabela não correspondem aos equipamentos do pedido.');
+  return rows;
+}
 
 export async function listWorkflowOrders(env){
   const rows=await env.DB.prepare('SELECT * FROM client_orders ORDER BY created_at DESC').all();
@@ -72,11 +82,11 @@ export async function advanceWorkflow(request,env,id,user){
     if(typeof body.serialChecked!=='boolean')throw new UserError('Informe se os números de série foram retirados e conferidos.');
     const serialNotes=typeof body.serialNotes==='string'?body.serialNotes.trim():'';
     if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
-    const equipmentSerials=validateSerials(body.equipmentSerials,JSON.parse(row.payload).items);
+    const items=JSON.parse(row.payload).items,equipmentSerials=validateSerials(body.equipmentSerials,items),serialRows=validateSerialRows(body.serialRows,items,equipmentSerials);
     for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior&&prior.order_id!==id)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
     const stockLines=await validateStockLines(env,body.stockLines);
     serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
-    workflow.shipping={serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    workflow.shipping={serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked};
   }
   if(body.action==='dispatch'){
