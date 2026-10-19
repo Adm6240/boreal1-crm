@@ -77,7 +77,7 @@
     const order=orders.find(item=>item.id===id);if(!order)return;
     selected=order;previousFocus=document.activeElement;
     const area=document.querySelector('.order-area.active')?.id,action=stepFor(order,area);
-    overlay.dataset.action=action||'';overlay.dataset.module=area||'';overlay.hidden=false;
+    overlay.dataset.action=action||'';overlay.dataset.module=area||'';overlay.hidden=false;document.body.classList.add('workflow-open');
     el('workflowTitle').textContent=`Pedido ${order.orderRef||'pendente de numeração'}`;
     const address=order.delivery;
     const shipping=order.workflow.shipping;
@@ -89,7 +89,7 @@
     el('workflowSend').disabled=false;updateDispatchFields();
     el('workflowError').textContent='';overlay.querySelector('[role="dialog"]').focus();
   }
-  function close(){if(saving)return;overlay.hidden=true;selected=null;previousFocus?.focus();}
+  function close(){if(saving)return;overlay.hidden=true;document.body.classList.remove('workflow-open');selected=null;previousFocus?.focus();}
   function updateDispatchFields(){
     if(overlay.dataset.action!=='dispatch_save')return;
     const invoice=form.elements.namedItem('documentType').value==='invoice',carrier=form.elements.namedItem('carrier').value==='Transportadora';
