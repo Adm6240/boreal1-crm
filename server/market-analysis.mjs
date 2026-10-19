@@ -27,6 +27,18 @@ export function companyProfiles(entries,profiles,purchasingClientIds=new Set()){
   return {...row,borealClient:profile?.hasBought==='yes'||purchasingClientIds.has(profile?.id),client:profile?{id:profile.id,name:profile.legalName,hasBought:profile.hasBought||'',equipment:profile.equipment||'',software:profile.software||'',lastSaleDate:profile.lastSaleDate||'',lastSaleDescription:profile.lastSaleDescription||''}:null};
  });
 }
+// The sale description often contains only quantity/model; the separate equipment
+// field supplies the brand. Never convert an unconfirmed equipment inventory into a sale.
+export function registeredSaleEquipment(profile){
+ if(profile.hasBought!=='yes')return [];
+ const description=clean(profile.lastSaleDescription||profile.equipment,1000);
+ if(!description)return [];
+ const saleBrands=['Bixolon','Zebra','Urovo'].filter(brand=>new RegExp(`\\b${brand}\\b`,'i').test(description));
+ const brands=saleBrands.length?saleBrands:['Bixolon','Zebra','Urovo'].filter(brand=>new RegExp(`\\b${brand}\\b`,'i').test(profile.equipment||''));
+ const quantityText=description.match(/^\s*(\d[\d.]*)\b/)?.[1];
+ const quantity=brands.length===1&&quantityText?Number(quantityText.replace(/\D/g,'')):null;
+ return brands.map(brand=>({brand,category:categoryFor({description}),description,quantity,deliveryDate:clean(profile.lastSaleDate,10),orderNumber:'',source:'Venda informada no cadastro'}));
+}
 export async function marketData(env,auth,state){
  requireRole(auth,'admin','coordinator','commercial');const uf=clean(state||'BR',2).toUpperCase();if(uf!=='BR'&&!statePrefixes[uf])throw new UserError('Informe uma UF válida do Brasil.');
  const query='SELECT state,municipality_code AS municipalityCode,municipality,company,sector,note,region,acronym,legal_nature AS legalNature,scope,updated_at AS updatedAt FROM market_presence'+(uf==='BR'?'':' WHERE state=?')+' ORDER BY state,municipality COLLATE NOCASE,company COLLATE NOCASE';
@@ -35,6 +47,6 @@ export async function marketData(env,auth,state){
  const profiles=saved.map(row=>({...JSON.parse(row.payload),id:row.id,originName:row.origin_name}));
  const orders=(await env.DB.prepare("SELECT client_id,payload,workflow,status,updated_at FROM client_orders WHERE status IN ('dispatched','completed') ORDER BY updated_at").all()).results||[],equipmentByClient={};
  for(const row of orders){let order,workflow;try{order=JSON.parse(row.payload);workflow=JSON.parse(row.workflow||'{}');}catch{continue;}const deliveryEvent=[...(workflow.events||[])].reverse().find(event=>['completed','dispatched'].includes(event.status)),deliveryDate=clean(deliveryEvent?.at||workflow.receivedAt||workflow.dispatchAt||row.updated_at,10);for(const item of Array.isArray(order.items)?order.items:[]){if(item.kind!=='equipment'||!Number.isFinite(Number(item.quantity))||Number(item.quantity)<1)continue;const equipment={brand:brandFor(item),category:categoryFor(item),description:clean(item.description||'Item sem descrição',200),quantity:Number(item.quantity),deliveryDate,orderNumber:clean(order.number,80),source:'Pedido despachado/concluído'};const list=equipmentByClient[row.client_id]||(equipmentByClient[row.client_id]=[]),existing=list.find(entry=>norm(entry.brand)===norm(equipment.brand)&&norm(entry.category)===norm(equipment.category)&&norm(entry.description)===norm(equipment.description));if(existing){existing.quantity+=equipment.quantity;if(equipment.deliveryDate>existing.deliveryDate)existing.deliveryDate=equipment.deliveryDate;}else list.push(equipment);}}
- for(const profile of profiles){if(equipmentByClient[profile.id]?.length)continue;const description=clean(profile.lastSaleDescription||profile.equipment,200);if(!description)continue;const brand=brandFor({description}),quantityText=description.match(/^\s*(\d[\d.]*)\b/)?.[1],quantity=quantityText?Number(quantityText.replace(/\D/g,'')):null;if(!['Bixolon','Zebra','Urovo'].includes(brand))continue;equipmentByClient[profile.id]=[{brand,category:categoryFor({description}),description,quantity,deliveryDate:clean(profile.lastSaleDate,10),orderNumber:'',source:'Cadastro importado'}];}
+ for(const profile of profiles){if(equipmentByClient[profile.id]?.length)continue;const registered=registeredSaleEquipment(profile);if(registered.length)equipmentByClient[profile.id]=registered;}
  return {state:uf,entries:companyProfiles(rows.results||[],profiles,new Set(Object.keys(equipmentByClient))),equipmentByClient};
 }

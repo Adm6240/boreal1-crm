@@ -6,6 +6,16 @@ import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from 
 const admin={role:'admin',authId:'11111111-1111-4111-8111-111111111111'};
 const body=value=>new Request('https://boreal.test/api/market/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
 
+test('Registered CEMIG sale reads Zebra from equipment and quantity/model from last sale',async()=>{
+ const {registeredSaleEquipment}=await import('../server/market-analysis.mjs');
+ const profile={hasBought:'yes',equipment:'Zebra',lastSaleDescription:'1600 ZQ-521',lastSaleDate:'2025-08-25'};
+ assert.deepEqual(registeredSaleEquipment(profile),[{brand:'Zebra',category:'Impressora móvel',description:'1600 ZQ-521',quantity:1600,deliveryDate:'2025-08-25',orderNumber:'',source:'Venda informada no cadastro'}]);
+ assert.deepEqual(registeredSaleEquipment({...profile,hasBought:'no'}),[]);
+ assert.deepEqual(registeredSaleEquipment({...profile,equipment:'Modelo não informado'}),[]);
+ assert.equal(registeredSaleEquipment({...profile,equipment:'Zebra e Urovo'})[0].quantity,null,'Ambiguous brand quantities must not be invented');
+ assert.equal(registeredSaleEquipment({...profile,equipment:'Zebra e Urovo',lastSaleDescription:'10 Zebra ZQ-521'})[0].quantity,10);
+});
+
 test('market import is admin-only and validates Brazilian UF and IBGE prefixes',async()=>{
   const env=environment(),valid={estado:'MG',codigo_ibge:'3106200',municipio:'Belo Horizonte',companhia:'Companhia A'};
   await assert.rejects(marketPreview(body({rows:[valid]}),env,{role:'commercial'}),error=>error.status===403);

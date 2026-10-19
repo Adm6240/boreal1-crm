@@ -779,6 +779,28 @@ test('Large prospect list stays in its scroll panel while map and relevant legen
  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
+test('CEMIG remains linked and Zebra sale filter refreshes after another session updates the profile',async()=>{
+ const env=environment(),{marketApply}=await import('../server/market-analysis.mjs'),id='cemig-regression',profile={legalName:'Cemig Distribuição',tradeName:'Cemig',state:'MG',commercial:{},financial:{},delivery:{city:'Belo Horizonte',state:'MG'},hasBought:'no',equipment:'Zebra',lastSaleDescription:'',lastSaleDate:''};
+ await marketApply(new Request('https://boreal.test/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rows:[{estado:'MG',municipio:'Abadia dos Dourados',companhia:'Cemig Distribuição',sigla:'Cemig-D',segmento:'Energia elétrica'}]})}),env,{role:'admin',authId:'fixture'});
+ env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(id,'cemig-regression|mg',profile.legalName,'MG','cemig-regression-route','2026-01-01');
+ env.sqlite.prepare('INSERT INTO client_profiles (id,payload,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?)').run(id,JSON.stringify(profile),'fixture','fixture','2026-01-01','2026-01-01');
+ const page=await createPage(env),{doc,window}=page;
+ try{
+  const style=doc.createElement('style');style.textContent=fs.readFileSync('public/assets/market-analysis.css','utf8');doc.head.append(style);
+  doc.querySelector('[data-view="market-analysis"]').click();await until(()=>doc.querySelector('#marketMap [data-uf="MG"]')&&doc.getElementById('marketMap').getAttribute('aria-busy')==='false');
+  assert.equal(doc.querySelectorAll('#marketMap .state-labels text').length,27);
+  const labelStyle=window.getComputedStyle(doc.querySelector('#marketMap [data-label="MG"]'));assert.equal(labelStyle.fill,'#092554');assert.equal(labelStyle.stroke,'#fff');assert.match(style.textContent,/paint-order:stroke fill/);assert.equal(labelStyle.fontSize,'44px');
+  doc.getElementById('marketBrand').value='zebra';doc.getElementById('marketBrand').dispatchEvent(new window.Event('change'));assert.equal(doc.getElementById('marketCoveredCount').textContent,'0');
+  doc.querySelector('[data-view="overview"]').click();
+  env.sqlite.prepare('UPDATE client_profiles SET payload=?,revision=revision+1 WHERE id=?').run(JSON.stringify({...profile,hasBought:'yes',lastSaleDescription:'1600 ZQ-521',lastSaleDate:'2025-08-25'}),id);
+  doc.querySelector('[data-view="market-analysis"]').click();await until(()=>doc.querySelector('#marketMap [data-uf="MG"].market-brand-zebra')&&doc.getElementById('marketMap').getAttribute('aria-busy')==='false');
+  assert.equal(doc.getElementById('marketBrand').value,'zebra');assert.equal(doc.getElementById('marketCoveredCount').textContent,'1');
+  doc.getElementById('marketBorealClient').value='yes';doc.getElementById('marketBorealClient').dispatchEvent(new window.Event('change'));await until(()=>doc.querySelector('#marketMap [data-city="Abadia dos Dourados"].market-brand-zebra'));
+  doc.querySelector('#marketMap [data-city="Abadia dos Dourados"]').dispatchEvent(new window.Event('click'));
+  assert.match(doc.getElementById('marketDetail').textContent,/Cliente Boreal/);assert.match(doc.getElementById('marketDetail').textContent,/1600 × Zebra/);assert.match(doc.getElementById('marketDetail').textContent,/ZQ-521/);assert.match(doc.getElementById('marketDetail').textContent,/25\/08\/2025/);assert.match(doc.getElementById('marketDetail').textContent,/Venda informada no cadastro/);assert.deepEqual(page.errors,[]);
+ }finally{await page.window.BorealFlushActivities?.();window.close();}
+});
+
 test('Presentation mode keeps all market filters inside fullscreen and restores them on exit',async()=>{
  const page=await createPage(environment()),{doc,window}=page;
  try{
