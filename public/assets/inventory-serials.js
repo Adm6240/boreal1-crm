@@ -32,7 +32,7 @@
  }catch(e){if(token===stockToken&&target.isConnected)target.textContent=e.message;}}
  let dispatch=null;
  async function attachDispatch(target,order){dispatch=null;if(!target?.isConnected)return;const own={orderId:order.id,plan:null,linesKey:null,available:null};dispatch=own;
- const box=document.createElement('section');box.className='serial-dispatch';box.innerHTML='<h3>Separação por seriais</h3><p>Confira os seriais antes de salvar o preparo. Acessórios avulsos são priorizados; retirar peças de outro kit exige confirmação.</p><button type="button" data-serial-preview>Conferir separação por seriais</button><p data-serial-message role="status"></p><div data-serial-selection></div>';target.append(box);
+ const box=document.createElement('section');box.className='serial-dispatch';box.innerHTML='<h3>Separação por seriais</h3><p>Confira os seriais antes de salvar o preparo. Acessórios avulsos são priorizados; retirar peças de outro kit exige confirmação.</p><button type="button" class="inv-secondary-action" data-serial-preview>Conferir separação por seriais</button><p data-serial-message role="status"></p><div data-serial-selection></div>';target.append(box);
  const status=s=>{if(box.isConnected)box.querySelector('[data-serial-message]').textContent=s;};
  const invalidate=e=>{if(e.target.closest('#dispatchStockLines')){own.plan=null;box.querySelector('[data-serial-selection]').innerHTML='';status('Quantidades alteradas. Confira novamente os seriais.');}};target.addEventListener('input',invalidate);target.addEventListener('change',invalidate);
  try{own.available=await api('');}catch(e){status(e.message);}
