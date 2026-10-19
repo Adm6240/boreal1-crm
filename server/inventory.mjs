@@ -3,6 +3,7 @@ import {UserError,limitedBody} from './email.mjs';
 const txt=(v,label,max=200,required=true)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())throw new UserError('Preencha '+label+' (até '+max+' caracteres).');return v.trim();};
 const qty=(v,min=1)=>{if(!Number.isSafeInteger(v)||v<min||v>1000000)throw new UserError('Quantidade inválida. Use um número inteiro de '+min+' a 1.000.000.');return v;};
 const key=v=>txt(v,'identificador',80);
+const kitSignature=components=>components.map(({itemId,quantity})=>[itemId,quantity]).sort((a,b)=>a[0].localeCompare(b[0])).map(pair=>pair.join(':')).join('|');
 export function inventoryDate(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v)throw new UserError('Informe uma data válida.');return v;}
 async function body(request){try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,65536)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Dados inválidos.');}}
 function role(auth,...roles){if(!['admin',...roles].includes(auth.role))throw new UserError('Seu perfil não permite esta operação.',403);}
@@ -35,7 +36,19 @@ export async function inventoryApi(request,env,url,auth,user){
  }
  if(request.method==='POST'&&path==='/api/inventory/kits'){
   role(auth,'stock');const b=await body(request),id=key(b.id),name=txt(b.name,'nome do kit'),components=await validateStockLines(env,b.components);
+  const duplicate=((await env.DB.prepare('SELECT id,name,components FROM inventory_kits').all()).results||[]).find(kit=>kitSignature(JSON.parse(kit.components))===kitSignature(components));
+  if(duplicate)throw new UserError('Já existe um kit com esta mesma composição: '+duplicate.name+'. Edite o cadastro existente.',409);
   await env.DB.prepare('INSERT INTO inventory_kits (id,name,components,created_at) VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(id,name,JSON.stringify(components),now).run();return {created:true};
+ }
+ const kitMatch=path.match(/^\/api\/inventory\/kits\/([^/]+)$/);
+ if(kitMatch&&request.method==='PATCH'){
+  role(auth,'stock');const id=key(decodeURIComponent(kitMatch[1])),b=await body(request),name=txt(b.name,'nome do kit'),components=await validateStockLines(env,b.components);
+  const kits=(await env.DB.prepare('SELECT id,name,components FROM inventory_kits').all()).results||[],duplicate=kits.find(kit=>kit.id!==id&&kitSignature(JSON.parse(kit.components))===kitSignature(components));
+  if(duplicate)throw new UserError('Esta composição já pertence ao kit '+duplicate.name+'. Exclua o cadastro duplicado ou edite o outro kit.',409);
+  const updated=await env.DB.prepare('UPDATE inventory_kits SET name=?,components=? WHERE id=? RETURNING id').bind(name,JSON.stringify(components),id).first();if(!updated)throw new UserError('Kit não encontrado.',404);return {updated:true};
+ }
+ if(kitMatch&&request.method==='DELETE'){
+  role(auth,'stock');const id=key(decodeURIComponent(kitMatch[1])),deleted=await env.DB.prepare('DELETE FROM inventory_kits WHERE id=? RETURNING id').bind(id).first();if(!deleted)throw new UserError('Kit não encontrado.',404);return {deleted:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/entries'){
   role(auth,'stock');const b=await body(request),id=key(b.id),itemId=key(b.itemId),quantity=qty(b.quantity),date=inventoryDate(b.date),reference=txt(b.reference,'origem / documento',200),note=txt(b.note??'','observação',3000,false);
@@ -44,6 +57,14 @@ export async function inventoryApi(request,env,url,auth,user){
   const context=JSON.stringify({reference});
   const prior=await env.DB.prepare('SELECT * FROM inventory_movements WHERE id=?').bind(id).first();if(prior){if(prior.item_id!==itemId||prior.delta!==quantity||prior.date!==date||prior.context!==context)throw new UserError('Identificador de entrada já utilizado.',409);return {created:false};}
   await env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry',?,?,1,?,?) ON CONFLICT(id) DO NOTHING").bind(id,itemId,quantity,date,context,note,user,now).run();return {created:true};
+ }
+ if(request.method==='POST'&&path==='/api/inventory/kit-entries'){
+  role(auth,'stock');const b=await body(request),id=key(b.id),kitId=key(b.kitId),kitQuantity=qty(b.quantity),date=inventoryDate(b.date),reference=txt(b.reference,'origem / documento',200),note=txt(b.note??'','observação',3000,false);
+  const kit=await env.DB.prepare('SELECT * FROM inventory_kits WHERE id=?').bind(kitId).first();if(!kit)throw new UserError('Kit não encontrado.',404);
+  const components=await validateStockLines(env,JSON.parse(kit.components)),lines=components.map(component=>({...component,quantity:qty(component.quantity*kitQuantity)}));
+  const context=JSON.stringify({reference,model:'Entrada por kit · '+kit.name,kitId,kitName:kit.name,kitQuantity}),statements=[];
+  for(const line of lines){const movementId=id+':'+line.itemId,prior=await env.DB.prepare('SELECT * FROM inventory_movements WHERE id=?').bind(movementId).first();if(prior){if(prior.item_id!==line.itemId||prior.delta!==line.quantity||prior.date!==date||prior.context!==context)throw new UserError('Identificador de entrada por kit já utilizado.',409);continue;}statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry',?,?,1,?,?)").bind(movementId,line.itemId,line.quantity,date,context,note,user,now));}
+  if(statements.length)await env.DB.batch(statements);return {created:!!statements.length,components:lines.map(line=>({itemId:line.itemId,name:line.name,quantity:line.quantity}))};
  }
  const match=path.match(/^\/api\/inventory\/movements\/([^/]+)$/);
  if(match&&request.method==='PATCH'){
