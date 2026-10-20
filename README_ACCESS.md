@@ -1,5 +1,9 @@
 # Acessos do Boreal
 
+## Versão de produção 1.00
+
+A versão 1.00 inicia o gerenciamento de pedidos em produção. A migração `0026_production_order_reset.sql` remove uma única vez os pedidos da fase beta e seus registros derivados de expedição e manutenção, reverte as respectivas baixas de estoque e preserva clientes, atividades, usuários, entradas de mercadoria e fases definidas manualmente.
+
 ## Regras de segurança
 
 - Senhas temporárias individuais são obrigatórias. Novos usuários e redefinições nunca usam a senha padrão compartilhada.
