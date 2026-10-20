@@ -183,6 +183,13 @@
       "when": 1792447200000,
       "tag": "0025_inventory_manufacturer",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1792454400000,
+      "tag": "0026_production_order_reset",
+      "breakpoints": true
     }
   ]
 }
