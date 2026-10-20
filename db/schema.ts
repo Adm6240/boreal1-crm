@@ -102,6 +102,7 @@ export const appUsers = sqliteTable('app_users', {
   name: text('name').notNull(),
   role: text('role').notNull(),
   consultantName: text('consultant_name'),
+  avatarKey: text('avatar_key'),
   authUserId: text('auth_user_id'),
   userCode: text('user_code'),
   passwordHash: text('password_hash'),

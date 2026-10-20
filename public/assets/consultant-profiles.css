@@ -1,0 +1,15 @@
+.settings-user-avatar{width:46px;height:46px;flex:0 0 46px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#eef1f4;color:#3f4b59;font-size:13px;font-weight:850;background-position:center;background-size:cover;box-shadow:inset 0 0 0 1px rgba(46,57,70,.08)}
+.settings-user-avatar img{width:100%;height:100%;display:block;object-fit:cover}
+.settings-user-avatar.has-photo{color:transparent}
+.user-row{grid-template-columns:46px minmax(0,1fr) auto auto}
+.user-identity{min-width:0;color:var(--ink)}
+.user-identity b{display:block;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-photo-field{color:var(--ink)}
+.user-photo-control{display:flex;align-items:center;gap:14px;margin-top:7px;padding:13px 14px;border:1px solid var(--line);border-radius:11px;background:#fafbfc}
+.user-photo-control>span:nth-child(2){min-width:0;flex:1}
+.user-photo-control input{width:100%;color:var(--ink)}
+.user-photo-control small{display:block;margin-top:5px;color:var(--muted);font-weight:500}
+.detail-owner .user-avatar{border-radius:50%;overflow:hidden;background:#eef1f4;color:#3f4b59;background-position:center;background-size:cover;box-shadow:inset 0 0 0 1px rgba(46,57,70,.08)}
+.detail-owner .user-avatar.has-photo{color:transparent}
+#detailOwnerName{color:var(--ink)}
+@media(max-width:760px){.user-row{grid-template-columns:42px minmax(0,1fr)}.user-row .permission,.user-row .user-actions{grid-column:2}.user-photo-control{align-items:flex-start;flex-wrap:wrap}}

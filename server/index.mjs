@@ -13,7 +13,7 @@ import {inventoryImportApi} from './inventory-import.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
 import {listProfiles,saveProfile,savePreRegistration,deleteProfile,classifyProfile,assignConsultant} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
-import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword} from './users.mjs';
+import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword,userAvatar} from './users.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
 import {readActivitySettings,saveActivitySettings} from './activity-settings.mjs';
 import {listProjectStages,saveProjectStage} from './project-stages.mjs';
@@ -97,6 +97,8 @@ async function api(request,env,url){
   if(url.pathname==='/api/users' && request.method==='GET'){requireRole(auth,'admin');return json(await listUsers(env));}
   if(url.pathname==='/api/consultants' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listConsultants(env));}
   if(url.pathname==='/api/users' && request.method==='POST')return json({user:await createUser(request,env,auth)},201);
+  const avatarMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/avatar$/);
+  if(avatarMatch)return userAvatar(request,env,avatarMatch[1],auth);
   const userMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})$/);
   if(userMatch && request.method==='PUT')return json({user:await updateUser(request,env,userMatch[1],auth)});
   if(url.pathname==='/api/sales-history' && request.method==='GET')return json(await salesHistory(env,auth));
