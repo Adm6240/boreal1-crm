@@ -1,3 +1,4 @@
+import {crmEpoch,checkCrmEpoch} from './crm-reset.mjs';
 import '../public/assets/activity-identity.js';
 import {UserError,limitedBody,clientKey} from './email.mjs';
 import {requireRole,listConsultants} from './users.mjs';
@@ -60,9 +61,10 @@ export async function planImport(env,body,auth){
   }
   seen.add(kind+'|'+key);
  }
- counts.ready=ready.length;counts.issues=issues.length;return {ready,issues,counts,owners};
+ counts.ready=ready.length;counts.issues=issues.length;return {ready,issues,counts,owners,epoch:await crmEpoch(env)};
 }
 export async function applyImport(env,body,auth){
+ await checkCrmEpoch(env,body.epoch);
  if(body.rows?.length>100)throw new UserError('Envie até 100 registros por lote.');
  const plan=await planImport(env,body,auth),statements=[],now=new Date().toISOString();
  for(const item of plan.ready){const {kind,key,label,row,owner,clientId}=item;

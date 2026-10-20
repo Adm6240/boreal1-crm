@@ -1006,3 +1006,14 @@ test('Pipedrive activity list Excel is recognized, mapped and previewed without 
   doc.getElementById('importFile').dispatchEvent(new window.Event('change'));await until(()=>doc.getElementById('importStatus').textContent.includes('linhas lidas'));doc.getElementById('importPreview').click();await until(()=>doc.getElementById('importStatus').textContent.includes('Prévia concluída'));assert.equal(doc.getElementById('importApply').disabled,true);assert.equal(env.sqlite.prepare("SELECT COUNT(*) n FROM import_records WHERE kind='Atividades'").get().n,2);assert.deepEqual(page.errors,[]);
  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
+
+test('CRM reset discards stale device activity caches and exposes protected recovery to the administrator',async()=>{
+ const env=environment(),user='11111111-1111-4111-8111-111111111111';
+ env.sqlite.prepare("INSERT INTO user_activities (user_id,payload,revision,updated_at,cache_key) VALUES (?,?,3,'2026-10-20','previous-key')").run(user,JSON.stringify([{id:123,subject:'Atividade anterior',client:'Cliente anterior',priority:'Normal',owner:'Danielle'}]));
+ const {resetCrm}=await import('../server/crm-reset.mjs');await resetCrm(env,'fixture');const stale=[{id:456,subject:'Atividade do computador antigo',client:'Cliente antigo',priority:'Normal',owner:'Danielle'}];
+ const page=await createPage(env,{'boreal-activities-v1':JSON.stringify(stale)},'fixture-admin-session','boreal-reset.test'),{doc,window}=page;
+ try{
+  doc.querySelector('[data-view="activities"]').click();assert.doesNotMatch(doc.getElementById('taskRows').textContent,/Atividade anterior|computador antigo/);assert.equal(window.localStorage.getItem('boreal-activities-v1'),null);await window.BorealFlushActivities();assert.equal(env.sqlite.prepare('SELECT payload FROM user_activities WHERE user_id=?').get(user).payload,'[]');
+  doc.querySelector('[data-view="settings"]').click();doc.querySelector('[data-settings-tab="imports"]').click();await until(()=>doc.getElementById('crmRestoreApply'));assert.equal(doc.getElementById('crmRecoveryPanel').hidden,false);doc.getElementById('crmRestoreApply').click();assert.match(doc.getElementById('crmRestoreStatus').textContent,/Marque a confirmação/);assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});

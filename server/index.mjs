@@ -1,3 +1,4 @@
+import {maintenanceReset,resetApi} from './crm-reset.mjs';
 import {serialApi} from './inventory-serials.mjs';
 import {inventoryImportRemoval} from './inventory-import-removal.mjs';
 import {maintenanceApi} from './maintenance.mjs';
@@ -70,6 +71,7 @@ async function api(request,env,url){
   bindings(env);
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
+  if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
   if(url.pathname==='/api/auth/logout' && request.method==='POST')return logout(request,env);
   const auth=await currentUser(request,env),user=auth.authId;
@@ -78,6 +80,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:auth});
   const inventoryReset=url.pathname==='/api/inventory/reset'&&request.method==='POST';
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
+  if(url.pathname==='/api/crm-reset')return json(await resetApi(request,env,auth));
   if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
   const accessMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/access$/);
   if(accessMatch)return json(await accessApi(request,env,auth,accessMatch[1]));

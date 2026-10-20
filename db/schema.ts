@@ -1,6 +1,13 @@
 import { sqliteTable, text, integer, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
 import {sql} from 'drizzle-orm';
 
+export const crmResetRuns = sqliteTable('crm_reset_runs', {
+ id:text('id').primaryKey(),status:text('status').notNull(),summary:text('summary').notNull(),actorId:text('actor_id').notNull(),createdAt:text('created_at').notNull(),restoredAt:text('restored_at'),
+});
+export const crmResetRows = sqliteTable('crm_reset_rows', {
+ resetId:text('reset_id').notNull().references(()=>crmResetRuns.id),entity:text('entity').notNull(),rowKey:text('row_key').notNull(),payload:text('payload').notNull(),
+},t=>[uniqueIndex('idx_crm_reset_row').on(t.resetId,t.entity,t.rowKey)]);
+
 export const serialReceipts = sqliteTable('inventory_serial_receipts', {
  id:text('id').primaryKey(),filename:text('filename').notNull(),date:text('date').notNull(),mode:text('mode').notNull(),payload:text('payload').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
 });
