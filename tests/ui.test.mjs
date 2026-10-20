@@ -529,10 +529,11 @@ test('Imported client pre-registration fixes its missing state without resaving 
   const page=await createPage(env),{doc,window}=page;
   try{
     await until(()=>doc.querySelector('[data-open-activity^="800000"]'));doc.querySelector('[data-open-activity^="800000"]').click();
+    assert.equal(doc.getElementById('detailClientName').textContent,'Projeto Agua SP');assert.equal(doc.getElementById('detailOrganization').textContent,'Concessionária');
     const form=doc.getElementById('clientPreRegistrationForm');form.elements.borealCustomer.value='no';form.elements.state.value='SP';form.elements.namedItem('delivery.state').value='SP';form.elements.namedItem('delivery.city').value='São Paulo';form.elements.namedItem('commercial.name').value='Contato SP';form.querySelector('[type="submit"]').click();
     await until(()=>doc.getElementById('clientPreRegistrationStatus').textContent.includes('disponível na aba Clientes'));
-    assert.equal(env.sqlite.prepare("SELECT state FROM history_clients WHERE name='Agua _SP'").get().state,'SP');
-    assert.equal(JSON.parse(env.sqlite.prepare("SELECT payload FROM client_profiles WHERE id=(SELECT id FROM history_clients WHERE name='Agua _SP')").get().payload).state,'SP');
+    assert.equal(env.sqlite.prepare("SELECT state FROM history_clients WHERE name='Projeto Agua SP'").get().state,'SP');
+    assert.equal(JSON.parse(env.sqlite.prepare("SELECT payload FROM client_profiles WHERE id=(SELECT id FROM history_clients WHERE name='Projeto Agua SP')").get().payload).state,'SP');assert.doesNotMatch(doc.getElementById('clientRows').textContent,/Agua _SP/);assert.match(doc.getElementById('clientRows').textContent,/Projeto Agua SP/);
     await new Promise(resolve=>setTimeout(resolve,50));assert.equal(env.sqlite.prepare("SELECT revision FROM import_records WHERE kind='Atividades'").get().revision,1);
     doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
     assert.equal(doc.getElementById('clientOrderForm').elements.namedItem('state').value,'SP');assert.match(doc.getElementById('orderAutoFields').textContent,/Danielle/);assert.deepEqual(page.errors,[]);
@@ -923,6 +924,13 @@ test('Retail organization never merges company activities, notes or order client
   window.openActivityDetail(902);await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.equal(doc.getElementById('detailClientName').textContent,'Leveros Refrigelo');assert.equal(doc.querySelectorAll('#detailFocus [data-focus-id]').length,1);assert.doesNotMatch(doc.getElementById('detailTimeline').textContent,/Nova anotação Supermedica|Nota exclusiva Supermedica/);
   doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);assert.match(doc.getElementById('orderAutoFields').textContent,/Leveros Refrigelo/);assert.doesNotMatch(doc.getElementById('orderAutoFields').textContent,/ClienteVarejo/);storage={'boreal-activities-v1':window.localStorage.getItem('boreal-activities-v1')};assert.deepEqual(page.errors,[]);
  }finally{window.close();}}
+});
+
+test('Legacy water labels from Pipedrive display each deal as its own client',async()=>{
+ const env=environment(),make=(id,label,client,state)=>({id,client:label,clientProfileId:'shared-water-group',project:client,projectExplicit:true,organization:label,segment:'Saneamento',state,subject:'FUP '+client,contact:'Contato '+client,email:'',phone:'',owner:'Danielle',date:'2026-10-20',time:'09:00',endTime:'',type:'Tarefa',priority:'Normal',stage:'Contato',value:0,description:'Histórico '+client,completed:false,notes:[]}),records=[make(1201,'Agua_ES','Prefeitura de Colatina _ Sanear','ES'),make(1202,'Agua_ES','Saae São Mateus','ES'),make(1203,'Agua_AL (Control)','Equatorial Ceal','AL'),make(1204,'MG','Century Telecom','MG')];
+ const page=await createPage(env,{'boreal-activities-v1':JSON.stringify(records)}),{doc,window}=page;
+ try{doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-activity-date="Para fazer"]').click();const text=doc.getElementById('taskRows').textContent;for(const client of ['Prefeitura de Colatina _ Sanear','Saae São Mateus','Equatorial Ceal','Century Telecom'])assert.match(text,new RegExp(client));assert.doesNotMatch(text,/Agua_ES|Agua_AL/);window.openActivityDetail(1202);await until(()=>!doc.getElementById('historyEmailStatus').textContent.includes('Carregando'));assert.equal(doc.getElementById('detailClientName').textContent,'Saae São Mateus');assert.equal(doc.getElementById('detailOrganization').textContent,'Concessionária');assert.equal(doc.querySelectorAll('#detailFocus [data-focus-id]').length,1);assert.doesNotMatch(doc.getElementById('detailFocus').textContent,/Colatina|Equatorial|Century/);assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
 test('Customer project picker switches and edits three projects without leaving the client',async()=>{

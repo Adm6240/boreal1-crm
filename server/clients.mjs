@@ -1,3 +1,4 @@
+import '../public/assets/activity-identity.js';
 import {UserError,limitedBody,clientKey} from './email.mjs';
 import {allowedClients,requireClient} from './security.mjs';
 
@@ -42,7 +43,7 @@ function origin(body,profile){
   if(!states.has(state))throw new UserError('UF original inválida.');return {name,state};
 }
 export function profileData(row){const payload=JSON.parse(row.payload);if(!payload.icmsStatus)payload.icmsStatus=payload.isCnpjExempt==='yes'?'exempt':'taxpayer';delete payload.isCnpjExempt;return {id:row.id,revision:row.revision,origin:row.origin_name?{name:row.origin_name,state:row.origin_state}:null,createdAt:row.created_at,updatedAt:row.updated_at,...payload};}
-export async function listProfiles(env,actor){const allowed=actor?await allowedClients(env,actor):null;const rows=await env.DB.prepare('SELECT * FROM client_profiles ORDER BY created_at DESC, id DESC').all();const contacts=(await env.DB.prepare("SELECT client_id,payload FROM import_records WHERE kind='Contatos' ORDER BY id").all()).results||[];return (rows.results||[]).filter(row=>!allowed||allowed.has(row.id)).map(row=>{const p=profileData(row);p.importContacts=contacts.filter(c=>c.client_id===p.id).map(c=>{const r=JSON.parse(c.payload).row;return {name:r.nome||'',email:r.email||'',phone:r.celular||r.telefone||'',role:r.cargo||''};});if(!p.commercial.name&&p.importContacts.length)p.commercial=p.importContacts[0];return p;});}
+export async function listProfiles(env,actor){const allowed=actor?await allowedClients(env,actor):null;const rows=await env.DB.prepare('SELECT * FROM client_profiles ORDER BY created_at DESC, id DESC').all();const contacts=(await env.DB.prepare("SELECT client_id,payload FROM import_records WHERE kind='Contatos' ORDER BY id").all()).results||[];return (rows.results||[]).filter(row=>!allowed||allowed.has(row.id)).map(row=>{const p=profileData(row);p.importContacts=contacts.filter(c=>c.client_id===p.id).map(c=>{const r=JSON.parse(c.payload).row;return {name:r.nome||'',email:r.email||'',phone:r.celular||r.telefone||'',role:r.cargo||''};});if(!p.commercial.name&&p.importContacts.length)p.commercial=p.importContacts[0];return p;}).filter(profile=>!globalThis.BorealActivityIdentity.group(profile.legalName));}
 export async function saveProfile(request,env,id,ensureClient,user,actor){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do cadastro inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do cadastro são inválidos.');}
