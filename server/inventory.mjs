@@ -20,6 +20,39 @@ export function stockDispatchStatements(env,row,workflow,now){
 export async function inventoryApi(request,env,url,auth,user){
  role(auth,'stock','dispatch','coordinator');
  const path=url.pathname,now=new Date().toISOString();
+ if(path==='/api/inventory/reset'&&request.method==='POST'){
+  role(auth);const data=await body(request);
+  if(data.confirmation!=='ZERAR ESTOQUE')throw new UserError('Confirme a limpeza digitando ZERAR ESTOQUE.');
+  const marker='inventory_reset_2026_10_20_completed',prior=await env.DB.prepare('SELECT id FROM security_events WHERE action=? LIMIT 1').bind(marker).first();
+  if(prior)return {reset:true,alreadyReset:true};
+  const orders=await env.DB.prepare('SELECT COUNT(*) AS n FROM client_orders').first();
+  if(Number(orders?.n))throw new UserError('Existem pedidos ativos. Zere os pedidos antes de limpar o cadastro de estoque.',409);
+  const counts=await env.DB.prepare(`SELECT
+   (SELECT COUNT(*) FROM inventory_items) AS items,
+   (SELECT COUNT(*) FROM inventory_kits) AS kits,
+   (SELECT COUNT(*) FROM inventory_movements) AS movements,
+   (SELECT COUNT(*) FROM inventory_serial_units) AS serialUnits,
+   (SELECT COUNT(*) FROM inventory_import_trash) AS removedImports`).first();
+  await env.DB.batch([
+   env.DB.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM security_events WHERE action=?) THEN 1 ELSE json('inventory_reset_conflict') END").bind(marker),
+   env.DB.prepare('DELETE FROM inventory_serial_events'),
+   env.DB.prepare('DELETE FROM inventory_serial_shortages'),
+   env.DB.prepare('DELETE FROM inventory_serial_units'),
+   env.DB.prepare('DELETE FROM inventory_serial_receipts'),
+   env.DB.prepare('DELETE FROM inventory_movement_notes'),
+   env.DB.prepare('DELETE FROM inventory_import_trash_rows'),
+   env.DB.prepare('DELETE FROM inventory_import_trash'),
+   env.DB.prepare('DELETE FROM inventory_import_drafts'),
+   env.DB.prepare('DELETE FROM inventory_import_lines'),
+   env.DB.prepare('DELETE FROM inventory_import_items'),
+   env.DB.prepare('DELETE FROM inventory_import_batches'),
+   env.DB.prepare('DELETE FROM inventory_movements'),
+   env.DB.prepare('DELETE FROM inventory_kits'),
+   env.DB.prepare('DELETE FROM inventory_items'),
+   env.DB.prepare('INSERT INTO security_events (actor_id,action,target,created_at) VALUES (?,?,?,?)').bind(user,marker,JSON.stringify(counts).slice(0,200),now)
+  ]);
+  return {reset:true,alreadyReset:false,removed:counts};
+ }
  if(path==='/api/inventory'&&request.method==='GET'){
   const items=(await env.DB.prepare("SELECT i.id,i.sku,i.name,i.manufacturer,i.kind,i.balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.manufacturer,i.sku").all()).results||[];
   const kits=(await env.DB.prepare('SELECT * FROM inventory_kits ORDER BY name').all()).results||[];
