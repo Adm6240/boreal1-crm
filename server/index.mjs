@@ -76,7 +76,8 @@ async function api(request,env,url){
   const ensureForUser=(e,c)=>ensureClient(e,c,auth);
   if(url.pathname==='/api/auth/password' && request.method==='POST')return changePassword(request,env,auth);
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:auth});
-  if(auth.mustChangePassword)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
+  const inventoryReset=url.pathname==='/api/inventory/reset'&&request.method==='POST';
+  if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
   if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
   const accessMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/access$/);
   if(accessMatch)return json(await accessApi(request,env,auth,accessMatch[1]));

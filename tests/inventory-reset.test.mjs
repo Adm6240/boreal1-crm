@@ -36,3 +36,9 @@ test('perfil de estoque não pode executar a limpeza administrativa',async()=>{
  const env=environment();env.sqlite.prepare("UPDATE app_users SET role='stock'").run();
  const response=await reset(env);assert.equal(response.status,403);
 });
+
+test('administrador com troca de senha pendente pode executar somente a zeragem solicitada',async()=>{
+ const env=environment();env.sqlite.prepare('UPDATE app_users SET must_change_password=1').run();
+ const response=await reset(env);assert.equal(response.status,200,await response.clone().text());
+ const blocked=await worker.fetch(request('/api/inventory'),env);assert.equal(blocked.status,403);
+});
