@@ -1,6 +1,7 @@
 import '../public/assets/activity-identity.js';
 import {UserError,limitedBody,clientKey} from './email.mjs';
 import {allowedClients,requireClient} from './security.mjs';
+import {listConsultants} from './users.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 const classifications=new Set(['','Concessionária','Indústria','Varejo','Empreiteiro']);
@@ -21,7 +22,7 @@ function date(value){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const re
 function validate(body){
   if(!record(body) || !record(body.profile))throw new UserError('Preencha o cadastro do cliente.');
   const p=body.profile;
-  const profile={legalName:clean(p.legalName,'Razão social',180,true),tradeName:clean(p.tradeName,'Nome fantasia',180),segment:clean(p.segment,'Segmento',100),state:clean(p.state,'UF da empresa',2,true).toUpperCase(),icmsStatus:p.icmsStatus,cnpj:String(p.cnpj||'').replace(/\D/g,''),stateRegistration:clean(p.stateRegistration,'Inscrição estadual',40),municipalRegistration:clean(p.municipalRegistration,'Inscrição municipal',40),commercial:contact(p.commercial,'comercial'),financial:contact(p.financial,'financeiro'),equipment:clean(p.equipment,'Equipamentos em uso',1500),software:clean(p.software,'Software em uso',200),hasBought:p.hasBought,lastSaleDate:clean(p.lastSaleDate,'Data da última venda',10),lastSaleDescription:clean(p.lastSaleDescription,'Descrição da última venda',400)};
+  const profile={legalName:clean(p.legalName,'Razão social',180,true),tradeName:clean(p.tradeName,'Nome fantasia',180),segment:clean(p.segment,'Segmento',100),state:clean(p.state,'UF da empresa',2,true).toUpperCase(),icmsStatus:p.icmsStatus,cnpj:String(p.cnpj||'').replace(/\D/g,''),stateRegistration:clean(p.stateRegistration,'Inscrição estadual',40),municipalRegistration:clean(p.municipalRegistration,'Inscrição municipal',40),consultant:clean(p.consultant,'Consultor responsável',180),commercial:contact(p.commercial,'comercial'),financial:contact(p.financial,'financeiro'),equipment:clean(p.equipment,'Equipamentos em uso',1500),software:clean(p.software,'Software em uso',200),hasBought:p.hasBought,lastSaleDate:clean(p.lastSaleDate,'Data da última venda',10),lastSaleDescription:clean(p.lastSaleDescription,'Descrição da última venda',400)};
   profile.legalName=profile.legalName.replace(/\s+/g,' ');
   if(!states.has(profile.state))throw new UserError('Selecione uma UF válida para a empresa.');
   if(!['taxpayer','exempt'].includes(profile.icmsStatus))throw new UserError('Selecione se o cliente é contribuinte ou isento de ICMS.');
@@ -47,10 +48,12 @@ export async function listProfiles(env,actor){const allowed=actor?await allowedC
 export async function saveProfile(request,env,id,ensureClient,user,actor){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do cadastro inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do cadastro são inválidos.');}
-  const profile=validate(body),serialized=JSON.stringify(profile),cnpj=profile.cnpj||null,key=clientKey(profile.legalName,profile.state),now=new Date().toISOString();
+  const profile=validate(body),cnpj=profile.cnpj||null,key=clientKey(profile.legalName,profile.state),now=new Date().toISOString();
   if(id){
     if(!uuid.test(id) || !Number.isSafeInteger(body.revision) || body.revision<1)throw new UserError('Reabra o cadastro e tente novamente.');
     const existing=await env.DB.prepare('SELECT * FROM client_profiles WHERE id = ?').bind(id).first();if(!existing)throw new UserError('Cliente não encontrado.',404);
+    if(!profile.consultant)profile.consultant=JSON.parse(existing.payload).consultant||'';
+    const serialized=JSON.stringify(profile);
     if(existing.payload===serialized)return profileData(existing);
     if(existing.revision!==body.revision)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra o cadastro antes de salvar.',409);
     const collision=await env.DB.prepare('SELECT id FROM history_clients WHERE legacy_key = ? AND id != ?').bind(key,id).first();if(collision)throw new UserError('Já existe um cliente com esta razão social e UF.',409);
@@ -65,6 +68,7 @@ export async function saveProfile(request,env,id,ensureClient,user,actor){
     return profileData(updated);
   }
   if(body.revision!==0)throw new UserError('Reabra o cadastro e tente novamente.');
+  const serialized=JSON.stringify(profile);
   const reference=origin(body,profile),from=reference||{name:profile.legalName,state:profile.state};
   const existingClient=await env.DB.prepare('SELECT id FROM history_clients WHERE legacy_key=?').bind(clientKey(from.name,from.state)).first();if(existingClient&&actor)await requireClient(env,actor,existingClient.id);
   const original=await ensureClient(env,{...from,key:clientKey(from.name,from.state)});
@@ -165,4 +169,29 @@ export async function classifyProfile(request,env,id,user){
   const updated=await env.DB.prepare('SELECT * FROM client_profiles WHERE id = ?').bind(id).first();
   if(updated?.revision!==body.revision+1 || updated?.payload!==payload)throw new UserError('Este cliente foi atualizado em outra sessão. Recarregue a lista.',409);
   return profileData(updated);
+}
+
+export async function assignConsultant(request,env,id,user){
+  if(!uuid.test(id))throw new UserError('Cliente não encontrado.',404);
+  if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Consultor inválido.',415);
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,8*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Consultor inválido.');}
+  if(!Number.isSafeInteger(body?.revision)||body.revision<1)throw new UserError('Reabra o cliente antes de alterar o consultor.');
+  const requested=clean(body?.consultant,'Consultor responsável',180,true),normalize=value=>String(value||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
+  const consultant=(await listConsultants(env)).consultants.find(name=>normalize(name)===normalize(requested));
+  if(!consultant)throw new UserError('Selecione um consultor ativo.');
+  const existing=await env.DB.prepare('SELECT * FROM client_profiles WHERE id=?').bind(id).first();if(!existing)throw new UserError('Cliente não encontrado.',404);
+  if(existing.revision!==body.revision)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra antes de alterar o consultor.',409);
+  const profile=JSON.parse(existing.payload);profile.consultant=consultant;const payload=JSON.stringify(profile),now=new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM client_profiles WHERE id=? AND revision=?) THEN 1 ELSE json('client_revision_conflict') END").bind(id,body.revision),
+    env.DB.prepare('UPDATE client_profiles SET payload=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=?').bind(payload,user,now,id,body.revision),
+    env.DB.prepare('DELETE FROM client_access WHERE client_id=?').bind(id),
+    env.DB.prepare("INSERT INTO client_access (client_id,user_id,granted_by) SELECT ?,id,? FROM app_users WHERE active=1 AND role='commercial' AND LOWER(TRIM(COALESCE(consultant_name,name)))=LOWER(TRIM(?)) LIMIT 1 ON CONFLICT DO NOTHING").bind(id,user,consultant),
+    env.DB.prepare("UPDATE import_records SET payload=json_set(payload,'$.owner',?),revision=revision+1 WHERE client_id=? AND kind IN ('Atividades','Negócios')").bind(consultant,id),
+    env.DB.prepare('INSERT INTO security_events (actor_id,action,target,created_at) VALUES (?,?,?,?)').bind(user,'client_consultant_changed',id+':'+consultant,now)
+  ]);
+  const updated=await env.DB.prepare('SELECT * FROM client_profiles WHERE id=?').bind(id).first();
+  if(updated?.revision!==body.revision+1||updated?.payload!==payload)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra antes de alterar o consultor.',409);
+  const activities=(await env.DB.prepare("SELECT id,revision FROM import_records WHERE client_id=? AND kind='Atividades'").bind(id).all()).results||[];
+  return {client:profileData(updated),activities};
 }
