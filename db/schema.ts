@@ -16,7 +16,7 @@ export const serialShortages = sqliteTable('inventory_serial_shortages', {
 },t=>[uniqueIndex('idx_serial_shortage_active').on(t.activeKey),index('idx_serial_shortage_equipment').on(t.equipmentId)]);
 
 export const inventoryItems = sqliteTable('inventory_items', {
- id:text('id').primaryKey(),sku:text('sku').notNull(),name:text('name').notNull(),kind:text('kind').notNull(),condition:text('condition').notNull().default('unknown'),
+ id:text('id').primaryKey(),sku:text('sku').notNull(),name:text('name').notNull(),manufacturer:text('manufacturer').notNull().default(''),kind:text('kind').notNull(),condition:text('condition').notNull().default('unknown'),
  balance:integer('balance').notNull().default(0),minimum:integer('minimum').notNull().default(0),createdAt:text('created_at').notNull(),
 },t=>[uniqueIndex('idx_inventory_sku').on(t.sku),check('inventory_nonnegative',sql`${t.balance} >= 0`)]);
 export const inventoryKits = sqliteTable('inventory_kits', {

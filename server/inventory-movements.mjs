@@ -15,7 +15,7 @@ export async function listInventoryMovements(env,url,validateDate){
  const q=bounded(url.searchParams.get('q')||''),number=bounded(url.searchParams.get('number')||'',80),condition=url.searchParams.get('condition')||'',itemId=bounded(url.searchParams.get('itemId')||'',200),direction=url.searchParams.get('direction')||'';
  if(condition&&!['new','used','refurbished','unknown'].includes(condition))throw new UserError('Condição de estoque inválida.');
  if(direction&&!['entry','exit'].includes(direction))throw new UserError('Tipo de movimentação inválido.');
- if(q){where.push('(name LIKE ? OR sku LIKE ? OR context LIKE ? OR contact LIKE ?)');params.push(...Array(4).fill('%'+q+'%'));}
+ if(q){where.push('(name LIKE ? OR sku LIKE ? OR manufacturer LIKE ? OR context LIKE ? OR contact LIKE ?)');params.push(...Array(5).fill('%'+q+'%'));}
  if(number){where.push("lower(trim(CAST(json_extract(context,'$.number') AS TEXT)))=lower(?)");params.push(number);}
  if(itemId){where.push('item_id=?');params.push(itemId);}
  if(direction)where.push(direction==='entry'?'delta>0':'delta<0');
@@ -23,7 +23,7 @@ export async function listInventoryMovements(env,url,validateDate){
  if(condition){where.push('itemCondition=?');params.push(condition);}
  const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)throw new UserError('Página inválida.');
  const source=`WITH raw AS (SELECT * FROM inventory_movements UNION ALL ${archive}), enriched AS (
- SELECT m.*,i.name,i.sku,i.kind itemKind,COALESCE(json_extract(m.context,'$.condition'),json_extract(c.payload,'$.condition'),i.condition,'unknown') itemCondition,
+ SELECT m.*,i.name,i.sku,i.manufacturer,i.kind itemKind,COALESCE(json_extract(m.context,'$.condition'),json_extract(c.payload,'$.condition'),i.condition,'unknown') itemCondition,
  COALESCE(NULLIF(json_extract(m.context,'$.contact'),''),json_extract(o.payload,'$.snapshot.contact'),'') contact,
  CASE WHEN m.order_id IS NOT NULL THEN json_array('order',m.order_id)
  WHEN m.kind='historical' AND trim(COALESCE(CAST(json_extract(m.context,'$.number') AS TEXT),''))!='' THEN

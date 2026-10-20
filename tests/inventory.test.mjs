@@ -26,6 +26,9 @@ test('Entries are idempotent, kits share individual balances and notes use revis
  env.sqlite.prepare("UPDATE app_users SET role='commercial'").run();assert.equal((await worker.fetch(request('/api/inventory'),env)).status,403);
  assert.equal((await worker.fetch(new Request('https://boreal.test/api/inventory'),env)).status,401);
 });
+test('Inventory keeps item name and manufacturer in separate fields',async()=>{
+ const env=environment(),id=crypto.randomUUID(),response=await post(env,'/api/inventory/items',{id,sku:'XM7-40',name:'Impressora XM7-40',manufacturer:'Bixolon',kind:'equipment',condition:'new',minimum:0});assert.equal(response.status,200,await response.clone().text());const result=await (await worker.fetch(request('/api/inventory'),env)).json();assert.equal(result.items[0].name,'Impressora XM7-40');assert.equal(result.items[0].manufacturer,'Bixolon');assert.doesNotMatch(result.items[0].name,/Bixolon|Novo/);
+});
 test('Accessory-only order goes straight to dispatch; insufficient stock rolls back the whole dispatch and retry cannot debit twice',async()=>{
  const env=environment(),battery=await item(env,'Bateria',3),cable=await item(env,'Cabo',1),o=await order(env);
  let r=await move(env,o.id,{action:'stock_intake',module:'stock',revision:1,available:true,orderRef:'EST-1',warrantyMonths:0,saleAt:'2026-10-15'});assert.equal(r.status,200);assert.equal((await r.json()).order.status,'dispatch_pending');

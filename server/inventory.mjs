@@ -21,18 +21,18 @@ export async function inventoryApi(request,env,url,auth,user){
  role(auth,'stock','dispatch','coordinator');
  const path=url.pathname,now=new Date().toISOString();
  if(path==='/api/inventory'&&request.method==='GET'){
-  const items=(await env.DB.prepare("SELECT i.id,i.sku,i.name,i.kind,i.balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.sku").all()).results||[];
+  const items=(await env.DB.prepare("SELECT i.id,i.sku,i.name,i.manufacturer,i.kind,i.balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.manufacturer,i.sku").all()).results||[];
   const kits=(await env.DB.prepare('SELECT * FROM inventory_kits ORDER BY name').all()).results||[];
   const serialSummary=await env.DB.prepare("SELECT SUM(CASE WHEN kind='equipment' THEN 1 ELSE 0 END) AS equipment,SUM(CASE WHEN kind='battery' AND parent_id IS NULL THEN 1 ELSE 0 END) AS batteries,SUM(CASE WHEN kind='charger' AND parent_id IS NULL THEN 1 ELSE 0 END) AS chargers,SUM(CASE WHEN kind='equipment' AND EXISTS(SELECT 1 FROM inventory_serial_units b WHERE b.parent_id=u.id AND b.kind='battery' AND b.status='available') AND EXISTS(SELECT 1 FROM inventory_serial_units c WHERE c.parent_id=u.id AND c.kind='charger' AND c.status='available') THEN 1 ELSE 0 END) AS complete FROM inventory_serial_units u WHERE status='available'").first();
   return {items,serialSummary,kits:kits.map(k=>({...k,components:JSON.parse(k.components)}))};
  }
  if(path==='/api/inventory/movements'&&request.method==='GET')return listInventoryMovements(env,url,inventoryDate);
  if(request.method==='POST'&&path==='/api/inventory/items'){
-  role(auth,'stock');const b=await body(request),id=key(b.id),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),minimum=qty(b.minimum,0);
+  role(auth,'stock');const b=await body(request),id=key(b.id),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),manufacturer=txt(b.manufacturer??'','fabricante',100,false),minimum=qty(b.minimum,0);
   if(!['equipment','accessory'].includes(b.kind))throw new UserError('Selecione equipamento ou acessório.');
   const condition=b.condition||'unknown';if(!['new','used','refurbished','unknown'].includes(condition))throw new UserError('Condição de estoque inválida.');
-  const existing=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(existing){if(existing.sku===sku&&existing.name===name)return {item:existing};throw new UserError('Identificador já utilizado.',409);}
-  await env.DB.prepare('INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at,condition) VALUES (?,?,?,?,0,?,?,?)').bind(id,sku,name,b.kind,minimum,now,condition).run();return {created:true};
+  const existing=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(existing){if(existing.sku===sku&&existing.name===name&&existing.manufacturer===manufacturer)return {item:existing};throw new UserError('Identificador já utilizado.',409);}
+  await env.DB.prepare('INSERT INTO inventory_items (id,sku,name,manufacturer,kind,balance,minimum,created_at,condition) VALUES (?,?,?,?,?,0,?,?,?)').bind(id,sku,name,manufacturer,b.kind,minimum,now,condition).run();return {created:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/kits'){
   role(auth,'stock');const b=await body(request),id=key(b.id),name=txt(b.name,'nome do kit'),components=await validateStockLines(env,b.components);
