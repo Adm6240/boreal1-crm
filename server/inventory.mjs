@@ -1,3 +1,4 @@
+import {inventoryEntryCorrection} from './inventory-entry-corrections.mjs';
 import {listInventoryMovements} from './inventory-movements.mjs';
 import {UserError,limitedBody} from './email.mjs';
 const txt=(v,label,max=200,required=true)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())throw new UserError('Preencha '+label+' (até '+max+' caracteres).');return v.trim();};
@@ -59,6 +60,7 @@ export async function inventoryApi(request,env,url,auth,user){
   const serialSummary=await env.DB.prepare("SELECT SUM(CASE WHEN kind='equipment' THEN 1 ELSE 0 END) AS equipment,SUM(CASE WHEN kind='battery' AND parent_id IS NULL THEN 1 ELSE 0 END) AS batteries,SUM(CASE WHEN kind='charger' AND parent_id IS NULL THEN 1 ELSE 0 END) AS chargers,SUM(CASE WHEN kind='equipment' AND EXISTS(SELECT 1 FROM inventory_serial_units b WHERE b.parent_id=u.id AND b.kind='battery' AND b.status='available') AND EXISTS(SELECT 1 FROM inventory_serial_units c WHERE c.parent_id=u.id AND c.kind='charger' AND c.status='available') THEN 1 ELSE 0 END) AS complete FROM inventory_serial_units u WHERE status='available'").first();
   return {items,serialSummary,kits:kits.map(k=>({...k,components:JSON.parse(k.components)}))};
  }
+ if(/^\/api\/inventory\/entries\/[^/]+$/.test(path)&&['GET','PATCH'].includes(request.method)){if(request.method==='PATCH')role(auth,'stock');return inventoryEntryCorrection(request,env,decodeURIComponent(path.split('/').at(-1)),user,{body,txt,qty,key,inventoryDate,now});}
  if(path==='/api/inventory/movements'&&request.method==='GET')return listInventoryMovements(env,url,inventoryDate);
  if(request.method==='POST'&&path==='/api/inventory/items'){
   role(auth,'stock');const b=await body(request),id=key(b.id),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),manufacturer=txt(b.manufacturer??'','fabricante',100,false),minimum=qty(b.minimum,0);
@@ -96,14 +98,14 @@ export async function inventoryApi(request,env,url,auth,user){
   if(!['new','used','refurbished'].includes(condition))throw new UserError('Informe se o kit recebido é novo, usado ou recondicionado.');
   const kit=await env.DB.prepare('SELECT * FROM inventory_kits WHERE id=?').bind(kitId).first();if(!kit)throw new UserError('Kit não encontrado.',404);
   const components=await validateStockLines(env,JSON.parse(kit.components)),lines=components.map(component=>({...component,quantity:qty(component.quantity*kitQuantity)}));
-  const context=JSON.stringify({reference,model:'Entrada por kit · '+kit.name,kitId,kitName:kit.name,kitQuantity,condition}),statements=[];
+  const context=JSON.stringify({reference,model:'Entrada por kit · '+kit.name,kitId,kitName:kit.name,kitQuantity,condition,entryId:id}),statements=[];
   for(const line of lines){const movementId=id+':'+line.itemId,prior=await env.DB.prepare('SELECT * FROM inventory_movements WHERE id=?').bind(movementId).first();if(prior){if(prior.item_id!==line.itemId||prior.delta!==line.quantity||prior.date!==date||prior.context!==context)throw new UserError('Identificador de entrada por kit já utilizado.',409);continue;}statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry',?,?,1,?,?)").bind(movementId,line.itemId,line.quantity,date,context,note,user,now));}
   if(statements.length)await env.DB.batch(statements);return {created:!!statements.length,components:lines.map(line=>({itemId:line.itemId,name:line.name,quantity:line.quantity}))};
  }
  const match=path.match(/^\/api\/inventory\/movements\/([^/]+)$/);
  if(match&&request.method==='PATCH'){
   role(auth,'stock');const b=await body(request),note=txt(b.note??'','observação',3000,false);if(!Number.isSafeInteger(b.revision)||b.revision<1)throw new UserError('Atualize as movimentações.');
-  const id=match[1],live=await env.DB.prepare('SELECT id FROM inventory_movements WHERE id=?').bind(id).first();let result;
+  const id=decodeURIComponent(match[1]),live=await env.DB.prepare('SELECT id FROM inventory_movements WHERE id=?').bind(id).first();let result;
   if(live)result=await env.DB.prepare('UPDATE inventory_movements SET note=?,revision=revision+1 WHERE id=? AND revision=? RETURNING note,revision').bind(note,id,b.revision).first();
   else{
    const historical=await env.DB.prepare("SELECT id FROM inventory_import_lines WHERE id=? AND status='accepted' AND item_id IS NOT NULL").bind(id).first();if(!historical)throw new UserError('Movimentação não encontrada.',404);

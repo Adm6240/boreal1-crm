@@ -23,9 +23,10 @@ export async function listInventoryMovements(env,url,validateDate){
  if(condition){where.push('itemCondition=?');params.push(condition);}
  const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)throw new UserError('Página inválida.');
  const source=`WITH raw AS (SELECT * FROM inventory_movements UNION ALL ${archive}), enriched AS (
- SELECT m.*,i.name,i.sku,i.manufacturer,i.kind itemKind,COALESCE(json_extract(m.context,'$.condition'),json_extract(c.payload,'$.condition'),i.condition,'unknown') itemCondition,
+ SELECT m.*,CASE WHEN m.kind='entry' AND NOT EXISTS(SELECT 1 FROM inventory_serial_receipts r WHERE r.id||':'||m.item_id=m.id) THEN 1 ELSE 0 END correctable,i.name,i.sku,i.manufacturer,i.kind itemKind,COALESCE(json_extract(m.context,'$.condition'),json_extract(c.payload,'$.condition'),i.condition,'unknown') itemCondition,
  COALESCE(NULLIF(json_extract(m.context,'$.contact'),''),json_extract(o.payload,'$.snapshot.contact'),'') contact,
  CASE WHEN m.order_id IS NOT NULL THEN json_array('order',m.order_id)
+ WHEN ${url.searchParams.get('grouped')==='1'?'1':'0'}=1 AND m.kind='entry' AND json_extract(m.context,'$.kitId') IS NOT NULL THEN json_array('kit-entry',COALESCE(json_extract(m.context,'$.entryId'),substr(m.id,1,length(m.id)-length(m.item_id)-1)))
  WHEN m.kind='historical' AND trim(COALESCE(CAST(json_extract(m.context,'$.number') AS TEXT),''))!='' THEN
  json_array('history',json_extract(m.context,'$.batchId'),m.date,lower(trim(json_extract(m.context,'$.client'))),trim(CAST(json_extract(m.context,'$.number') AS TEXT)),lower(trim(json_extract(m.context,'$.model'))),lower(trim(COALESCE(json_extract(m.context,'$.project'),''))),lower(trim(COALESCE(json_extract(c.payload,'$.equipment'),''))),CASE WHEN m.delta<0 THEN 'out' WHEN m.delta>0 THEN 'in' ELSE 'zero' END)
  ELSE json_array('row',m.id) END movementKey
