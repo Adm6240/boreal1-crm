@@ -1,3 +1,4 @@
+import {removeRequestedInventoryEntry} from './inventory-entry-removal-20261021.mjs';
 import {importConsultants,fileImportMaintenance} from './activity-file-import.mjs';
 import {maintenanceReset,resetApi} from './crm-reset.mjs';
 import {serialApi} from './inventory-serials.mjs';
@@ -72,6 +73,7 @@ async function api(request,env,url){
   bindings(env);
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
+  if(url.pathname==='/api/maintenance/entry-removal-20261021')return json(await removeRequestedInventoryEntry(request,env));
   if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
   if(url.pathname==='/api/maintenance/activity-import-20261021')return json(await fileImportMaintenance(request,env));
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
