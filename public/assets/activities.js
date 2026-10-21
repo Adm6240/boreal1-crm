@@ -192,6 +192,7 @@ window.BorealApplyImportedActivities=(records,projects=[])=>{
  records=records.map(window.BorealActivityIdentity.resolve);projects=projects.map(window.BorealActivityIdentity.resolve);
  const orders=projects.filter(project=>String(project.id).startsWith('order-'));for(const record of records){const order=orders.find(project=>normalizeOwnerValue(project.client)===normalizeOwnerValue(record.client)&&project.state===record.state&&normalizeOwnerValue(project.project)===normalizeOwnerValue(activityProjectName(record)));if(order){record.value=order.value;record.stage=order.stage;}}
  activityRecords=activityRecords.filter(r=>!r.importRecordId).concat(records);
+ if(['admin','coordinator'].includes(window.BorealAuth?.user?.role)){const filter=document.getElementById('activityOwnerFilter');for(const record of records)if(record.owner&&![...filter.options].some(o=>o.value===record.owner))filter.add(new Option(record.owner,record.owner));renderActivityOwnerPicker();}
  importedActivitySnapshots.clear();for(const r of records)importedActivitySnapshots.set(r.importRecordId,JSON.stringify(r));
  renderActivities();updateActivityClientOptions();
 };

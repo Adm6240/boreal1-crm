@@ -1,3 +1,4 @@
+import {importConsultants,fileImportMaintenance} from './activity-file-import.mjs';
 import {maintenanceReset,resetApi} from './crm-reset.mjs';
 import {serialApi} from './inventory-serials.mjs';
 import {inventoryImportRemoval} from './inventory-import-removal.mjs';
@@ -14,7 +15,7 @@ import {inventoryImportApi} from './inventory-import.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
 import {listProfiles,saveProfile,savePreRegistration,deleteProfile,classifyProfile,assignConsultant} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
-import {currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword,userAvatar} from './users.mjs';
+import {deleteImportedConsultant,currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword,userAvatar} from './users.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
 import {readActivitySettings,saveActivitySettings} from './activity-settings.mjs';
 import {listProjectStages,saveProjectStage} from './project-stages.mjs';
@@ -72,6 +73,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
   if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
+  if(url.pathname==='/api/maintenance/activity-import-20261021')return json(await fileImportMaintenance(request,env));
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
   if(url.pathname==='/api/auth/logout' && request.method==='POST')return logout(request,env);
   const auth=await currentUser(request,env),user=auth.authId;
@@ -98,11 +100,13 @@ async function api(request,env,url){
   const resetMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/password$/);
   if(resetMatch && request.method==='POST')return json(await resetPassword(request,env,resetMatch[1],auth));
   if(url.pathname==='/api/users' && request.method==='GET'){requireRole(auth,'admin');return json(await listUsers(env));}
+  if(url.pathname==='/api/imports/consultants'&&request.method==='GET'){requireRole(auth,'admin');return json({users:await importConsultants(env)});}
   if(url.pathname==='/api/consultants' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listConsultants(env));}
   if(url.pathname==='/api/users' && request.method==='POST')return json({user:await createUser(request,env,auth)},201);
   const avatarMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/avatar$/);
   if(avatarMatch)return userAvatar(request,env,avatarMatch[1],auth);
   const userMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})$/);
+  if(userMatch && request.method==='DELETE')return json(await deleteImportedConsultant(env,userMatch[1],auth));
   if(userMatch && request.method==='PUT')return json({user:await updateUser(request,env,userMatch[1],auth)});
   if(url.pathname==='/api/sales-history' && request.method==='GET')return json(await salesHistory(env,auth));
   if(url.pathname==='/api/sales-history/preview' && request.method==='POST')return json(await previewSalesHistory(request,env,auth));
@@ -111,7 +115,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/goals/config' && request.method==='PUT')return json(await saveGoalSettings(request,env,auth));
   if(url.pathname==='/api/activities/config' && request.method==='GET')return json(await readActivitySettings(env,auth));
   if(url.pathname==='/api/activities/config' && request.method==='PUT')return json(await saveActivitySettings(request,env,auth));
-  if(url.pathname==='/api/imports/preview' && request.method==='POST'){const p=await planImport(env,await importBody(request),auth);return json({counts:p.counts,issues:p.issues,ready:p.ready.map(i=>({kind:i.kind,key:i.key,line:i.line,label:i.label,owner:i.owner}))});}
+  if(url.pathname==='/api/imports/preview' && request.method==='POST'){const p=await planImport(env,await importBody(request),auth);return json({counts:p.counts,issues:p.issues,epoch:p.epoch,newConsultants:p.newConsultants?.map(u=>({name:u.name,active:false})),consultantMappings:p.consultantMappings,ready:p.ready.map(i=>({kind:i.kind,key:i.key,line:i.line,label:i.label,owner:i.owner,...(i.client?{client:i.client,ownerInactive:i.ownerInactive,row:{concluida:i.row.concluida}}:{})}))});}
   if(url.pathname==='/api/imports/apply' && request.method==='POST')return json(await applyImport(env,await importBody(request),auth));
   if(url.pathname==='/api/imports/history' && request.method==='GET')return json(await importHistory(env,auth));
   if(url.pathname==='/api/imports/data' && request.method==='GET')return json(await importedData(env,auth));

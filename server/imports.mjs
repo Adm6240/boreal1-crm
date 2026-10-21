@@ -1,3 +1,4 @@
+import {isClientActivityFile,planClientActivities,applyClientActivities} from './activity-file-import.mjs';
 import {crmEpoch,checkCrmEpoch} from './crm-reset.mjs';
 import '../public/assets/activity-identity.js';
 import {UserError,limitedBody,clientKey} from './email.mjs';
@@ -26,6 +27,7 @@ const external={Clientes:'id_pipedrive_organizacao',Contatos:'id_pipedrive_pesso
 export async function importBody(request){try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,20*1024*1024)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Arquivo inválido.');}}
 export async function planImport(env,body,auth){
  requireRole(auth,'admin');
+ if(isClientActivityFile(body))return planClientActivities(env,body,auth);
  if(!Array.isArray(body.rows)||body.rows.length>50000)throw new UserError('Importe até 50.000 registros por arquivo.');
  const owners=(await listConsultants(env)).consultants;
  const existing=(await env.DB.prepare('SELECT kind,source_key,client_id,id FROM import_records').all()).results||[];
@@ -64,6 +66,7 @@ export async function planImport(env,body,auth){
  counts.ready=ready.length;counts.issues=issues.length;return {ready,issues,counts,owners,epoch:await crmEpoch(env)};
 }
 export async function applyImport(env,body,auth){
+ if(isClientActivityFile(body))return applyClientActivities(env,body,auth);
  await checkCrmEpoch(env,body.epoch);
  if(body.rows?.length>100)throw new UserError('Envie até 100 registros por lote.');
  const plan=await planImport(env,body,auth),statements=[],now=new Date().toISOString();
@@ -107,7 +110,7 @@ export async function updateImported(env,id,body,auth){
  const saved=JSON.parse(r.payload);if(auth.role==='commercial'&&norm(saved.owner)!==norm(auth.consultantName))throw new UserError('Acesso não autorizado.',403);
  if(body.revision!==r.revision)throw new UserError('Atividade alterada em outra sessão. Atualize a página.',409);
  const a=body.activity;if(!a||!str(a.subject)||typeof a.completed!=='boolean')throw new UserError('Atividade inválida.');
- const owner=(await listConsultants(env)).consultants.find(o=>norm(o)===norm(a.owner));if(!owner||(auth.role==='commercial'&&norm(owner)!==norm(auth.consultantName)))throw new UserError('Consultor inválido.');
+ const availableOwners=(await listConsultants(env)).consultants;if(auth.role==='admin'){const historical=(await env.DB.prepare("SELECT consultant_name FROM app_users WHERE consultant_name IS NOT NULL").all()).results||[];availableOwners.push(...historical.map(u=>u.consultant_name));if(norm(a.owner)===norm(saved.owner))availableOwners.push(saved.owner);}const owner=availableOwners.find(o=>norm(o)===norm(a.owner));if(!owner||(auth.role==='commercial'&&norm(owner)!==norm(auth.consultantName)))throw new UserError('Consultor inválido.');
  let verifiedClientProfileId=null;if(str(a.clientProfileId)){const linked=await env.DB.prepare('SELECT payload FROM client_profiles WHERE id=?').bind(str(a.clientProfileId)).first();if(linked&&norm(JSON.parse(linked.payload).legalName)===norm(a.client))verifiedClientProfileId=str(a.clientProfileId);}
  saved.owner=owner;saved.activity={...(saved.activity||{}),...(str(a.client)?{client:str(a.client),state:str(a.state,2).toUpperCase(),clientProfileId:verifiedClientProfileId,identityOriginal:a.identityOriginal||null,organization:str(a.organization),contact:str(a.contact),email:str(a.email,254),phone:str(a.phone,60)}:{}),subject:str(a.subject),project:str(a.project),stage:['Contato','Proposta','Projeto','Aprovado','Concluído'].includes(a.stage)?a.stage:'Contato',type:str(a.type),date:str(a.date,10),time:str(a.time,5),endTime:str(a.endTime,5),priority:['Normal','Alta','Urgente'].includes(a.priority)?a.priority:'Normal',description:str(a.description,50000),descriptionHtml:str(a.descriptionHtml,50000),completed:a.completed,notes:Array.isArray(a.notes)?a.notes.slice(0,200):[]};
  const result=await env.DB.prepare('UPDATE import_records SET payload=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(saved),id,body.revision).run();if(result.meta?.changes===0||result.changes===0)throw new UserError('Atividade alterada em outra sessão. Atualize a página.',409);return {revision:r.revision+1};
