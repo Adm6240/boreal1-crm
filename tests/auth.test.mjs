@@ -37,6 +37,18 @@ test('Commercial can only read own goal, company aggregates and own orders; cann
  data=await (await worker.fetch(get('/api/orders/workflow',session),env)).json();assert.equal(data.orders.length,1);assert.equal(data.orders[0].snapshot.consultant,'Nicholas');
  data=await (await worker.fetch(get('/api/client-orders?client=Cliente&state=MG',session),env)).json();assert.equal(data.orders.length,1);
 });
+test('Commercial stock access permits balances and movements without entries, serials or write operations',async()=>{
+ const env=environment(),user=await create(env),session=await activate(env,user);
+ env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,created_at) VALUES ('commercial-stock','COM-STOCK','XM7-40','equipment','2026-10-23')").run();
+ env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('commercial-entry','commercial-stock',7,'2026-10-23','entry',NULL,'{\"reference\":\"NF 100\"}','',1,'fixture','2026-10-23')").run();
+ let response=await worker.fetch(get('/api/inventory',session),env);assert.equal(response.status,200);assert.equal((await response.json()).items.find(item=>item.id==='commercial-stock').balance,7);
+ response=await worker.fetch(get('/api/inventory/movements',session),env);assert.equal(response.status,200);assert.equal((await response.json()).movements[0].id,'commercial-entry');
+ for(const path of ['/api/inventory/serial-stock','/api/inventory/serial-stock/history?id=any','/api/inventory/entries/commercial-entry','/api/inventory/import-trash'])assert.equal((await worker.fetch(get(path,session),env)).status,403,path);
+ for(const path of ['/api/inventory/items','/api/inventory/kits','/api/inventory/entries','/api/inventory/kit-entries','/api/inventory/serial-stock/dispatch-preview'])assert.equal((await worker.fetch(post(path,{},session),env)).status,403,path);
+ response=await worker.fetch(new Request('https://boreal.test/api/inventory/movements/commercial-entry',{method:'PATCH',headers:{cookie:session,'Content-Type':'application/json'},body:JSON.stringify({note:'Alteração indevida',revision:1})}),env);assert.equal(response.status,403);
+ assert.equal(env.sqlite.prepare("SELECT balance FROM inventory_items WHERE id='commercial-stock'").get().balance,7);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n,1);
+});
+
 test('Sector roles are denied other sectors, CRM, goals and user management',async()=>{
  const env=environment();for(const role of ['stock','maintenance','dispatch']){const user=await create(env,role,role),session=await activate(env,user);assert.equal((await worker.fetch(get('/api/orders/workflow',session),env)).status,200);
  for(const path of ['/api/users','/api/clients','/api/goals/config'])assert.equal((await worker.fetch(get(path,session),env)).status,403);

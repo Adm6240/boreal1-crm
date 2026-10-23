@@ -8,13 +8,16 @@
  const conditionLabel=v=>({new:'Novo',used:'Usado',refurbished:'Recondicionado',unknown:'Condição não informada'}[v]||'Condição não informada');
  let data={items:[],kits:[]},tab='orders',dashboardFilters={model:'',condition:'',manufacturer:''},movements=[],offset=0,hasMore=false,load=0,busy=false,dispatchOrder=null;
  const canWrite=()=>['admin','stock'].includes(window.BorealAuth?.user?.role);
+ const canOpenSection=section=>window.BorealAuth?.user?.role!=='commercial'||['orders','cancelled','dashboard','movements'].includes(section);
  async function api(path,body,method='POST'){const response=await fetch('/api/inventory'+path,{credentials:'same-origin',...(body?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível acessar o estoque.');return result;}
  const options=(selected='')=>'<option value="">Selecione um item</option>'+data.items.filter(i=>i.verificationStatus!=='pending').map(i=>`<option value="${esc(i.id)}" ${i.id===selected?'selected':''}>${esc(i.sku)} · ${esc(i.name)}${i.manufacturer?' · '+esc(i.manufacturer):''} · saldo ${i.balance}</option>`).join('');
  const movementItemOptions=()=>'<option value="">Todos os itens</option>'+data.items.map(i=>`<option value="${esc(i.id)}">${esc(i.name)}${i.manufacturer?' · '+esc(i.manufacturer):''} · ${esc(i.sku)} · ${esc(conditionLabel(i.condition))}</option>`).join('');
  root.innerHTML=`<p class="inv-intro">Controle pedidos, disponibilidade, movimentações, entradas, itens e kits em áreas separadas.</p><nav class="inv-tabs" aria-label="Áreas do estoque">${[['orders','Pedidos'],['cancelled','Pedidos cancelados'],['dashboard','Análise de Estoque'],['movements','Movimentações'],['serials','Seriais e kits físicos'],['entry','Entrada de Mercadoria e Itens e Kits']].map(([id,label])=>`<button type="button" data-inv-tab="${id}" aria-pressed="${id===tab}">${label}</button>`).join('')}</nav><p id="inventoryMessage" role="status" aria-live="polite"></p><div id="inventoryContent"></div>`;
  function message(text,error=false){if(!el('inventoryMessage'))return;el('inventoryMessage').textContent=text;el('inventoryMessage').className=error?'inv-error':'inv-success';}
  function render(){
-  el('stockOrdersPanel').hidden=!['orders','cancelled'].includes(tab);el('inventoryContent').hidden=['orders','cancelled'].includes(tab);root.querySelectorAll('[data-inv-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.invTab===tab)));
+  if(!canOpenSection(tab))tab='orders';
+  root.querySelector('.inv-intro').textContent=window.BorealAuth?.user?.role==='commercial'?'Consulte pedidos, disponibilidade e movimentações de estoque.':'Controle pedidos, disponibilidade, movimentações, entradas, itens e kits em áreas separadas.';
+  el('stockOrdersPanel').hidden=!['orders','cancelled'].includes(tab);el('inventoryContent').hidden=['orders','cancelled'].includes(tab);root.querySelectorAll('[data-inv-tab]').forEach(b=>{b.hidden=!canOpenSection(b.dataset.invTab);b.setAttribute('aria-pressed',String(b.dataset.invTab===tab));});
   if(['orders','cancelled'].includes(tab)){window.BorealOrderFlow?.setListMode('stock',tab==='cancelled'?'cancelled':'active');return;}
   const content=el('inventoryContent');
   if(tab==='serials'){window.BorealSerialStock.renderStock(content,false);return;}
@@ -87,8 +90,9 @@
    el('dispatchAddItem').onclick=()=>{addLine(container);target.dispatchEvent(new Event('input',{bubbles:true}));};el('dispatchAddKit').onclick=()=>{const kit=data.kits.find(k=>k.id===el('dispatchKit').value),count=Number(el('dispatchKitQuantity').value);if(!kit||!Number.isSafeInteger(count)||count<1){el('workflowError').textContent='Selecione um kit e uma quantidade inteira.';return;}for(const component of kit.components){const existing=[...container.children].find(row=>row.querySelector('select').value===component.itemId);if(existing)existing.querySelector('input').value=Number(existing.querySelector('input').value)+component.quantity*count;else addLine(container,{itemId:component.itemId,quantity:component.quantity*count});}target.dispatchEvent(new Event('input',{bubbles:true}));};
    await window.BorealSerialStock?.attachDispatch(target,order);
   }catch(error){if(target?.isConnected)target.textContent=error.message;}}
- function openSection(section){if(busy)return;const next=section==='catalog'?'entry':section;if(!['orders','cancelled','dashboard','movements','entry','serials'].includes(next))return;tab=next;message('');render();}
+ function openSection(section){if(busy)return;const next=section==='catalog'?'entry':section;if(!['orders','cancelled','dashboard','movements','entry','serials'].includes(next)||!canOpenSection(next))return;tab=next;message('');render();}
  root.addEventListener('click',e=>{const b=e.target.closest('[data-inv-tab]');if(b)openSection(b.dataset.invTab);});
  document.addEventListener('boreal:view',e=>{if(e.detail==='stock')refresh();});window.addEventListener('boreal:inventory-changed',()=>{if(el('stock').classList.contains('active')&&!busy)refresh();});
+ window.addEventListener('boreal:authenticated',render);
  window.BorealInventory={prepareDispatch,readDispatch:()=>readLines(el('dispatchStockLines')),refresh,openSection,currentSection:()=>tab};render();
 })();

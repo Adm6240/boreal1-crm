@@ -1,7 +1,7 @@
 (() => {
  'use strict';
  const el=id=>document.getElementById(id),gate=el('authGate'),message=el('authMessage'),originalFetch=window.fetch.bind(window);let ready;
- const auth={user:null,ready:new Promise(resolve=>ready=resolve),canWorkflow:area=>auth.user?.role==='admin'||auth.user?.role===area};window.BorealAuth=auth;
+ const auth={user:null,ready:new Promise(resolve=>ready=resolve),canWorkflow:area=>auth.user?.role==='admin'||auth.user?.role===area,canView:view=>{const role=auth.user?.role;return ['admin','coordinator'].includes(role)||(role==='commercial'&&['overview','market-analysis','pipeline','clients','activities','stock','settings'].includes(view))||(!!role&&role!=='commercial'&&[role,role+'-aftersales'].includes(view));}};window.BorealAuth=auth;
  // Hold application requests until login and the initial password change are complete.
  window.fetch=async(input,options)=>{const url=typeof input==='string'?input:input.url;if(url?.startsWith('/api/')&&!url.startsWith('/api/auth/')&&url!=='/api/me')await auth.ready;const response=await originalFetch(input,options);if(response.status===401&&url?.startsWith('/api/')){auth.expired=true;document.body.dataset.auth='locked';loginScreen('Sua sessão terminou. Entre novamente para continuar.');}return response;};
  async function call(path,data){const response=await originalFetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data||{}),credentials:'same-origin'}),body=await response.json();if(!response.ok)throw new Error(body.error||'Não foi possível entrar.');return body;}
@@ -12,13 +12,15 @@
   el('connectedUserName').textContent=user.name;el('connectedUserRole').textContent=user.roleName;el('connectedUserEmail').textContent=user.email;document.querySelector('.role-chip').textContent='Acesso: '+user.roleName;
   document.querySelector('[data-settings-tab="users"]').hidden=user.role!=='admin';document.querySelector('[data-settings-tab="goals"]').hidden=!['admin','coordinator'].includes(user.role);
   if(!['admin','coordinator'].includes(user.role))document.querySelector('[data-settings-tab="account"]').click();
-  document.querySelectorAll('[data-sector]').forEach(group=>group.hidden=!['admin','coordinator','commercial',group.dataset.sector].includes(user.role));
-  if(!['admin','coordinator','commercial'].includes(user.role)){el('globalSearch').closest('label').hidden=true;document.querySelectorAll('.sidebar [data-view]').forEach(node=>{if(![user.role].includes(node.dataset.view))node.hidden=true;});document.querySelector(`.sidebar [data-view="${user.role}"]`)?.click();}
+  document.querySelectorAll('[data-sector]').forEach(group=>group.hidden=!auth.canView(group.dataset.sector));
+  document.querySelectorAll('.sidebar [data-view]').forEach(node=>node.hidden=!auth.canView(node.dataset.view));
+  el('globalSearch').closest('label').hidden=!['admin','coordinator','commercial'].includes(user.role);
+  if(!auth.canView(document.querySelector('.view.active')?.id))document.querySelector(`.sidebar [data-view="${['admin','coordinator','commercial'].includes(user.role)?'overview':user.role}"]`)?.click();
   if(user.role==='commercial'){const owner=el('activityOwner');owner.replaceChildren(new Option(user.consultantName,user.consultantName));owner.value=user.consultantName;owner.disabled=true;}
   if(auth.expired){location.reload();return;}delete document.body.dataset.auth;gate.hidden=true;ready(user);window.dispatchEvent(new CustomEvent('boreal:authenticated',{detail:user}));
  }
  function loginScreen(error){gate.hidden=false;el('authTitle').textContent='Entrar no Boreal';message.textContent=error||'Use seu e-mail ou ID e senha.';el('loginForm').hidden=false;el('initialPasswordForm').hidden=true;}
- document.addEventListener('click',event=>{const nav=event.target.closest('[data-view],[data-operation-jump]');const user=auth.user;if(nav&&user&&!['admin','coordinator','commercial'].includes(user.role)&&![user.role,user.role+'-aftersales'].includes(nav.dataset.view||nav.dataset.operationJump)){event.preventDefault();event.stopImmediatePropagation();}},true);
+ document.addEventListener('click',event=>{const nav=event.target.closest('[data-view],[data-operation-jump]');if(nav&&auth.user&&!auth.canView(nav.dataset.view||nav.dataset.operationJump)){event.preventDefault();event.stopImmediatePropagation();}},true);
  el('forgotPassword').onclick=()=>message.textContent='Peça a um administrador para redefinir sua senha em Configurações → Usuários. Você deverá trocar a senha recebida ao entrar.';
  async function submit(form,task,status=message){const button=form.querySelector('[type="submit"],button');button.disabled=true;try{await task();form.reset();}catch(e){status.textContent=e.message;}finally{button.disabled=false;}}
  el('loginForm').onsubmit=event=>{event.preventDefault();const form=event.target;submit(form,async()=>{message.textContent='Entrando…';apply((await call('/api/auth/login',Object.fromEntries(new FormData(form)))).user);});};

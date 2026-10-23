@@ -19,8 +19,9 @@ export function stockDispatchStatements(env,row,workflow,now){
  return workflow.shipping.stockLines.map(line=>env.DB.prepare(`INSERT INTO inventory_movements (id,item_id,delta,date,kind,order_id,context,note,revision,author_id,created_at) SELECT ?,?,?,?,'dispatch',?,?,?,1,?,? FROM client_orders WHERE id=? AND json_extract(workflow,'$.mutationKey')=?`).bind(crypto.randomUUID(),line.itemId,-line.quantity,workflow.dispatchAt,row.id,context,'',workflow.events.at(-1).by,now,row.id,workflow.mutationKey));
 }
 export async function inventoryApi(request,env,url,auth,user){
- role(auth,'stock','dispatch','coordinator');
  const path=url.pathname,now=new Date().toISOString();
+ const commercialRead=auth.role==='commercial'&&request.method==='GET'&&['/api/inventory','/api/inventory/movements'].includes(path);
+ if(!commercialRead)role(auth,'stock','dispatch','coordinator');
  if(path==='/api/inventory/reset'&&request.method==='POST'){
   role(auth);const data=await body(request);
   if(data.confirmation!=='ZERAR ESTOQUE')throw new UserError('Confirme a limpeza digitando ZERAR ESTOQUE.');

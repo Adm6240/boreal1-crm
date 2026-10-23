@@ -686,6 +686,48 @@ test('Order amount formats reais during typing without changing the numeric valu
  }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 
+test('Commercial navigation hides internal sectors and limits stock to read-only consultation tabs',async()=>{
+ const env=environment();env.sqlite.prepare("UPDATE app_users SET role='commercial'").run();
+ env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,condition,balance,manufacturer,created_at) VALUES ('commercial-stock','COM-STOCK','XM7-40','equipment','used',12,'Bixolon','2026-10-23')").run();
+ const page=await createPage(env),{doc,window}=page;
+ try{
+  assert.deepEqual([...doc.querySelectorAll('.sidebar [data-view]')].filter(node=>!node.hidden).map(node=>node.dataset.view),['overview','market-analysis','pipeline','clients','activities','stock','settings']);
+  doc.querySelector('[data-view="stock"]').click();await window.BorealInventory.refresh();
+  assert.deepEqual([...doc.querySelectorAll('[data-inv-tab]')].filter(node=>!node.hidden).map(node=>node.dataset.invTab),['orders','cancelled','dashboard','movements']);
+  for(const view of ['maintenance','maintenance-aftersales','accounting','dispatch','dispatch-aftersales']){
+   assert.equal(window.BorealAuth.canView(view),false);
+   doc.querySelector(`[data-view="${view}"],[data-operation-jump="${view}"]`).click();
+   window.switchView(view);assert.equal(doc.querySelector('.view.active').id,'stock');
+  }
+  assert.equal(doc.getElementById('maintenanceSubsections').hidden,true);assert.equal(doc.getElementById('dispatchSubsections').hidden,true);
+  for(const section of ['orders','cancelled','dashboard','movements']){
+   doc.querySelector(`[data-inv-tab="${section}"]`).click();assert.equal(window.BorealInventory.currentSection(),section);
+   if(section==='dashboard')assert.match(doc.getElementById('inventoryContent').textContent,/XM7-40/);
+  }
+  await until(()=>doc.getElementById('inventoryMovements')?.textContent.includes('Nenhuma movimentação'));
+  for(const section of ['serials','entry','catalog']){
+   doc.querySelector(`[data-inv-tab="${section==='catalog'?'entry':section}"]`).click();window.BorealInventory.openSection(section);
+   assert.equal(window.BorealInventory.currentSection(),'movements');
+  }
+  assert.equal(doc.getElementById('inventoryEntry'),null);assert.equal(doc.getElementById('serialStockTable'),null);
+  assert.equal(window.BorealAuth.canWorkflow('stock'),false);assert.ok(doc.getElementById('headerLogout'));assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
+
+test('Administrator and coordinator retain operational navigation and all stock tabs',async()=>{
+ for(const role of ['admin','coordinator']){
+  const env=environment();env.sqlite.prepare('UPDATE app_users SET role=?').run(role);
+  const page=await createPage(env),{doc,window}=page;
+  try{
+   for(const view of ['maintenance','accounting','dispatch']){assert.equal(window.BorealAuth.canView(view),true);assert.equal(doc.querySelector(`[data-view="${view}"]`).hidden,false);}
+   doc.querySelector('[data-view="stock"]').click();await window.BorealInventory.refresh();
+   assert.deepEqual([...doc.querySelectorAll('[data-inv-tab]')].filter(node=>!node.hidden).map(node=>node.dataset.invTab),['orders','cancelled','dashboard','movements','serials','entry']);
+   window.BorealInventory.openSection('entry');assert.equal(window.BorealInventory.currentSection(),'entry');
+   window.BorealInventory.openSection('serials');await until(()=>doc.getElementById('serialStockTable'));assert.equal(window.BorealInventory.currentSection(),'serials');assert.deepEqual(page.errors,[]);
+  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+ }
+});
+
 test('Sector accounts open only their own page and keep logout available',async()=>{
  for(const role of ['stock','maintenance','dispatch']){
   const env=environment();env.sqlite.prepare('UPDATE app_users SET role=?').run(role);
