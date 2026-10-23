@@ -23,7 +23,7 @@ test('Entries are idempotent, kits share individual balances and notes use revis
  for(const quantity of [-1,0,1.2,1000001])assert.equal((await post(env,'/api/inventory/entries',{id:crypto.randomUUID(),itemId:printer,quantity,date:'2026-10-15',reference:'NF'})).status,400);
  assert.equal((await post(env,'/api/inventory/kits',{...kit,id:crypto.randomUUID(),components:[{itemId:printer,quantity:1},{itemId:printer,quantity:2}]})).status,400);
  env.sqlite.prepare("UPDATE app_users SET role='dispatch'").run();assert.equal((await worker.fetch(request('/api/inventory'),env)).status,200);assert.equal((await post(env,'/api/inventory/items',{id:'x'})).status,403);
- env.sqlite.prepare("UPDATE app_users SET role='commercial'").run();assert.equal((await worker.fetch(request('/api/inventory'),env)).status,403);
+ env.sqlite.prepare("UPDATE app_users SET role='commercial'").run();assert.equal((await worker.fetch(request('/api/inventory'),env)).status,200);assert.equal((await post(env,'/api/inventory/items',{id:'x'})).status,403);
  assert.equal((await worker.fetch(new Request('https://boreal.test/api/inventory'),env)).status,401);
 });
 test('Inventory keeps item name and manufacturer in separate fields',async()=>{
