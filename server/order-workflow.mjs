@@ -1,3 +1,4 @@
+import {cancelOrder} from './order-cancellation.mjs';
 import {validateSerialDispatch,serialDispatchStatements} from './inventory-serials.mjs';
 import {UserError,limitedBody} from './email.mjs';
 import {orderData} from './orders.mjs';
@@ -35,13 +36,15 @@ export async function listWorkflowOrders(env){
   return {orders:(rows.results||[]).map(orderData)};
 }
 
-export async function advanceWorkflow(request,env,id,user){
+export async function advanceWorkflow(request,env,id,user,actor=null){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,1048576)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
   if(!body||typeof body!=='object'||!Number.isSafeInteger(body.revision))throw new UserError('Reabra o pedido antes de movimentá-lo.');
+  if(body.action==='cancel'){const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();if(!row)throw new UserError('Pedido não encontrado.',404);return cancelOrder(env,row,body,user,actor);}
   const step=body.action==='stock_warranty'?{module:'stock',from:null,to:null,label:'Garantia e data de venda cadastradas'}:steps[body.action];if(!step||body.module!==step.module)throw new UserError('Ação indisponível para este setor.',403);
   const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id = ?').bind(id).first();
   if(!row)throw new UserError('Pedido não encontrado.',404);
+  if(row.status==='cancelled')throw new UserError('Pedido cancelado. Consulte o histórico de cancelamento.',409);
   if((step.from&&row.status!==step.from)||row.revision!==body.revision)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   const workflow=JSON.parse(row.workflow||'{}'),now=new Date().toISOString();let serialPlan=null;let orderRef=row.order_ref,details={};
   if(body.action==='stock_intake'){
@@ -112,7 +115,7 @@ export async function advanceWorkflow(request,env,id,user){
   if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   if(status==='completed'){
     const project=JSON.parse(updated.payload)?.snapshot?.project;
-    if(project){const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM client_orders WHERE client_id=? AND project_key=? AND status!='completed'").bind(updated.client_id,updated.project_key).first();await setProjectStage(env,updated.client_id,project,pending.n?'Aprovado':'Concluído',user,'workflow');}
+    if(project){const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM client_orders WHERE client_id=? AND project_key=? AND status NOT IN ('completed','cancelled')").bind(updated.client_id,updated.project_key).first();await setProjectStage(env,updated.client_id,project,pending.n?'Aprovado':'Concluído',user,'workflow');}
   }
   return {order:orderData(updated)};
 }

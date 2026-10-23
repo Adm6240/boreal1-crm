@@ -2,6 +2,9 @@
   'use strict';
   const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const stages=[['awaiting_setup','Pedidos pendentes'],['awaiting_goods','Aguardando mercadoria'],['maintenance','Aguardando Manutenção'],['maintenance_in_progress','Em Manutenção'],['dispatch_pending','Disponível para Expedição'],['dispatch_preparing','Em preparo'],['dispatched','Despachado'],['completed','Concluído']];
+  const cancelStages={stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing']};
+  const sectorNames={stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição'};
+  const listMode={stock:'active',maintenance:'active',dispatch:'active'};
   const maintenanceStages=[['maintenance','Aguardando Manutenção'],['maintenance_in_progress','Em Manutenção'],['maintenance_done','Concluído']];
   const dispatchStages=[['dispatch_pending','Disponível para Expedição'],['dispatch_preparing','Em preparo'],['dispatch_done','Enviado']];
   const areas=new Set(['stock','maintenance','dispatch']);
@@ -10,18 +13,26 @@
   const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   let orders=[],loadVersion=0,selected=null,previousFocus=null,saving=false;
   const overlay=document.createElement('div');overlay.className='workflow-overlay';overlay.id='workflowOverlay';overlay.hidden=true;
-  overlay.innerHTML=`<section class="workflow-dialog" role="dialog" aria-modal="true" aria-labelledby="workflowTitle" tabindex="-1"><header class="workflow-head"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h2 id="workflowTitle">Pedido</h2></div><button type="button" id="workflowClose" aria-label="Fechar">×</button></header><div class="workflow-body" id="workflowBody"></div><form id="workflowForm"><div id="workflowFields"></div><p class="workflow-error" id="workflowError" role="alert"></p><footer><button type="button" class="secondary" id="workflowCancel">Fechar</button><button type="button" class="secondary" id="workflowSend" hidden>Confirmar envio</button><button type="submit" class="primary" id="workflowSubmit">Avançar pedido</button></footer></form></section>`;
+  overlay.innerHTML=`<section class="workflow-dialog" role="dialog" aria-modal="true" aria-labelledby="workflowTitle" tabindex="-1"><header class="workflow-head"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h2 id="workflowTitle">Pedido</h2></div><button type="button" id="workflowClose" aria-label="Fechar">×</button></header><div class="workflow-body" id="workflowBody"></div><form id="workflowForm"><div id="workflowFields"></div><p class="workflow-error" id="workflowError" role="alert"></p><footer><button type="button" class="secondary" id="workflowCancel">Fechar</button><button type="button" class="workflow-danger" id="workflowCancelOrder" hidden>Cancelar pedido</button><button type="button" class="secondary" id="workflowSend" hidden>Confirmar envio</button><button type="submit" class="primary" id="workflowSubmit">Avançar pedido</button></footer></form></section>`;
   document.body.appendChild(overlay);
   const form=el('workflowForm');
   const equipment=order=>order.items.filter(item=>item.kind==='equipment').map(item=>`${item.quantity} × ${[item.brand,item.description].filter(Boolean).join(' ')}`).join(', ');
-  const statusLabel=order=>stages.find(([status])=>status===order.status)?.[1]||'Pedidos pendentes';
+  const statusLabel=order=>order.status==='cancelled'?'Cancelado':stages.find(([status])=>status===order.status)?.[1]||'Pedidos pendentes';
   function ticket(order){
     const heading=order.status==='awaiting_setup'?'Pedido sem número':order.number;
     const when=order.status==='dispatched'?`Despacho: ${date(order.workflow.dispatchAt)}`:order.status==='completed'?`Recebido: ${date(order.workflow.receivedAt)}`:'';
     const team=order.workflow?.technicians?.length?`<small>Técnicos: ${escape(order.workflow.technicians.join(', '))}</small>`:'';
     const shipping=order.workflow?.shipping,shippingLine=shipping?`<small>${shipping.documentType==='invoice'?`NF ${escape(shipping.invoiceNumber)}`:'Declaração de conteúdo'} · ${escape(shipping.carrier)} · ${shipping.volumeCount} ${shipping.volumeCount===1?'volume':'volumes'}</small>`:'';
-    return `<button type="button" class="order-ticket" data-workflow-order="${escape(order.id)}"><span class="order-ticket-ref">${escape(heading)}</span><strong>${escape(order.snapshot.client)}</strong><span class="order-ticket-items">${escape(equipment(order))}</span>${team}${shippingLine}${when?`<small>${escape(when)}</small>`:''}</button>`;
+    return `<button type="button" class="order-ticket" data-workflow-order="${escape(order.id)}"><span class="order-ticket-ref">${escape(heading)}</span><strong>${escape(order.snapshot.client)}</strong><span class="order-ticket-items">${escape(equipment(order))}</span>${order.status==='cancelled'?`<span class="order-ticket-items">Projeto: ${escape(order.snapshot.project)}</span>`:''}${team}${shippingLine}${order.status==='cancelled'?whenCancelled(order):''}${when?`<small>${escape(when)}</small>`:''}</button>`;
   }
+  const whenCancelled=order=>{const c=order.workflow.cancellation;if(!c)return '';return `<small class="order-cancellation-info"><b>Cancelado no setor ${escape(c.sector||sectorNames[c.module]||'—')}</b><br>${escape(c.byName||c.by)} · ${escape(new Date(c.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))}<br>Motivo: ${escape(c.reason)}</small>`;};
+  for(const area of areas){
+    const board=el(area+'Board'),panel=document.createElement('section');panel.id=area+'CancelledOrders';panel.className='panel order-cancelled-panel';panel.hidden=true;panel.innerHTML=`<h2>Pedidos cancelados</h2><p>Histórico dos pedidos cancelados no Estoque, na Manutenção ou na Expedição.</p><label class="order-cancelled-search">Buscar pedido cancelado<input type="search" data-cancelled-search="${area}" placeholder="Número, cliente ou projeto"></label><p data-cancelled-count role="status"></p><div class="order-queue" data-cancelled-list></div>`;board.after(panel);panel.querySelector('input').oninput=()=>renderCancelled(area);
+    if(area!=='stock'){const nav=document.createElement('nav');nav.className='order-list-tabs';nav.setAttribute('aria-label','Listas de pedidos da '+sectorNames[area]);nav.innerHTML=`<button type="button" data-order-list="active" data-order-area="${area}" aria-pressed="true">Pedidos em andamento</button><button type="button" data-order-list="cancelled" data-order-area="${area}" aria-pressed="false">Pedidos cancelados</button>`;el(area+'Status').before(nav);nav.querySelectorAll('button').forEach(button=>button.onclick=()=>setListMode(area,button.dataset.orderList));}
+  }
+  function renderCancelled(area){const panel=el(area+'CancelledOrders'),term=panel.querySelector('input').value.trim().toLocaleLowerCase('pt-BR'),list=orders.filter(o=>o.status==='cancelled'&&(!term||[o.number,o.snapshot.client,o.snapshot.project].join(' ').toLocaleLowerCase('pt-BR').includes(term))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));panel.querySelector('[data-cancelled-count]').textContent=list.length+' pedido(s) cancelado(s)';panel.querySelector('[data-cancelled-list]').innerHTML=list.length?list.map(ticket).join(''):'<p class="workflow-empty">Nenhum pedido cancelado encontrado.</p>';}
+  function setListMode(area,mode){if(!areas.has(area))return;listMode[area]=mode==='cancelled'?'cancelled':'active';el(area+'Board').hidden=listMode[area]==='cancelled';el(area+'CancelledOrders').hidden=listMode[area]!=='cancelled';document.querySelectorAll(`[data-order-area="${area}"]`).forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.orderList===listMode[area])));renderCancelled(area);}
+  function canCancel(order,area){return !!window.BorealAuth?.canWorkflow(area)&&!!cancelStages[area]?.includes(order.status);}
   function render(){
     el('stockBoard').innerHTML=stages.map(([status,label])=>{
       const list=orders.filter(order=>order.status===status);
@@ -39,7 +50,8 @@
     }).join('');
     const waitingDispatch=orders.filter(order=>order.status==='dispatch_pending').length,preparing=orders.filter(order=>order.status==='dispatch_preparing').length;
     el('dispatchStatus').textContent=`${waitingDispatch} disponíveis · ${preparing} em preparo`;
-    el('stockStatus').textContent=`${orders.length} ${orders.length===1?'pedido acompanhado':'pedidos acompanhados'} · atualização automática`;
+    const active=orders.filter(order=>order.status!=='cancelled').length,cancelled=orders.length-active;el('stockStatus').textContent=`${active} pedido(s) em acompanhamento · ${cancelled} cancelado(s)`;
+    for(const area of areas)setListMode(area,listMode[area]);
   }
   async function refresh(){
     const version=++loadVersion;
@@ -50,7 +62,7 @@
     }catch{if(version!==loadVersion||!window.document)return;orders=[];render();for(const area of areas)el(area+'Status').textContent='Não foi possível carregar os pedidos. Abra esta área novamente para tentar.';}
   }
   function stepFor(order,area){
-    if(!window.BorealAuth?.canWorkflow(area))return null;
+    if(order.status==='cancelled'||!window.BorealAuth?.canWorkflow(area))return null;
     if(area==='stock'&&order.workflow.warrantyMonths==null&&order.status!=='awaiting_setup'&&!['dispatched','completed'].includes(order.status))return 'stock_warranty';
     if(area==='stock')return {awaiting_setup:'stock_intake',awaiting_goods:'stock_arrived',dispatched:'stock_complete'}[order.status]||null;
     if(area==='maintenance')return {maintenance:'maintenance_start',maintenance_in_progress:'maintenance_finish'}[order.status]||null;
@@ -59,6 +71,7 @@
   }
   const labels={stock_warranty:'Cadastrar garantia',stock_intake:'Receber no Estoque',stock_arrived:'Encaminhar à Manutenção',maintenance_start:'Iniciar Manutenção',maintenance_finish:'Concluir e enviar à Expedição',dispatch_prepare:'Iniciar preparo',dispatch_save:'Salvar preparo',dispatch:'Confirmar envio',stock_complete:'Concluir pedido'};
   function fields(action){
+    if(action==='cancel')return `<p>O pedido será encerrado e mantido no histórico de pedidos cancelados.</p><label>Motivo do cancelamento<textarea name="reason" required maxlength="2000" rows="4" placeholder="Informe por que este pedido deve ser cancelado"></textarea></label><label class="workflow-radio"><input type="checkbox" name="confirmed" required> Confirmo o cancelamento deste pedido</label><button type="button" class="secondary" id="workflowBackToOrder">Voltar ao pedido</button>`;
     if(action==='stock_warranty')return `<label>Garantia do projeto (meses)<input name="warrantyMonths" type="number" min="0" max="120" step="1" required></label><label>Data de venda<input name="saleAt" type="date" required></label>`;
     if(action==='stock_intake')return `<label>Número do pedido<input name="orderRef" required maxlength="80" autocomplete="off" placeholder="Ex.: 1234/2026"></label><label>Garantia do projeto (meses)<input name="warrantyMonths" type="number" min="0" max="120" step="1" required placeholder="Ex.: 36"></label><label>Data de venda<input name="saleAt" type="date" required value="${today()}"></label><fieldset><legend>Mercadoria disponível?</legend><label class="workflow-radio"><input type="radio" name="available" value="yes" required> Sim, encaminhar ao preparo</label><label class="workflow-radio"><input type="radio" name="available" value="no"> Não, aguardar mercadoria</label></fieldset>`;
     if(action==='stock_arrived')return `<p>A mercadoria chegou ao Estoque? Encaminhe ao preparo. Pedidos somente de acessórios seguem para a Expedição.</p>`;
@@ -82,7 +95,9 @@
     const address=order.delivery;
     const shipping=order.workflow.shipping;
     el('workflowBody').innerHTML=`<div class="workflow-summary"><div><span>Cliente</span><b>${escape(order.snapshot.client)}</b></div><div><span>Projeto</span><b>${escape(order.snapshot.project)}</b></div><div><span>Consultor</span><b>${escape(order.snapshot.consultant)}</b></div><div><span>Movimentação</span><b>${escape(order.movement)}</b></div><div><span>Software</span><b>${escape(order.snapshot.software||'Não cadastrado')}</b></div><div><span>Etapa</span><b>${escape(statusLabel(order))}</b></div>${order.workflow.technicians?.length?`<div class="workflow-team"><span>Técnicos responsáveis</span><b>${escape(order.workflow.technicians.join(', '))}</b></div>`:''}</div><h3>Garantia do projeto</h3><p>${order.workflow.warrantyMonths!=null?`${order.workflow.warrantyMonths} meses · Venda: ${date(order.workflow.saleAt)}`:'Pendente de cadastro'}</p><h3>Equipamentos e acessórios</h3><ul>${order.items.map(item=>`<li>${item.quantity} × ${escape([item.brand,item.description].filter(Boolean).join(' '))}${item.kind==='accessory'?' · acessório':''}</li>`).join('')}</ul><h3>Entrega</h3><p>${escape(address.recipient)} · ${escape(address.street)}, ${escape(address.number)}${address.complement?', '+escape(address.complement):''}<br>${escape(address.district)} · ${escape(address.city)}/${escape(address.state)} · CEP ${escape(address.postalCode)}</p>${order.notes?`<h3>Observações do comercial</h3><p>${escape(order.notes)}</p>`:''}${order.workflow.configurationNotes?`<h3>Configuração realizada</h3><p>${escape(order.workflow.configurationNotes)}</p>`:''}${shipping?`<h3>Preparo da expedição</h3><p>${shipping.documentType==='invoice'?`Nota fiscal ${escape(shipping.invoiceNumber)}`:'Declaração de conteúdo'} · ${escape(shipping.carrier)}${shipping.carrierName?' ('+escape(shipping.carrierName)+')':''} · ${shipping.volumeCount} ${shipping.volumeCount===1?'volume':'volumes'}<br>Números de série: ${shipping.serialChecked?'retirados e conferidos':'pendentes de conferência'}${shipping.serialNotes?'<br>'+escape(shipping.serialNotes):''}</p>`:''}<h3>Acompanhamento</h3><p>Próxima etapa: ${escape(({awaiting_setup:'Triagem do Estoque',awaiting_goods:'Recebimento da mercadoria',maintenance:'Iniciar configuração',maintenance_in_progress:'Expedição',dispatch_pending:'Preparar envio',dispatch_preparing:'Despacho',dispatched:'Confirmação de recebimento pelo Estoque',completed:'Pedido concluído'})[order.status]||'—')}<br>Última movimentação: ${escape(order.workflow.events?.at(-1)?.label||'Pedido gerado pelo comercial')}${order.status==='awaiting_goods'?'<br>Pendência: aguardando chegada da mercadoria.':''}</p><h3>Histórico do pedido</h3><ol class="workflow-events">${(order.workflow.events||[]).map(item=>`<li>${escape(item.label)}${item.technicians?.length?` · ${escape(item.technicians.join(', '))}`:''} · ${escape(new Date(item.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}))}</li>`).join('')||'<li>Pedido gerado pelo comercial</li>'}</ol>`;
+    el('workflowBody').insertAdjacentHTML('beforeend',whenCancelled(order));
     el('workflowFields').innerHTML=action?fields(action):'';
+    el('workflowCancelOrder').hidden=!canCancel(order,area);el('workflowCancelOrder').disabled=false;el('workflowSubmit').classList.remove('workflow-danger');
     if(action==='dispatch_save')window.BorealInventory?.prepareDispatch(selected);
     el('workflowSubmit').hidden=!action;el('workflowSubmit').textContent=labels[action]||'';
     el('workflowSend').hidden=action!=='dispatch_save'||order.workflow.shipping?.serialChecked!==true;
@@ -103,6 +118,7 @@
   document.addEventListener('keydown',event=>{if(!overlay.hidden&&event.key==='Escape'){event.preventDefault();close();}});
   form.addEventListener('input',()=>{if(overlay.dataset.action==='dispatch_save')el('workflowSend').disabled=true;});
   form.addEventListener('change',updateDispatchFields);
+  el('workflowCancelOrder').onclick=()=>{if(saving||!selected||!canCancel(selected,overlay.dataset.module))return;overlay.dataset.action='cancel';el('workflowFields').innerHTML=fields('cancel');el('workflowSend').hidden=true;el('workflowCancelOrder').hidden=true;el('workflowSubmit').hidden=false;el('workflowSubmit').textContent='Confirmar cancelamento';el('workflowSubmit').classList.add('workflow-danger');el('workflowError').textContent='';el('workflowBackToOrder').onclick=()=>{if(!saving)open(selected.id);};form.elements.namedItem('reason').focus();};
   el('workflowSend').onclick=()=>{
     if(saving||!selected)return;
     overlay.dataset.action='dispatch';el('workflowFields').innerHTML=fields('dispatch');
@@ -129,17 +145,20 @@
       body.serialNotes=form.elements.namedItem('serialNotes').value;
     }
     if(action==='dispatch'){body.dispatchAt=form.elements.namedItem('dispatchAt').value;body.approved=form.elements.namedItem('approved').checked;}
+    if(action==='cancel'){body.reason=form.elements.namedItem('reason').value;body.confirmed=form.elements.namedItem('confirmed').checked;}
     if(action==='stock_complete')body.receivedAt=form.elements.namedItem('receivedAt').value;
-    saving=true;el('workflowSubmit').disabled=true;el('workflowError').textContent='';
+    saving=true;el('workflowSubmit').disabled=true;el('workflowCancelOrder').disabled=true;el('workflowError').textContent='';
     try{
       const response=await fetch(`/api/orders/workflow/${encodeURIComponent(selected.id)}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const data=await response.json();if(!response.ok)throw new Error(data.error||'Não foi possível movimentar o pedido.');
-      orders=orders.map(order=>order.id===data.order.id?data.order:order);saving=false;el('workflowSubmit').disabled=false;close();render();window.dispatchEvent(new Event('boreal:inventory-changed'));
+      orders=orders.map(order=>order.id===data.order.id?data.order:order);saving=false;el('workflowSubmit').disabled=false;el('workflowCancelOrder').disabled=false;close();render();
+      if(action==='cancel'){if(module==='stock')window.BorealInventory?.openSection('cancelled');else setListMode(module,'cancelled');refreshCancelledCommercial(data);}window.dispatchEvent(new Event('boreal:inventory-changed'));
       if(action==='dispatch'||action==='stock_complete')window.BorealGeo?.refresh();
-    }catch(error){saving=false;el('workflowSubmit').disabled=false;el('workflowError').textContent=error.message;}
+    }catch(error){saving=false;el('workflowSubmit').disabled=false;el('workflowCancelOrder').disabled=false;el('workflowError').textContent=error.message;}
   });
+  async function refreshCancelledCommercial(data){if(!['admin','coordinator','commercial'].includes(window.BorealAuth?.user?.role))return;await Promise.allSettled([window.BorealGoals?.refresh(),window.BorealReloadImported?.()]);if(!window.document)return;const order=data.order;if(data.project)window.BorealProjectStages?.apply(order.snapshot.client,order.snapshot.state,order.snapshot.project,data.project.stage,data.project.value);if(window.currentClientHistoryRecord)window.BorealHistory?.render(window.currentClientHistoryRecord);}
   document.addEventListener('boreal:view',event=>{if(areas.has(event.detail))refresh();});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&document.querySelector('.order-area.active'))refresh();});
   setInterval(()=>{if(window.document&&document.visibilityState==='visible'&&document.querySelector('.order-area.active')&&!saving)refresh();},10000);
-  window.BorealOrderFlow={refresh};
+  window.BorealOrderFlow={refresh,setListMode};
 })();

@@ -47,7 +47,7 @@ export async function listGoalActuals(env,year){
   // Include UTC boundary days; assign the sale to its calendar month in Brazil.
   const start=new Date(Date.UTC(year-1,11,31)).toISOString();
   const end=new Date(Date.UTC(year+1,0,2)).toISOString();
-  const rows=await env.DB.prepare('SELECT payload, created_at FROM client_orders WHERE created_at >= ? AND created_at < ?').bind(start,end).all();
+  const rows=await env.DB.prepare("SELECT payload, created_at FROM client_orders WHERE created_at >= ? AND created_at < ? AND status!='cancelled'").bind(start,end).all();
   const centsByConsultant=Object.create(null);
   const historical=(await env.DB.prepare('SELECT consultant,month,amount_cents FROM sales_history WHERE year=?').bind(year).all()).results||[];
   const covered=new Set(),canonicalNames=new Map();
@@ -76,7 +76,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   if(actor?.role==='commercial')payload.snapshot.consultant=actor.consultantName;
   const serialized=JSON.stringify(payload),projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
   const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND id = ?').bind(client.id,body.id).first();
-  const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=?").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
+  const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=? AND status!='cancelled'").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
   let row=await find();
   if(row&&actor?.role==='commercial'&&normalize(JSON.parse(row.payload).snapshot.consultant)!==normalize(actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
   if(!row){
@@ -88,6 +88,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
     if(row?.id===body.id && row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order_new');return {order:orderData(row),created:true,projectValue:await projectValue()};}
   }
   if(!row || row.id!==body.id)throw new UserError('Não foi possível identificar este pedido. Reabra o formulário.',409);
+  if(row.status==='cancelled')throw new UserError('Pedido cancelado. O histórico está disponível somente para consulta.',409);
   if(row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
   if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já despachado. Os dados da saída estão preservados no histórico.',409);
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
