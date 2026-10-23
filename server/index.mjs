@@ -1,3 +1,4 @@
+import {contactImportMaintenance} from './contact-file-import.mjs';
 import {existingActivityMaintenance} from './activity-update-import.mjs';
 import {removeRequestedInventoryEntry} from './inventory-entry-removal-20261021.mjs';
 import {importConsultants,fileImportMaintenance} from './activity-file-import.mjs';
@@ -77,6 +78,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/maintenance/entry-removal-20261021')return json(await removeRequestedInventoryEntry(request,env));
   if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
   if(url.pathname==='/api/maintenance/activity-update-20261023')return json(await existingActivityMaintenance(request,env));
+  if(url.pathname==='/api/maintenance/contact-import-20261023')return json(await contactImportMaintenance(request,env));
   if(url.pathname==='/api/maintenance/activity-import-20261021')return json(await fileImportMaintenance(request,env));
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
   if(url.pathname==='/api/auth/logout' && request.method==='POST')return logout(request,env);

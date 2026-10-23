@@ -6,6 +6,23 @@ import {JSDOM,VirtualConsole} from 'jsdom';
 import worker from '../server/index.mjs';
 import {environment,eml,upload,request} from './helpers.mjs';
 import {kitHistory} from './inventory-movement-fixtures.mjs';
+import {applyClientActivities as seedContactActivities} from '../server/activity-file-import.mjs';
+import {applyContactImport} from '../server/contact-file-import.mjs';
+import {prepareContacts} from '../server/pipedrive-contacts-parser.mjs';
+
+test('Imported contacts show all channels and activity person remains distinct from the primary client contact during editing',async()=>{
+ const env=environment(),auth={role:'admin',authId:'11111111-1111-4111-8111-111111111111'},base='a'.repeat(64),activities=[{ID:901,'Cleinte. ':'Cliente Contatos','ID da organização':10,'ID da pessoa de contato':102}];
+ await seedContactActivities(env,{format:'client-activities-v1',sourceHash:base,rows:[{kind:'Atividades',row:{importar:'SIM',atividade_id:'901',cliente_nome:'Cliente Contatos',assunto:'Projeto com contato próprio',contato_id:'102',contato_nome:'Bruno',concluida:'NÃO',responsavel_original:'Danielle',pre_cadastro:true}}]},auth);
+ const people=[{ID:101,Nome:'Ana','ID da organização':10,'E-mail - Trabalho':'ana@example.test','Telefone - Trabalho':'3133331111'},{ID:102,Nome:'Bruno','ID da organização':10,'E-mail - Trabalho':'bruno@example.test','E-mail - Outros':'alternativo@example.test','Telefone - Trabalho':'3133332222','Telefone - Celular':'31999992222'}];
+ await applyContactImport(env,{format:'existing-client-contacts-v1',sourceHash:'b'.repeat(64),activityHash:'c'.repeat(64),baselineHash:base,filename:'people.xlsx',rows:prepareContacts(activities,people)},auth);
+ const {dom,window,doc,errors}=await createPage(env,{},'fixture-admin-session','boreal.example');
+ try{
+  assert.equal(window.eval('activityRecords.find(r=>r.importRecordId).contact'),'Bruno');assert.equal(window.eval('activityRecords.find(r=>r.importRecordId).email'),'bruno@example.test');
+  const client=window.BorealClients.all().find(p=>p.legalName==='Cliente Contatos');window.BorealClients.openById(client.id);const panel=doc.getElementById('importedClientContacts');assert.ok(panel.closest('.profile-scroll'));assert.match(panel.textContent,/Ana/);assert.match(panel.textContent,/Bruno/);assert.match(panel.textContent,/alternativo@example.test/);assert.match(panel.textContent,/3133332222/);assert.match(panel.textContent,/31999992222/);doc.getElementById('closeProfile').click();
+  window.eval('openActivityEditor(activityRecords.find(r=>r.importRecordId))');assert.equal(doc.getElementById('activityContact').value,'Bruno');doc.getElementById('activityContact').value='Bruno atualizado';doc.getElementById('activityEmail').value='bruno.novo@example.test';doc.getElementById('activityEditorForm').requestSubmit();await until(()=>{const row=env.sqlite.prepare("SELECT payload FROM import_records WHERE kind='Atividades'").get();return JSON.parse(row.payload).activity?.contact==='Bruno atualizado';});
+  assert.equal(JSON.parse(env.sqlite.prepare("SELECT payload FROM import_records WHERE kind='Atividades'").get().payload).activity.email,'bruno.novo@example.test');assert.deepEqual(errors,[]);
+ }finally{dom.window.close();}
+});
 
 async function until(check){for(let i=0;i<500;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('UI state did not settle');}
 async function createPage(env,savedStorage={},sessionToken="fixture-admin-session",hostname='boreal.test'){

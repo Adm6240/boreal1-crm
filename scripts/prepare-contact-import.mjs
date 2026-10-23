@@ -1,0 +1,6 @@
+import fs from 'node:fs';import crypto from 'node:crypto';import path from 'node:path';import XLSX from 'xlsx';
+import {prepareContacts} from '../server/pipedrive-contacts-parser.mjs';
+const [activityPath,peoplePath,outputPath]=process.argv.slice(2);if(!activityPath||!peoplePath||!outputPath)throw Error('Informe os caminhos das atividades, pessoas e JSON de saída.');
+const load=file=>{const bytes=fs.readFileSync(file),book=XLSX.read(bytes);return {hash:crypto.createHash('sha256').update(bytes).digest('hex'),rows:XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:''})};};
+const activities=load(activityPath),people=load(peoplePath),rows=prepareContacts(activities.rows,people.rows),result={format:'existing-client-contacts-v1',filename:path.basename(peoplePath),sourceHash:people.hash,activityFilename:path.basename(activityPath),activityHash:activities.hash,baselineHash:'ffaa06cb23bbcdc3a52bd467c610f111a3009636092611c936081ed79e2c47d1',rows};
+fs.writeFileSync(outputPath,JSON.stringify(result));const counts={};for(const row of rows){counts[row.match]=(counts[row.match]||0)+1;if(row.match==='ready')counts[row.method]=(counts[row.method]||0)+1;}console.log(JSON.stringify({activities:activities.rows.length,people:people.rows.length,counts,sourceHash:result.sourceHash,activityHash:result.activityHash}));
