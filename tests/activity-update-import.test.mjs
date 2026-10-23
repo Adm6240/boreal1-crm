@@ -1,0 +1,42 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {environment} from './helpers.mjs';
+import {applyClientActivities} from '../server/activity-file-import.mjs';
+import {planExistingClientActivities,applyExistingClientActivities,existingActivityMaintenance,verifyActivityUpdate} from '../server/activity-update-import.mjs';
+import {importedData,updateImported} from '../server/imports.mjs';
+import {digest} from '../server/email.mjs';import '../public/assets/pipedrive-import-parser.js';
+const auth={role:'admin',authId:'11111111-1111-4111-8111-111111111111'},baselineHash='a'.repeat(64),sourceHash='b'.repeat(64);
+const item=(id,client,done='Para fazer',owner='Danielle')=>({kind:'Atividades',row:BorealPipedriveParser.activity({ID:String(id),Assunto:'Atividade '+id,'Cleinte. ':client,'Concluído':done,'Atribuído a usuário':owner,'Data de vencimento':'2026-10-25','Data e hora de conclusão':done==='Concluído'?'2026-10-23 10:00:00':'',Nota:'Nota da planilha','Organização':'Outra classificação'})});
+const body=rows=>({format:'existing-client-activities-v1',filename:'nova.xlsx',sourceHash,baselineHash,rows});
+async function setup(){const env=environment();await applyClientActivities(env,{format:'client-activities-v1',filename:'anterior.xlsx',sourceHash:baselineHash,rows:[item(1,'Cliente certo'),item(2,'Outro cliente')]},auth);return env;}
+test('The supplied misspelled client header is authoritative and retains completion metadata',()=>{const r=item(1,'Cliente certo','Concluído').row;assert.equal(r.cliente_nome,'Cliente certo');assert.equal(r.pre_cadastro,true);assert.equal(r.data_conclusao,'2026-10-23 10:00:00');});
+test('Whitelist is the clean import intersected with live profiles; other and blank clients never create clients or users',async()=>{
+ const env=await setup();await applyClientActivities(env,{format:'client-activities-v1',sourceHash:'c'.repeat(64),rows:[item(99,'Cliente posterior')]},auth);
+ const count=()=>env.sqlite.prepare('SELECT COUNT(*) n FROM client_profiles').get().n;
+ const p=await planExistingClientActivities(env,body([item(1,'Cliente certo','Concluído'),item(3,'Cliente certo'),item(4,'Não cadastrado','Para fazer','Inexistente'),item(5,'Cliente posterior'),item(6,''),item(1,'Outro cliente')]),auth);
+ assert.deepEqual([p.counts.updated,p.counts.created,p.counts.excluded,p.counts.newClients,p.counts.inactiveConsultants],[1,1,4,0,0]);assert.equal(count(),3);
+ const before=await verifyActivityUpdate(env,sourceHash);await applyExistingClientActivities(env,body([item(1,'Cliente certo','Concluído'),item(3,'Cliente certo'),item(4,'Não cadastrado','Para fazer','Inexistente')]),auth);const after=await verifyActivityUpdate(env,sourceHash);assert.equal(after.profileDigest,before.profileDigest);assert.equal(after.localActivityDigest,before.localActivityDigest);assert.equal(after.current.activities,4);assert.equal(after.totals.completed,1);assert.equal(after.totals.pending,1);assert.equal(after.current.changedAfterImport,0);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM app_users').get().n,1);
+ const client=env.sqlite.prepare("SELECT client_id FROM import_records WHERE kind='Atividades' AND source_key='2'").get();env.sqlite.prepare('DELETE FROM client_profiles WHERE id=?').run(client.client_id);assert.equal((await planExistingClientActivities(env,body([item(2,'Outro cliente')]),auth)).counts.excluded,1);
+});
+test('Updates visible status and schedule while retaining local rich notes, owner, profile and original source; retry is inert',async()=>{
+ const env=await setup(),a=(await importedData(env,auth)).activities[0];await updateImported(env,a.importRecordId,{revision:a.revision,activity:{...a,description:'Descrição corrigida',descriptionHtml:'<p>Descrição corrigida</p>',notes:[{text:'Histórico local'}]}},auth);
+ const prior=env.sqlite.prepare('SELECT * FROM import_records WHERE id=?').get(a.importRecordId),b=body([item(1,'Cliente certo','Concluído','Outro responsável'),item(3,'Cliente certo','Para fazer','Samara Nova')]);
+ const result=await applyExistingClientActivities(env,b,auth);assert.equal(result.counts.updated,1);assert.equal(result.counts.created,1);assert.equal(result.counts.inactiveConsultants,1);
+ const updated=(await importedData(env,auth)).activities.find(r=>r.importRecordId===a.importRecordId);assert.equal(updated.completed,true);assert.equal(updated.owner,'Danielle');assert.equal(updated.descriptionHtml,'<p>Descrição corrigida</p>');assert.deepEqual(updated.notes,[{text:'Histórico local'}]);assert.equal(updated.date,'2026-10-25');
+ const saved=env.sqlite.prepare('SELECT payload,revision FROM import_records WHERE id=?').get(a.importRecordId);assert.equal(JSON.parse(saved.payload).source.hash,baselineHash);assert.equal(saved.revision,prior.revision+1);assert.equal(env.sqlite.prepare("SELECT previous_payload FROM activity_update_audit WHERE source_key='1'").get().previous_payload,prior.payload);
+ const user=env.sqlite.prepare("SELECT active,password_hash FROM app_users WHERE name='Samara Nova'").get();assert.equal(user.active,0);assert.equal(user.password_hash,null);
+ const retry=await applyExistingClientActivities(env,b,auth);assert.equal(retry.counts.ready,0);assert.equal(retry.counts.alreadyApplied,2);assert.equal(env.sqlite.prepare('SELECT revision FROM import_records WHERE id=?').get(a.importRecordId).revision,saved.revision);
+});
+test('Retained original client alias survives renaming, while ambiguous aliases are excluded',async()=>{
+ const env=await setup(),p=env.sqlite.prepare('SELECT id,payload FROM client_profiles ORDER BY rowid LIMIT 1').get(),data=JSON.parse(p.payload);data.legalName='Razão social atualizada';env.sqlite.prepare('UPDATE client_profiles SET payload=? WHERE id=?').run(JSON.stringify(data),p.id);
+ const plan=await planExistingClientActivities(env,body([item(1,'Cliente certo')]),auth);assert.equal(plan.counts.updated,1);assert.equal(plan.ready[0].next.row.cliente_nome,'Razão social atualizada');
+ const other=env.sqlite.prepare('SELECT id,payload FROM client_profiles WHERE id!=?').get(p.id),otherData=JSON.parse(other.payload);otherData.legalName='Cliente certo';env.sqlite.prepare('UPDATE client_profiles SET payload=? WHERE id=?').run(JSON.stringify(otherData),other.id);assert.equal((await planExistingClientActivities(env,body([item(1,'Cliente certo')]),auth)).counts.excluded,1);
+});
+test('Concurrent edit aborts the batch atomically, retaining the edit and no audit or new accounts',async()=>{
+ const env=await setup(),originalBatch=env.DB.batch;env.DB.batch=async statements=>{env.sqlite.prepare("UPDATE import_records SET revision=revision+1 WHERE kind='Atividades' AND source_key='1'").run();return originalBatch(statements);};
+ await assert.rejects(()=>applyExistingClientActivities(env,body([item(1,'Cliente certo','Concluído'),item(3,'Cliente certo','Para fazer','Consultor novo')]),auth),e=>e.status===409);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM activity_update_audit').get().n,0);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM app_users').get().n,1);assert.equal((await importedData(env,auth)).activities[0].completed,false);
+});
+test('Only scoped unexpired credentials and admins can refresh; wrong baseline/file never write',async()=>{
+ const env=await setup(),token='d'.repeat(64);env.BOREAL_ACTIVITY_UPDATE_TOKEN_SHA256=await digest(new TextEncoder().encode(token));env.BOREAL_ACTIVITY_UPDATE_EXPIRES_AT=new Date(Date.now()+60000).toISOString();env.BOREAL_ACTIVITY_UPDATE_SOURCE_SHA256=sourceHash;env.BOREAL_ACTIVITY_UPDATE_BASELINE_SHA256=baselineHash;
+ const call=(over={},t=token)=>existingActivityMaintenance(new Request('https://boreal.test/api/maintenance/activity-update-20261023',{method:'POST',headers:{Authorization:'Bearer '+t},body:JSON.stringify({...body([item(1,'Cliente certo')]),action:'preview',...over})}),env);
+ await assert.rejects(()=>planExistingClientActivities(env,body([]),{role:'commercial'}),e=>e.status===403);await assert.rejects(()=>call({baselineHash:'c'.repeat(64)}),e=>e.status===403);await assert.rejects(()=>call({sourceHash:'c'.repeat(64)}),e=>e.status===403);await assert.rejects(()=>call({},'e'.repeat(64)),e=>e.status===403);assert.equal((await call()).counts.updated,1);env.BOREAL_ACTIVITY_UPDATE_EXPIRES_AT=new Date(0).toISOString();await assert.rejects(()=>call(),e=>e.status===403);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM activity_update_audit').get().n,0);
+});

@@ -229,3 +229,12 @@ export const inventoryImportTrash = sqliteTable('inventory_import_trash', {
 export const inventoryImportTrashRows = sqliteTable('inventory_import_trash_rows', {
  trashId:text('trash_id').notNull().references(()=>inventoryImportTrash.id),entity:text('entity').notNull(),rowKey:text('row_key').notNull(),payload:text('payload').notNull(),
 },t=>[uniqueIndex('idx_inventory_trash_row').on(t.trashId,t.entity,t.rowKey)]);
+
+// Immutable snapshots support idempotent, auditable activity refreshes without changing clients.
+export const activityUpdateAudit = sqliteTable('activity_update_audit', {
+ id: integer('id').primaryKey({autoIncrement:true}),
+ sourceHash:text('source_hash').notNull(),sourceKey:text('source_key').notNull(),
+ baselineHash:text('baseline_hash').notNull(),clientId:text('client_id').notNull(),
+ action:text('action').notNull(),previousPayload:text('previous_payload'),previousRevision:integer('previous_revision'),
+ nextPayload:text('next_payload').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
+},t=>[uniqueIndex('idx_activity_update_source').on(t.sourceHash,t.sourceKey)]);
