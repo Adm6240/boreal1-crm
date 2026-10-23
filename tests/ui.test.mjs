@@ -140,7 +140,7 @@ test('Navigation separates CRM from order management and opens each new area',as
   await until(()=>!doc.getElementById('goalDataStatus').textContent.includes('Carregando'));
   assert.deepEqual(page.errors,[]);await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
-test('Map reflects a completed order in the delivery municipality and brand filter',async()=>{
+test('Overview keeps dispatched equipment totals and filters after removing its redundant map',async()=>{
   const env=environment(),id=crypto.randomUUID();
   const body={id,revision:0,snapshot:{project:'Projeto XM7-40',consultant:'Felipe Henrique',contact:'Eduardo',email:'',phone:'',value:100000,software:null},movement:'Locação com compras (CL200)',orderValue:100000,delivery:{recipient:'Cliente',postalCode:'30570670',street:'Rua Catumbi',number:'100',complement:'',district:'Caiçaras',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Bixolon',description:'XM7-40',quantity:150}],notes:''};
   const url='/api/client-orders?client=Cliente%20Teste&state=MG';
@@ -149,13 +149,20 @@ test('Map reflects a completed order in the delivery municipality and brand filt
   const page=await createPage(env),{doc,window}=page;
   try{
     await until(()=>doc.getElementById('kpiClients').textContent==='150');
-    assert.match(doc.getElementById('stateDetail').textContent,/150/);
+    assert.equal(doc.getElementById('brazilMap'),null);
+    assert.ok(doc.getElementById('marketMap'));
+    assert.equal(doc.getElementById('kpiStates').textContent,'1 estado com despacho');
     doc.getElementById('stateFilter').value='MG';doc.getElementById('stateFilter').dispatchEvent(new window.Event('change'));
-    await until(()=>doc.querySelector('#brazilMap [data-city="Belo Horizonte"]')?.dataset.count==='150');
-    assert.match(doc.getElementById('stateDetail').textContent,/Belo Horizonte/);
+    assert.equal(doc.getElementById('kpiClients').textContent,'150');
+    doc.getElementById('stateFilter').value='SP';doc.getElementById('stateFilter').dispatchEvent(new window.Event('change'));
+    assert.equal(doc.getElementById('kpiClients').textContent,'0');
+    doc.getElementById('stateFilter').value='MG';doc.getElementById('stateFilter').dispatchEvent(new window.Event('change'));
     doc.getElementById('brandFilter').value='Zebra';doc.getElementById('brandFilter').dispatchEvent(new window.Event('change'));
-    await until(()=>doc.querySelector('#brazilMap [data-city="Belo Horizonte"]')?.dataset.count==='0');
-    assert.equal(doc.getElementById('kpiClients').textContent,'0');assert.deepEqual(page.errors,[]);
+    assert.equal(doc.getElementById('kpiClients').textContent,'0');
+    doc.getElementById('clearFilters').click();
+    assert.equal(doc.getElementById('stateFilter').value,'Todos');
+    assert.equal(doc.getElementById('brandFilter').value,'Todas');
+    assert.equal(doc.getElementById('kpiClients').textContent,'150');assert.deepEqual(page.errors,[]);
   }finally{await page.window.BorealFlushActivities?.();page.dom.window.close();}
 });
 test('CEP fills client and order delivery addresses without replacing number or complement',async()=>{
@@ -398,9 +405,9 @@ test('A round annual goal saves even before allocation and dashboard filters use
   assert.equal(next.querySelector('#monthlyGoals .month-column:nth-child(9) .month-actual').classList.contains('met'),false);
   next.getElementById('periodFilter').value='Este mês';next.getElementById('periodFilter').dispatchEvent(new fresh.window.Event('change',{bubbles:true}));
   assert.match(next.getElementById('periodTarget').textContent,/156\.000,00/);assert.equal(next.getElementById('goalsPeriodLabel').textContent,'Acompanhamento mensal');
-  next.getElementById('clearFilters').click();await until(()=>next.getElementById('periodTarget').textContent.includes('433.333,33')&&next.querySelector('#brazilMap .coverage-scale'));
+  next.getElementById('clearFilters').click();await until(()=>next.getElementById('periodTarget').textContent.includes('433.333,33')&&next.getElementById('kpiClients').textContent!=='—');
   assert.match(next.getElementById('goalAnnual').textContent,/5\.200\.000/);
-  await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando')&&next.querySelector('#brazilMap .coverage-scale'));assert.deepEqual(fresh.errors,[]);fresh.dom.window.close();await page.window.BorealFlushActivities?.();page.dom.window.close();
+  await until(()=>!next.getElementById('historyEmailStatus').textContent.includes('Carregando')&&next.getElementById('kpiClients').textContent!=='—');assert.deepEqual(fresh.errors,[]);fresh.dom.window.close();await page.window.BorealFlushActivities?.();page.dom.window.close();
 });
 
 test('Gerar pedido replaces Ganho/Perdido, autofills the project, saves delivery/items and reopens across page reloads',async()=>{
