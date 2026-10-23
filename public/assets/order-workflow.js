@@ -53,15 +53,13 @@
     const active=orders.filter(order=>order.status!=='cancelled').length,cancelled=orders.length-active;el('stockStatus').textContent=`${active} pedido(s) em acompanhamento · ${cancelled} cancelado(s)`;
     for(const area of areas)setListMode(area,listMode[area]);
   }
-  let refreshActive=0;
-  async function refresh(options={}){
-    if(options.background&&refreshActive)return false;refreshActive++;
+  async function refresh(){
     const version=++loadVersion;
     try{
       const response=await fetch('/api/orders/workflow',{credentials:'same-origin'});if(!response.ok)throw new Error();
-      const data=await response.json();if(version!==loadVersion||!window.document)return false;
-      if(options.background&&!window.BorealSyncSafe?.())return false;orders=data.orders;render();return true;
-    }catch(error){if(options.background)throw error;if(version!==loadVersion||!window.document)return;orders=[];render();for(const area of areas)el(area+'Status').textContent='Não foi possível carregar os pedidos. Abra esta área novamente para tentar.';}finally{refreshActive--;}
+      const data=await response.json();if(version!==loadVersion||!window.document)return;
+      orders=data.orders;render();
+    }catch{if(version!==loadVersion||!window.document)return;orders=[];render();for(const area of areas)el(area+'Status').textContent='Não foi possível carregar os pedidos. Abra esta área novamente para tentar.';}
   }
   function stepFor(order,area){
     if(order.status==='cancelled'||!window.BorealAuth?.canWorkflow(area))return null;
@@ -160,5 +158,7 @@
   });
   async function refreshCancelledCommercial(data){if(!['admin','coordinator','commercial'].includes(window.BorealAuth?.user?.role))return;await Promise.allSettled([window.BorealGoals?.refresh(),window.BorealReloadImported?.()]);if(!window.document)return;const order=data.order;if(data.project)window.BorealProjectStages?.apply(order.snapshot.client,order.snapshot.state,order.snapshot.project,data.project.stage,data.project.value);if(window.currentClientHistoryRecord)window.BorealHistory?.render(window.currentClientHistoryRecord);}
   document.addEventListener('boreal:view',event=>{if(areas.has(event.detail))refresh();});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&document.querySelector('.order-area.active'))refresh();});
+  setInterval(()=>{if(window.document&&document.visibilityState==='visible'&&document.querySelector('.order-area.active')&&!saving)refresh();},10000);
   window.BorealOrderFlow={refresh,setListMode};
 })();

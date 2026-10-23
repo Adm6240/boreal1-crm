@@ -225,6 +225,13 @@
       "when": 1792773921596,
       "tag": "0031_even_jane_foster",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1792776140634,
+      "tag": "0032_tiresome_firestar",
+      "breakpoints": true
     }
   ]
 }

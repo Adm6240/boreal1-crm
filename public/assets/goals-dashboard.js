@@ -13,7 +13,7 @@ const allGoalOwners=()=>[...new Set([...Object.keys(salesGoals.annual),...Object
 const escapeGoal=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 function syncGoalOwnerFilter(){const select=document.getElementById('ownerFilter'),selected=select.value,names=allGoalOwners();names.forEach(owner=>{if(![...select.options].some(option=>option.value===owner))select.add(new Option(owner,owner))});[...select.options].filter(option=>option.value!=='Todos os consultores'&&!names.includes(option.value)).forEach(option=>option.remove());select.value=[...select.options].some(option=>option.value===selected)?selected:'Todos os consultores'}
 function goalOwners(){const selected=document.getElementById('ownerFilter').value;return selected==='Todos os consultores'?allGoalOwners():[selected]}
-async function refreshGoalActuals(options={}){
+async function refreshGoalActuals(){
   await window.BorealAuth.ready;if(!['admin','coordinator','commercial'].includes(window.BorealAuth.user.role))return;
   const version=++goalLoadVersion,year=salesGoals.year,status=document.getElementById('goalDataStatus'),retry=document.getElementById('retryGoalActuals');
   status.textContent='Carregando vendas anteriores e pedidos…';retry.hidden=true;
@@ -21,8 +21,8 @@ async function refreshGoalActuals(options={}){
     const response=await fetch(`/api/goals/actuals?year=${encodeURIComponent(year)}`,{credentials:'same-origin'});
     if(!response.ok)throw new Error('Não foi possível consultar os pedidos.');
     const data=await response.json();if(version!==goalLoadVersion || year!==salesGoals.year)return;
-    if(options.background&&!window.BorealSyncSafe?.())return false;salesGoals.monthly=data.monthly;salesGoals.companyMonthly=data.companyMonthly||null;renderGoals();status.textContent=`${data.historicalMonthCount||0} valores mensais homologados + ${data.orderCount} ${data.orderCount===1?'pedido':'pedidos'} gerados · vendas e locações`;retry.hidden=true;
-  }catch(error){if(options.background)throw error;if(version!==goalLoadVersion)return;salesGoals.monthly={};renderGoals();status.textContent='Não foi possível carregar os pedidos. Os valores realizados estão indisponíveis.';retry.hidden=false;}
+    salesGoals.monthly=data.monthly;salesGoals.companyMonthly=data.companyMonthly||null;renderGoals();status.textContent=`${data.historicalMonthCount||0} valores mensais homologados + ${data.orderCount} ${data.orderCount===1?'pedido':'pedidos'} gerados · vendas e locações`;retry.hidden=true;
+  }catch{if(version!==goalLoadVersion)return;salesGoals.monthly={};renderGoals();status.textContent='Não foi possível carregar os pedidos. Os valores realizados estão indisponíveis.';retry.hidden=false;}
 }
 function renderBonus(companyActual){const percent=salesGoals.generalTarget?companyActual/salesGoals.generalTarget*100:0,superValue=salesGoals.generalTarget*salesGoals.superPercent/100,status=document.getElementById('bonusStatus'),detail=document.getElementById('bonusStatusDetail');document.getElementById('bonusGeneralValue').textContent=goalMoney(salesGoals.generalTarget);document.getElementById('bonusSuperValue').textContent=goalMoney(superValue);document.getElementById('bonusGeneralRule').textContent=salaryRule(salesGoals.generalBonusPercent);document.getElementById('bonusSuperRule').textContent=salaryRule(salesGoals.superBonusPercent);document.getElementById('generalMarker').style.left=100/salesGoals.superPercent*100+'%';document.getElementById('superMarker').style.left='100%';document.getElementById('generalMarker').querySelector('b').textContent='100%';document.getElementById('superMarker').querySelector('b').textContent=salesGoals.superPercent+'%';document.getElementById('generalMarker').querySelector('small').textContent=(salesGoals.generalBonusPercent/100).toLocaleString('pt-BR',{maximumFractionDigits:1})+' salário';document.getElementById('superMarker').querySelector('small').textContent=(salesGoals.superBonusPercent/100).toLocaleString('pt-BR',{maximumFractionDigits:1})+' salários';document.getElementById('bonusProgress').style.width=Math.min(percent/salesGoals.superPercent*100,100)+'%';if(percent>=salesGoals.superPercent){status.textContent='Supermeta atingida';detail.textContent='Toda a empresa recebe '+salesGoals.superBonusPercent+'% do salário-base: '+(salesGoals.superBonusPercent/100).toLocaleString('pt-BR',{maximumFractionDigits:1})+' salários.'}else if(percent>=100){status.textContent='Meta geral atingida';detail.textContent='Toda a empresa recebe '+salesGoals.generalBonusPercent+'% do salário-base: '+(salesGoals.generalBonusPercent/100).toLocaleString('pt-BR',{maximumFractionDigits:1})+' salário.'}else{status.textContent='Meta ainda não atingida';detail.textContent='Faltam '+goalMoney(Math.max(salesGoals.generalTarget-companyActual,0))+' para liberar a primeira faixa de bônus.'}}
 function renderGoals(){
@@ -82,11 +82,7 @@ window.BorealGoalsReady=window.BorealAuth.ready.then(async user=>{
  renderGoals();await refreshGoalActuals();if(typeof populateGoalSettings==='function'&&['admin','coordinator'].includes(user.role))populateGoalSettings();
  }catch(error){document.getElementById('goalDataStatus').textContent='Não foi possível carregar as metas. Atualize a página para tentar novamente.';}
 });
-window.BorealGoals={refresh:refreshGoalActuals,sync:async(options={})=>{
- const r=await fetch('/api/goals/config',{cache:'no-store'});if(!r.ok)throw Error('Metas indisponíveis');const data=await r.json();
- if(options.background&&!window.BorealSyncSafe?.())return false;
- Object.assign(salesGoals,data.settings);return refreshGoalActuals(options);
-}};
+window.BorealGoals={refresh:refreshGoalActuals};
 document.getElementById('retryGoalActuals').addEventListener('click',refreshGoalActuals);
 document.querySelectorAll('[data-goal-target]').forEach(button=>button.addEventListener('click',()=>{goalTargetMode=button.dataset.goalTarget;try{localStorage.setItem('boreal-goal-target-view-v1',goalTargetMode)}catch{}renderGoals()}));
 document.getElementById('ownerFilter').addEventListener('change',renderGoals);document.getElementById('clearFilters').addEventListener('click',()=>setTimeout(renderGoals));

@@ -119,12 +119,12 @@
     const profile=profiles.find(p=>p.id===select.dataset.classifyProfile);if(!profile)return;const previous=profile.segment||'',classification=select.value;select.disabled=true;select.classList.add('saving');
     try{const data=await api(`/api/clients/${profile.id}/classification`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:profile.revision,classification})});const updated=data.client,index=profiles.findIndex(item=>item.id===updated.id);if(index>=0)profiles[index]=updated;syncIdentity(profile.legalName,profile.state,updated);render(el('clientSearch').value);document.dispatchEvent(new CustomEvent('boreal:clients-updated'));toast(`${updated.legalName}: ${classification||'sem classificação'}.`);}catch(error){select.value=previous;select.disabled=false;select.classList.remove('saving');toast(error.message);}
   }
-  async function load(options={}){const version=++loadVersion;listStatus.hidden=false;listStatus.textContent='Carregando cadastros…';try{const data=await api('/api/clients');if(version!==loadVersion||options.background&&!window.BorealSyncSafe?.())return false;profiles=data.clients;let activitiesChanged=false;const indexLookup=identityIndex();
+  async function load(){const version=++loadVersion;listStatus.hidden=false;listStatus.textContent='Carregando cadastros…';try{const data=await api('/api/clients');if(version!==loadVersion)return false;profiles=data.clients;let activitiesChanged=false;const indexLookup=identityIndex();
     for(let index=0;index<profiles.length;index++){
       const p=profiles[index];activitiesChanged=syncIdentity(p.origin?.name||p.legalName,p.origin?.state||p.state,p,true,indexLookup)||activitiesChanged;
-      if(!options.background&&index%100===99){await new Promise(resolve=>setTimeout(resolve,0));if(version!==loadVersion)return false;}
+      if(index%100===99){await new Promise(resolve=>setTimeout(resolve,0));if(version!==loadVersion)return false;}
     }
-    if(activitiesChanged){if(!options.background)persistActivities();renderActivities();}
+    if(activitiesChanged){persistActivities();renderActivities();}
     if(!globalThis.document?.getElementById('kanban'))return false;window.BorealSyncPipeline?.(activityRecords);renderKanban();renderDashboard();window.BorealLinkActivityClients?.();render(el('clientSearch').value);listStatus.hidden=true;return true;}catch(error){if(version!==loadVersion||!globalThis.document?.getElementById('clientListStatus'))return false;listStatus.hidden=false;listStatus.textContent=`${error.message} `;const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=load;listStatus.appendChild(retry);return false;}}
   function show(message,error=false){status.textContent=message;status.classList.toggle('error',error);}
   function setBusy(state){busy=state;fields.disabled=state;el('saveProfile').disabled=state;el('closeProfile').disabled=state;el('cancelProfile').disabled=state;form.setAttribute('aria-busy',String(state));}

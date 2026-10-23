@@ -238,7 +238,3 @@ export const activityUpdateAudit = sqliteTable('activity_update_audit', {
  action:text('action').notNull(),previousPayload:text('previous_payload'),previousRevision:integer('previous_revision'),
  nextPayload:text('next_payload').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
 },t=>[uniqueIndex('idx_activity_update_source').on(t.sourceHash,t.sourceKey)]);
-
-export const liveSyncVersions = sqliteTable('live_sync_versions', {
- id:text('id').primaryKey(),revision:integer('revision').notNull().default(0),
-});

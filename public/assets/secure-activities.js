@@ -23,16 +23,6 @@
  window.BorealPersistLocal=records=>{if(testing)localStorage.setItem(legacyKey,JSON.stringify(records));persist(records);};
  window.BorealFlushActivities=async()=>{await queue;if(pending){if(failure)throw failure;throw new Error('Há atividades não salvas. Aguarde antes de sair.');}};
  window.BorealClearActivities=()=>{const user=BorealAuth.user;if(user)sessionStorage.removeItem(key(user));activityRecords=[];window.BorealClients?.clear?.();refresh();};
- window.BorealLocalActivitiesBusy=()=>!loaded||!!pending||!!failure;
- window.BorealReloadPersonalActivities=async()=>{
-  if(!loaded||pending||failure||!window.BorealSyncSafe?.())return false;
-  const data=await api('GET');if(pending||failure||!window.BorealSyncSafe?.())return false;
-  if(data.revision===revision&&data.epoch===epoch)return true;
-  const nextKey=await crypto.subtle.importKey('raw',Uint8Array.from(data.cacheKey.match(/../g),x=>parseInt(x,16)),{name:'AES-GCM'},false,['encrypt','decrypt']);
-  if(pending||failure||!window.BorealSyncSafe?.())return false;
-  revision=data.revision;epoch=data.epoch||null;cacheKey=nextKey;
-  activityRecords=activityRecords.filter(r=>r.importRecordId).concat(data.records);refresh();return true;
- };
  window.BorealActivitiesReady=BorealAuth.ready.then(async user=>{
   if(!['admin','coordinator','commercial'].includes(user.role)){loaded=true;activityRecords=[];refresh();return;}
   try{
