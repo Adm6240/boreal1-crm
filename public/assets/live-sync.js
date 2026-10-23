@@ -10,6 +10,7 @@
   if(document.querySelector('#activityEditor.open,#activityDetail.open,dialog[open]'))return false;
   if([...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].some(visible))return false;
   if(document.querySelector('.inv-note-editor.editing,.inventory-note-editor.editing'))return false;
+  if([...document.querySelectorAll('[data-serial-refill] select')].some(select=>select.value))return false;
   if(currentView()==='stock'&&window.BorealInventory?.currentSection()==='entry')return false;
   return !document.activeElement?.matches('textarea,[contenteditable="true"]');
  }
