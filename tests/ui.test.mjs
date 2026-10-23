@@ -21,6 +21,48 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   return {dom,window,errors,doc:window.document};
 }
 
+test('Imported activity without a project uses its subject in editing and orders and persists the automatic choice across reloads',async()=>{
+ const env=environment(),subject='FUP 2026- Projeto Troca dos Coletores';const {applyImport}=await import('../server/imports.mjs');
+ await applyImport(env,{filename:'atividades.xlsx',rows:[{kind:'Clientes',row:{importar:'SIM',cliente_id:'CERTEL',nome:'Certel',estado:'SC',consultor_destino:'Danielle'}},{kind:'Atividades',row:{importar:'SIM',atividade_id:'CERTEL-FUP',cliente_id:'CERTEL',assunto:subject,negocio_titulo:'',consultor_destino:'Danielle',concluida:'NÃO',data_vencimento:'2026-10-23',hora_vencimento:'09:00',nota:'Histórico original da atividade'}}]},{role:'admin',authId:'fixture'});
+ const row=env.sqlite.prepare("SELECT id,client_id FROM import_records WHERE kind='Atividades'").get(),activityId=8000000000000+row.id;
+ const persisted=()=>JSON.parse(env.sqlite.prepare('SELECT payload FROM import_records WHERE id=?').get(row.id).payload);
+ for(let pass=0;pass<2;pass++){
+  const page=await createPage(env),{doc,window}=page;
+  try{
+   doc.querySelector('[data-view="activities"]').click();doc.querySelector(`[data-open-activity="${activityId}"]`).click();
+   doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
+   assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,subject);doc.getElementById('cancelClientOrder').click();
+   doc.querySelector(`[data-edit-focus="${activityId}"]`).click();assert.equal(doc.getElementById('activityProject').value,subject);
+   const nextSubject=pass?subject+' 2027':subject;
+   doc.getElementById('activitySubject').value=nextSubject;doc.getElementById('activitySubject').dispatchEvent(new window.Event('input',{bubbles:true}));assert.equal(doc.getElementById('activityProject').value,nextSubject);
+   doc.getElementById('activityDescription').textContent='Histórico original da atividade\nAtualização sem copiar o projeto';
+   assert.equal(doc.getElementById('activityEditorForm').checkValidity(),true);doc.querySelector('#activityEditorForm [type="submit"]').click();
+   await until(()=>persisted().activity?.project===nextSubject);
+   assert.equal(persisted().activity.projectFromSubject,true);assert.equal(persisted().row.nota,'Histórico original da atividade');assert.equal(persisted().owner,'Danielle');
+   assert.equal(env.sqlite.prepare("SELECT COUNT(*) AS n FROM import_records WHERE kind='Atividades'").get().n,1);assert.equal(env.sqlite.prepare('SELECT client_id FROM import_records WHERE id=?').get(row.id).client_id,row.client_id);assert.deepEqual(page.errors,[]);
+  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+ }
+});
+
+test('New activities follow the subject automatically, preserve a chosen project and save an empty project without a validation blocker',async()=>{
+ const page=await createPage(environment()),{doc,window}=page;
+ const enter=(id,value)=>{doc.getElementById(id).value=value;doc.getElementById(id).dispatchEvent(new window.Event('input',{bubbles:true}));};
+ try{
+  doc.querySelector('[data-view="activities"]').click();doc.getElementById('newActivityBtn').click();
+  enter('activitySubject','  Cotação XM7-40  ');assert.equal(doc.getElementById('activityProject').value,'Cotação XM7-40');
+  enter('activitySubject','Cotação 10 XM7-40');assert.equal(doc.getElementById('activityProject').value,'Cotação 10 XM7-40');
+  enter('activityProject','Projeto do cliente');enter('activitySubject','Retornar proposta');assert.equal(doc.getElementById('activityProject').value,'Projeto do cliente');
+  enter('activityClient','Cliente do projeto automático');doc.getElementById('activityEditorForm').requestSubmit();
+  let saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(record=>record.client==='Cliente do projeto automático');assert.equal(saved.project,'Projeto do cliente');assert.equal(saved.projectFromSubject,false);
+  doc.querySelector(`[data-open-activity="${saved.id}"]`).click();doc.querySelector(`[data-edit-focus="${saved.id}"]`).click();enter('activitySubject','Retornar proposta ajustada');assert.equal(doc.getElementById('activityProject').value,'Projeto do cliente');
+  enter('activityProject','');assert.equal(doc.getElementById('activityEditorForm').checkValidity(),true);doc.getElementById('activityEditorForm').requestSubmit();
+  saved=JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(record=>record.id===saved.id);assert.equal(saved.project,'Retornar proposta ajustada');assert.equal(saved.projectFromSubject,true);
+  doc.getElementById('detailNewActivity').click();enter('activitySubject','Próximo contato');assert.equal(doc.getElementById('activityProject').value,'Retornar proposta ajustada');doc.getElementById('cancelActivityEditor').click();
+  doc.getElementById('newActivityBtn').click();doc.getElementById('activitySubject').value='Assunto preenchido antes de salvar';enter('activityClient','Outro cliente automático');doc.getElementById('activityEditorForm').requestSubmit();
+  const fallback=JSON.parse(window.localStorage.getItem('boreal-activities-v1')).find(record=>record.client==='Outro cliente automático');assert.equal(fallback.project,'Assunto preenchido antes de salvar');assert.equal(fallback.projectFromSubject,true);assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
+
 test('Completing an activity offers a clean follow-up for the same client and project, controlled by administrator settings',async()=>{
  const env=environment(),original={id:91234,subject:'Contato inicial',client:'Cliente Follow-up',clientProfileId:null,project:'Projeto XM7-40',projectExplicit:true,state:'MG',owner:'Danielle',stage:'Projeto',value:0,priority:'Normal',type:'Reunião',date:'2026-10-19',time:'10:00',endTime:'10:30',contact:'Ana',email:'ana@example.test',phone:'31999999999',organization:'Concessionária',notes:[{text:'Histórico anterior'}],description:'Histórico anterior',completed:false};
  const page=await createPage(env,{'boreal-activities-v1':JSON.stringify([original])}),{doc,window}=page;
@@ -254,7 +296,7 @@ test('Client detail keeps several projects together and filters today, tomorrow 
   doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();
   doc.getElementById('detailNewActivity').click();
   assert.equal(doc.getElementById('activityClient').value,'Arte de Limpar Ltda');
-  assert.equal(doc.getElementById('activityProject').value,'');
+  assert.equal(doc.getElementById('activityProject').value,'Locação 02 DT-40');
   assert.ok([...doc.querySelectorAll('#clientProjectOptions option')].some(option=>option.value==='Locação 02 DT-40'));
   doc.getElementById('activitySubject').value='Apresentar outro equipamento';
   doc.getElementById('activityProject').value='Novo projeto 02';
@@ -291,7 +333,7 @@ test('Gerar pedido separates active projects whose activities inherited the same
   doc.querySelector('[data-edit-focus="1"]').click();doc.getElementById('activitySubject').value='Projeto XM7-40';doc.getElementById('activityProject').value='Projeto XM7-40';
   doc.querySelector('#activityEditorForm button[type="submit"]').click();
   doc.getElementById('detailNewActivity').click();doc.getElementById('activitySubject').value='Projeto 100 XM7-40 - Rio de Janeiro';
-  assert.equal(doc.getElementById('activityProject').value,'');doc.getElementById('activityProject').value='Projeto 100 XM7-40 - Rio de Janeiro';
+  assert.equal(doc.getElementById('activityProject').value,'Projeto XM7-40');doc.getElementById('activityProject').value='Projeto 100 XM7-40 - Rio de Janeiro';
   doc.querySelector('#activityEditorForm button[type="submit"]').click();
   doc.getElementById('generateOrderBtn').click();await until(()=>!doc.getElementById('orderFields').disabled);
   assert.equal(doc.getElementById('orderProject').selectedOptions[0].textContent,'Projeto 100 XM7-40 - Rio de Janeiro');

@@ -76,8 +76,8 @@
     const records=[record,...(typeof activityRecords==='undefined'?[]:activityRecords.filter(r=>sameClient(r,record))),...(typeof deals==='undefined'?[]:deals.filter(r=>sameClient(r,record)))];
     const found=new Map();
     for(const r of records){
-      if(!r.project || r.project==='Histórico do cliente')continue;
       const candidate={...r,project:projectForRecord(r)};
+      if(!candidate.project || r.project==='Histórico do cliente')continue;
       const k=normalize(candidate.project);if(!found.has(k))found.set(k,candidate);
     }
     for(const order of orders){const k=normalize(order.snapshot.project);if(!found.has(k))found.set(k,{...order.snapshot,owner:order.snapshot.consultant});}

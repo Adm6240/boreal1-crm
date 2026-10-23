@@ -8,6 +8,18 @@ const row=(kind,line,data)=>({kind,line,row:{importar:'SIM',consultor_destino:'D
 const client=row('Clientes',2,{cliente_id:'CLI-1',nome:'Cliente importado'});
 const contact=row('Contatos',2,{contato_id:'CON-1',cliente_id:'CLI-1',nome:'Contato',email:'contato@example.test'});
 const activity=row('Atividades',2,{atividade_id:'ATI-1',cliente_id:'CLI-1',assunto:'Retorno',concluida:'NÃO',data_vencimento:'2026-10-02',nota:'Descrição'});
+test('Imported activity updates derive a missing project from the subject and retain explicit choices with revision checks',async()=>{
+ const env=environment();await applyImport(env,{rows:[client,activity]},admin);let a=(await importedData(env,admin)).activities[0];
+ const sourceId=a.importRecordId,clientId=a.clientProfileId;
+ await updateImported(env,sourceId,{revision:a.revision,activity:{...a,project:'',subject:'FUP 2026- Projeto Troca dos Coletores'}},admin);
+ a=(await importedData(env,admin)).activities[0];assert.equal(a.project,a.subject);assert.equal(a.projectFromSubject,true);assert.equal(a.projectExplicit,true);assert.equal(a.clientProfileId,clientId);
+ await updateImported(env,sourceId,{revision:a.revision,activity:{...a,subject:'Cotação atualizada',project:'Cotação atualizada',projectFromSubject:true}},admin);
+ a=(await importedData(env,admin)).activities[0];assert.equal(a.project,'Cotação atualizada');assert.equal(a.projectFromSubject,true);
+ await updateImported(env,sourceId,{revision:a.revision,activity:{...a,subject:'Retornar proposta',project:'Projeto já escolhido',projectFromSubject:false}},admin);
+ const saved=(await importedData(env,admin)).activities[0];assert.equal(saved.project,'Projeto já escolhido');assert.equal(saved.projectFromSubject,false);assert.equal(saved.clientProfileId,clientId);assert.equal(saved.importRecordId,sourceId);
+ await assert.rejects(updateImported(env,sourceId,{revision:a.revision,activity:a},admin),e=>e.status===409);assert.equal(env.sqlite.prepare("SELECT COUNT(*) AS n FROM import_records WHERE kind='Atividades'").get().n,1);
+});
+
 test('imports require administrator including preview',async()=>{await assert.rejects(planImport(environment(),{rows:[client]},{role:'commercial'}),e=>e.status===403);});
 test('preview is read only, reports unresolved clients and owners',async()=>{const env=environment();const p=await planImport(env,{rows:[client,activity,row('Atividades',3,{atividade_id:'ATI-2',cliente_id:'missing',assunto:'Pendente'}),row('Clientes',3,{cliente_id:'CLI-2',nome:'Outro',consultor_destino:'Inexistente'})]},admin);assert.equal(p.counts.ready,2);assert.equal(p.counts.issues,2);assert.equal(env.sqlite.prepare('SELECT count(*) AS n FROM client_profiles').get().n,0);});
 test('imports link contacts and activities, preserve missing fiscal data and ignore duplicates',async()=>{const env=environment();const body={filename:'base.xlsx',rows:[activity,contact,client]};const p=await applyImport(env,body,admin);assert.equal(p.counts.ready,3);const profiles=await listProfiles(env);assert.equal(profiles.length,1);assert.equal(profiles[0].cnpj,'');assert.equal(profiles[0].state,'');assert.equal(profiles[0].commercial.name,'Contato');const d=await importedData(env,admin);assert.equal(d.activities.length,1);assert.equal(d.activities[0].clientProfileId,profiles[0].id);assert.equal(d.activities[0].email,'contato@example.test');const again=await applyImport(env,body,admin);assert.equal(again.counts.ready,0);assert.equal(again.counts.duplicates,3);});
