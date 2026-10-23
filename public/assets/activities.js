@@ -187,7 +187,8 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'){if(document
 
 const importedActivitySnapshots=new Map();
 window.BorealAcceptImportedActivityState=record=>{if(record?.importRecordId)importedActivitySnapshots.set(record.importRecordId,JSON.stringify(record));};
-let importedSaveQueue=Promise.resolve();
+let importedSaveQueue=Promise.resolve(),importedPending=0;
+window.BorealImportedBusy=()=>importedPending>0;
 window.BorealApplyImportedActivities=(records,projects=[])=>{
  records=records.map(window.BorealActivityIdentity.resolve);projects=projects.map(window.BorealActivityIdentity.resolve);
  const orders=projects.filter(project=>String(project.id).startsWith('order-'));for(const record of records){const order=orders.find(project=>normalizeOwnerValue(project.client)===normalizeOwnerValue(record.client)&&project.state===record.state&&normalizeOwnerValue(project.project)===normalizeOwnerValue(activityProjectName(record)));if(order){record.value=order.value;record.stage=order.stage;}}
@@ -202,10 +203,10 @@ persistActivities=function(){
  for(const record of activityRecords.filter(r=>r.importRecordId)){
   const key=record.importRecordId,snapshot=JSON.stringify(record);if(importedActivitySnapshots.get(key)===snapshot)continue;
   importedActivitySnapshots.set(key,snapshot);
-  const activity=structuredClone(record);
-  importedSaveQueue=importedSaveQueue.then(async()=>{const current=activityRecords.find(r=>r.importRecordId===key);if(!current)return;
+  const activity=structuredClone(record);importedPending++;
+  importedSaveQueue=importedSaveQueue.catch(()=>{}).then(async()=>{const current=activityRecords.find(r=>r.importRecordId===key);if(!current)return;
    try{const result=await window.BorealImportApi(`/api/imports/activities/${key}`,{activity,revision:current.revision},'PUT');current.revision=result.revision;importedActivitySnapshots.set(key,JSON.stringify(current));}
    catch(error){toast('Não foi possível salvar a atividade importada: '+error.message);await window.BorealReloadImported?.();}
-  });
+  }).finally(()=>{importedPending--;});
  }
 };

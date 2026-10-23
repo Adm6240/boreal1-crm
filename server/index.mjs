@@ -1,3 +1,4 @@
+import {liveSyncState} from './live-sync.mjs';
 import {existingActivityMaintenance} from './activity-update-import.mjs';
 import {removeRequestedInventoryEntry} from './inventory-entry-removal-20261021.mjs';
 import {importConsultants,fileImportMaintenance} from './activity-file-import.mjs';
@@ -86,6 +87,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:auth});
   const inventoryReset=url.pathname==='/api/inventory/reset'&&request.method==='POST';
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
+  if(url.pathname==='/api/sync' && request.method==='GET')return json(await liveSyncState(env,auth));
   if(url.pathname==='/api/crm-reset')return json(await resetApi(request,env,auth));
   if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
   const accessMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/access$/);
