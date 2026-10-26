@@ -45,3 +45,11 @@ test('Accessory-only order goes straight to dispatch; insufficient stock rolls b
  assert.equal((await move(env,o.id,dispatch)).status,409);
  const edited=await post(env,'/api/client-orders?client=Cliente%20Estoque&state=MG',{...o.p,revision:5,notes:'Alterado'});assert.equal(edited.status,409);
 });
+test('Editing catalog preserves identity, balance and movements; stale edits and unauthorized roles fail',async()=>{
+ const env=environment(),id=await item(env,'Impressora antiga',7),before=env.sqlite.prepare('SELECT * FROM inventory_items WHERE id=?').get(id),original={sku:before.sku,name:before.name,manufacturer:before.manufacturer,minimum:before.minimum},payload={sku:'XM740',name:'Impressora XM7-40',manufacturer:'Bixolon',minimum:3,original};
+ const response=await post(env,'/api/inventory/items/'+id,payload,'PATCH');assert.equal(response.status,200,await response.clone().text());
+ const after=env.sqlite.prepare('SELECT * FROM inventory_items WHERE id=?').get(id);assert.equal(after.name,payload.name);assert.equal(after.manufacturer,'Bixolon');assert.equal(after.balance,7);assert.equal(after.id,before.id);assert.equal(after.kind,before.kind);assert.equal(after.condition,before.condition);assert.equal(env.sqlite.prepare('SELECT count(*) n FROM inventory_movements WHERE item_id=?').get(id).n,1);
+ assert.equal((await post(env,'/api/inventory/items/'+id,payload,'PATCH')).status,409);
+ const other=await item(env,'Outro');const fresh={...payload,original:{sku:after.sku,name:after.name,manufacturer:after.manufacturer,minimum:after.minimum}};assert.equal((await post(env,'/api/inventory/items/'+id,{...fresh,sku:'OUTRO'},'PATCH')).status,409);
+ env.sqlite.prepare("UPDATE app_users SET role='commercial'").run();assert.equal((await post(env,'/api/inventory/items/'+other,payload,'PATCH')).status,403);
+});
