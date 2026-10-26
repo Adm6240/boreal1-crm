@@ -1,3 +1,4 @@
+import {sharedActivities} from './shared-activities.mjs';
 import {crmEpoch,checkCrmEpoch} from './crm-reset.mjs';
 import {UserError,limitedBody} from './email.mjs';
 export const identityKey=value=>String(value||'').normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
@@ -15,6 +16,7 @@ export async function allowedClients(env,actor){
  for(const row of imports){if(name&&identityKey(row.owner)===name)ids.add(row.client_id);}
  const orders=(await env.DB.prepare("SELECT client_id,json_extract(payload,'$.snapshot.consultant') AS consultant FROM client_orders").all()).results||[];
  for(const row of orders){if(name&&identityKey(row.consultant)===name)ids.add(row.client_id);}
+ for(const record of await sharedActivities(env,actor))if(record.clientProfileId)ids.add(record.clientProfileId);
  return ids;
 }
 export async function requireClient(env,actor,id){if(actor.role==='commercial'&&!(await allowedClients(env,actor)).has(id)){await audit(env,actor,'client_access_denied',id);throw new UserError('Você não tem acesso à carteira deste cliente.',403);}}

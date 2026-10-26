@@ -1,3 +1,4 @@
+import {updateSharedActivity} from './shared-activities.mjs';
 import {clientNotesApi,planNotesImport,applyNotesImport,notesImportMaintenance} from './client-notes.mjs';
 import {contactImportMaintenance} from './contact-file-import.mjs';
 import {existingActivityMaintenance} from './activity-update-import.mjs';
@@ -92,6 +93,8 @@ async function api(request,env,url){
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
   if(url.pathname==='/api/crm-reset')return json(await resetApi(request,env,auth));
   if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
+  const sharedActivityMatch=url.pathname.match(/^\/api\/shared-activities\/([a-f0-9-]{36})\/(-?\d+)$/);
+  if(sharedActivityMatch)return json(await updateSharedActivity(request,env,auth,sharedActivityMatch[1],Number(sharedActivityMatch[2])));
   const notesClient=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/notes$/);
   if(notesClient)return json(await clientNotesApi(request,env,auth,notesClient[1]));
   if(['/api/imports/notes/preview','/api/imports/notes/apply'].includes(url.pathname)){

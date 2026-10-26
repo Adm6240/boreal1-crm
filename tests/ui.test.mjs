@@ -1224,3 +1224,18 @@ test('Account consultant remains separate from consultants on different customer
   assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM client_profiles WHERE id=?').get(client.id).payload).consultant,'Nicholas');assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM import_records WHERE id=?').get(other.importRecordId).payload).owner,'Nicholas');assert.deepEqual(page.errors,[]);
  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
+test('My activities includes imported and delegated work on another consultants account and persists completion after reload',async()=>{
+ const {env}=await noteFixture(),uid='88888888-8888-4888-8888-888888888888',token='assigned-mural';env.sqlite.prepare("INSERT INTO app_users (id,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,'Consultor A','commercial','Consultor A','fixture',0,1,'fixture','date','date')").run(uid,'consultora@example.test');env.sqlite.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(token).digest('hex'),uid,Date.now()+60000);
+ const client=env.sqlite.prepare("SELECT id FROM client_profiles WHERE json_extract(payload,'$.legalName')='Cebi'").get();env.sqlite.prepare("UPDATE client_profiles SET payload=json_set(payload,'$.consultant','Outro consultor') WHERE id=?").run(client.id);env.sqlite.prepare("UPDATE import_records SET payload=json_set(payload,'$.owner','Consultor A') WHERE client_id=? AND kind='Atividades'").run(client.id);
+ const local={id:5678,subject:'Delegada para mim',client:'Cebi',clientProfileId:client.id,state:'',project:'Projeto delegado',projectExplicit:true,owner:'Consultor A',priority:'Normal',date:'2026-10-26',time:'09:00',endTime:'09:30',type:'Tarefa',completed:false,description:'Observação da tarefa',notes:[]};
+ const response=await worker.fetch(request('/api/activities',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,records:[local]})}),env);assert.equal(response.status,200);
+ for(let pass=0;pass<2;pass++){
+  const page=await createPage(env,{},token,'boreal.example'),{doc,window}=page;
+  try{
+   doc.querySelector('[data-view="activities"]').click();doc.getElementById('myActivitiesButton').click();await until(()=>!doc.getElementById('myActivitiesButton').disabled);assert.equal(doc.getElementById('activityOwnerFilter').value,'Consultor A');let rows=[...doc.querySelectorAll('#taskRows .activity-table-row')];assert.equal(rows.length,pass?1:2);assert.ok(rows.every(r=>r.textContent.includes('Consultor A')));assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM client_profiles WHERE id=?').get(client.id).payload).consultant,'Outro consultor');
+   if(!pass){const row=rows.find(r=>r.textContent.includes('Delegada para mim'));assert.ok(row);row.querySelector('[data-open-activity]').click();assert.equal(doc.getElementById('detailOwnerName').textContent,'Outro consultor');doc.querySelector('[data-complete-focus="'+row.dataset.activityId+'"]').click();await window.BorealFlushActivities();assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM user_activities WHERE user_id=?').get('11111111-1111-4111-8111-111111111111').payload)[0].completed,true);doc.getElementById('cancelActivityEditor').click();}
+   else{doc.querySelector('[data-activity-date="Concluído"]').click();assert.match(doc.getElementById('taskRows').textContent,/Delegada para mim/);assert.equal(doc.querySelectorAll('#taskRows .activity-table-row').length,1);}
+   assert.deepEqual(page.errors,[]);
+  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+ }
+});
