@@ -64,3 +64,5 @@
 /* A white halo keeps every UF legible on coverage/brand colors and outside the coast. */
 .market-map .state-labels text{font:800 44px Arial,sans-serif;fill:#092554;stroke:#fff;stroke-width:8px;stroke-linejoin:round;paint-order:stroke fill;letter-spacing:1px}
 .market-equipment-list{display:grid;gap:7px;margin:11px 0;padding:10px;border-radius:9px;background:#eef4f9}.market-equipment-item{padding-left:9px;border-left:4px solid #7a8997}.market-equipment-item.brand-zebra{border-color:#0b2f5b}.market-equipment-item.brand-bixolon{border-color:#f28c28}.market-equipment-item.brand-urovo{border-color:#58a9df}.market-equipment-item b,.market-equipment-item span{display:block}.market-equipment-item span{font-size:11px}
+
+@media(min-width:1101px){#market-analysis .market-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}

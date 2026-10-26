@@ -24,7 +24,7 @@ export function companyProfiles(entries,profiles,purchasingClientIds=new Set()){
  return entries.map(row=>{
   const find=(name,acronym=false)=>{if(acronym&&(acronymCompanies.get(norm(name))?.size||0)>1)return null;let candidates=index.get(norm(name))||[];if(norm(row.scope)==='local')candidates=candidates.filter(profile=>!profile.state||profile.state===row.state);if(norm(row.scope)==='local'&&(localEntities.get(norm(row.company))?.size||0)>1)candidates=candidates.filter(profile=>profile.state===row.state&&norm(profile.delivery?.city)===norm(row.municipality));if(candidates.length>1)candidates=candidates.filter(profile=>profile.state===row.state);return candidates.length===1?candidates[0]:null;};
   const profile=find(row.company)||find(row.acronym,true);
-  return {...row,borealClient:profile?.hasBought==='yes'||purchasingClientIds.has(profile?.id),client:profile?{id:profile.id,name:profile.legalName,hasBought:profile.hasBought||'',equipment:profile.equipment||'',software:profile.software||'',lastSaleDate:profile.lastSaleDate||'',lastSaleDescription:profile.lastSaleDescription||''}:null};
+  return {...row,borealClient:profile?.hasBought==='yes'||profile?.borealCustomer==='yes'||purchasingClientIds.has(profile?.id),client:profile?{id:profile.id,name:profile.legalName,hasBought:profile.hasBought||'',equipment:profile.equipment||'',software:profile.software||'',lastSaleDate:profile.lastSaleDate||'',lastSaleDescription:profile.lastSaleDescription||''}:null};
  });
 }
 // The sale description often contains only quantity/model; the separate equipment
@@ -39,6 +39,24 @@ export function registeredSaleEquipment(profile){
  const quantity=brands.length===1&&quantityText?Number(quantityText.replace(/\D/g,'')):null;
  return brands.map(brand=>({brand,category:categoryFor({description}),description,quantity,deliveryDate:clean(profile.lastSaleDate,10),orderNumber:'',source:'Venda informada no cadastro'}));
 }
+// Models identify the manufacturer only when they belong to a known product family.
+export function registeredInUseEquipment(profile){
+ const description=clean(profile.equipment,1500);if(!description)return [];
+ const brands=new Set(['Bixolon','Zebra','Urovo'].filter(brand=>new RegExp(`\\b${brand}\\b`,'i').test(description)));
+ if(/\b(?:ZQ[- ]?\d{3}|RW[- ]?420)\b/i.test(description))brands.add('Zebra');
+ if(/\bXM7[- ]?\d{2}\b/i.test(description))brands.add('Bixolon');
+ if(/\bDT[- ]?40\b/i.test(description))brands.add('Urovo');
+ return [...(brands.size?brands:['Não informada'])].map(brand=>({brand,category:categoryFor({description}),description,quantity:null,deliveryDate:'',orderNumber:'',source:'Equipamento em uso informado no cadastro'}));
+}
+function clientMapData(profile,purchasingClientIds){return {borealClient:profile.hasBought==='yes'||profile.borealCustomer==='yes'||purchasingClientIds.has(profile.id),client:{id:profile.id,name:profile.legalName,hasBought:profile.hasBought||profile.borealCustomer||'',equipment:profile.equipment||'',software:profile.software||'',lastSaleDate:profile.lastSaleDate||'',lastSaleDescription:profile.lastSaleDescription||''}};}
+export function addClientLocations(entries,profiles,purchasingClientIds,state){
+ const result=entries.slice(),known=new Set(entries.filter(r=>r.client?.id).map(r=>r.state+'|'+norm(r.municipality)+'|'+r.client.id));
+ for(const p of profiles){const uf=clean(p.delivery?.state||p.state,2).toUpperCase(),city=clean(p.delivery?.city,160),name=clean(p.legalName,200);if(!statePrefixes[uf]||!city||!name||state!=='BR'&&uf!==state)continue;
+ const key=uf+'|'+norm(city)+'|'+p.id;if(known.has(key))continue;known.add(key);
+ const identity=norm([p.segment,p.legalName,p.tradeName].filter(Boolean).join(' ')),sector=/energia|eletric/.test(identity)?'Energia':/saneamento|agua|esgoto/.test(identity)?'Saneamento':p.segment||'';
+ result.push({state:uf,municipalityCode:null,municipality:city,company:name,sector,note:'Localização do cadastro do cliente. Não representa toda a área de concessão ou a distribuição de equipamentos.',region:'',acronym:'',legalNature:'',scope:'Localização cadastrada',source:'client-profile',...clientMapData(p,purchasingClientIds)});
+ }return result;
+}
 export async function marketData(env,auth,state){
  requireRole(auth,'admin','coordinator','commercial');const uf=clean(state||'BR',2).toUpperCase();if(uf!=='BR'&&!statePrefixes[uf])throw new UserError('Informe uma UF válida do Brasil.');
  const query='SELECT state,municipality_code AS municipalityCode,municipality,company,sector,note,region,acronym,legal_nature AS legalNature,scope,updated_at AS updatedAt FROM market_presence'+(uf==='BR'?'':' WHERE state=?')+' ORDER BY state,municipality COLLATE NOCASE,company COLLATE NOCASE';
@@ -48,5 +66,6 @@ export async function marketData(env,auth,state){
  const orders=(await env.DB.prepare("SELECT client_id,payload,workflow,status,updated_at FROM client_orders WHERE status IN ('dispatched','completed') ORDER BY updated_at").all()).results||[],equipmentByClient={};
  for(const row of orders){let order,workflow;try{order=JSON.parse(row.payload);workflow=JSON.parse(row.workflow||'{}');}catch{continue;}const deliveryEvent=[...(workflow.events||[])].reverse().find(event=>['completed','dispatched'].includes(event.status)),deliveryDate=clean(deliveryEvent?.at||workflow.receivedAt||workflow.dispatchAt||row.updated_at,10);for(const item of Array.isArray(order.items)?order.items:[]){if(item.kind!=='equipment'||!Number.isFinite(Number(item.quantity))||Number(item.quantity)<1)continue;const equipment={brand:brandFor(item),category:categoryFor(item),description:clean(item.description||'Item sem descrição',200),quantity:Number(item.quantity),deliveryDate,orderNumber:clean(order.number,80),source:'Pedido despachado/concluído'};const list=equipmentByClient[row.client_id]||(equipmentByClient[row.client_id]=[]),existing=list.find(entry=>norm(entry.brand)===norm(equipment.brand)&&norm(entry.category)===norm(equipment.category)&&norm(entry.description)===norm(equipment.description));if(existing){existing.quantity+=equipment.quantity;if(equipment.deliveryDate>existing.deliveryDate)existing.deliveryDate=equipment.deliveryDate;}else list.push(equipment);}}
  for(const profile of profiles){if(equipmentByClient[profile.id]?.length)continue;const registered=registeredSaleEquipment(profile);if(registered.length)equipmentByClient[profile.id]=registered;}
- return {state:uf,entries:companyProfiles(rows.results||[],profiles,new Set(Object.keys(equipmentByClient))),equipmentByClient};
+ const purchasingClientIds=new Set(Object.keys(equipmentByClient)),inUseEquipmentByClient={};for(const p of profiles){const items=registeredInUseEquipment(p);if(items.length)inUseEquipmentByClient[p.id]=items;}
+ return {state:uf,entries:addClientLocations(companyProfiles(rows.results||[],profiles,purchasingClientIds),profiles,purchasingClientIds,uf),equipmentByClient,inUseEquipmentByClient};
 }
