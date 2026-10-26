@@ -118,7 +118,7 @@ export async function savePreRegistration(request,env,ensureClient,user,actor){
   if(!existing && draft.revision!==0)throw new UserError('Reabra o pré-cadastro e tente novamente.',409);
   const base=existing?JSON.parse(existing.payload):{legalName:history.name,tradeName:'',segment:'',state:history.state,icmsStatus:'',cnpj:'',stateRegistration:'',municipalRegistration:'',delivery:{recipient:history.name,postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:history.state},commercial:{name:'',email:'',phone:''},financial:{name:'',email:'',phone:''},equipment:'',software:'',hasBought:'',lastSaleDate:'',lastSaleDescription:''};
   const assignedOwner=actor?.role==='commercial'?actor.consultantName:draft.owner;
-  const profile={...base,legalName:draft.client,state:draft.state,segment:draft.segment||base.segment||'',equipment:draft.equipment,software:draft.software,hasBought:draft.borealCustomer,borealCustomer:draft.borealCustomer,consultant:assignedOwner||base.consultant||'',delivery:{recipient:base.delivery?.recipient||draft.client,...draft.delivery},commercial:{...draft.commercial},financial:{name:'',email:'',phone:'',...(base.financial||{})}};
+  const profile={...base,legalName:draft.client,state:draft.state,segment:draft.segment||base.segment||'',equipment:draft.equipment,software:draft.software,hasBought:draft.borealCustomer,borealCustomer:draft.borealCustomer,consultant:existing?(base.consultant||''):(assignedOwner||''),delivery:{recipient:base.delivery?.recipient||draft.client,...draft.delivery},commercial:{...draft.commercial},financial:{name:'',email:'',phone:'',...(base.financial||{})}};
   if(completeProfile(profile))delete profile.registrationStatus;else profile.registrationStatus='incomplete';
   const serialized=JSON.stringify(profile),now=new Date().toISOString(),nextRevision=(existing?.revision||0)+1;
   const statements=[];
@@ -186,9 +186,7 @@ export async function assignConsultant(request,env,id,user){
   await env.DB.batch([
     env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM client_profiles WHERE id=? AND revision=?) THEN 1 ELSE json('client_revision_conflict') END").bind(id,body.revision),
     env.DB.prepare('UPDATE client_profiles SET payload=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=?').bind(payload,user,now,id,body.revision),
-    env.DB.prepare('DELETE FROM client_access WHERE client_id=?').bind(id),
     env.DB.prepare("INSERT INTO client_access (client_id,user_id,granted_by) SELECT ?,id,? FROM app_users WHERE active=1 AND role='commercial' AND LOWER(TRIM(COALESCE(consultant_name,name)))=LOWER(TRIM(?)) LIMIT 1 ON CONFLICT DO NOTHING").bind(id,user,consultant),
-    env.DB.prepare("UPDATE import_records SET payload=json_set(payload,'$.owner',?),revision=revision+1 WHERE client_id=? AND kind IN ('Atividades','Negócios')").bind(consultant,id),
     env.DB.prepare('INSERT INTO security_events (actor_id,action,target,created_at) VALUES (?,?,?,?)').bind(user,'client_consultant_changed',id+':'+consultant,now)
   ]);
   const updated=await env.DB.prepare('SELECT * FROM client_profiles WHERE id=?').bind(id).first();

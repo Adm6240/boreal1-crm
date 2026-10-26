@@ -1210,3 +1210,17 @@ test('Order cancellation from Stock, Maintenance and Dispatch keeps shared cance
   }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
  }
 });
+test('Account consultant remains separate from consultants on different customer projects and activity edits',async()=>{
+ const {env,auth,baselineHash}=await noteFixture(),client=env.sqlite.prepare("SELECT id,payload FROM client_profiles WHERE json_extract(payload,'$.legalName')='Cebi'").get();
+ env.sqlite.prepare("UPDATE client_profiles SET payload=json_set(payload,'$.consultant','Responsável da conta') WHERE id=?").run(client.id);
+ const now='2026-10-26',uid='99999999-9999-4999-8999-999999999999';env.sqlite.prepare("INSERT INTO app_users (id,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,'Nicholas','commercial','Nicholas','fixture',0,1,'fixture',?,?)").run(uid,'nicholas@example.test',now,now);
+ await seedContactActivities(env,{format:'client-activities-v1',sourceHash:baselineHash,rows:[{kind:'Atividades',row:{importar:'SIM',atividade_id:'9999',cliente_nome:'Cebi',assunto:'Projeto Nicholas',negocio_titulo:'Projeto Nicholas',concluida:'NÃO',responsavel_original:'Nicholas',pre_cadastro:true}}]},auth);
+ const page=await createPage(env,{},'fixture-admin-session','boreal.example'),{doc,window}=page;
+ try{
+  let records=JSON.parse(window.eval('JSON.stringify(activityRecords)')),selected=records.find(r=>r.client==='Cebi'&&r.owner==='Danielle'),other=records.find(r=>r.client==='Cebi'&&r.owner==='Nicholas');assert.ok(selected);assert.ok(other);
+  window.openActivityDetail(selected.id);assert.equal(doc.getElementById('detailOwnerName').textContent,'Responsável da conta');assert.match(doc.querySelector('[data-focus-id="'+selected.id+'"] small').textContent,/Responsável pela atividade: Danielle/);
+  doc.getElementById('changeDetailOwner').click();doc.getElementById('detailOwnerSelect').value='Nicholas';doc.getElementById('saveDetailOwner').click();await until(()=>doc.getElementById('detailOwnerName').textContent==='Nicholas');records=JSON.parse(window.eval('JSON.stringify(activityRecords)'));assert.equal(records.find(r=>r.id===selected.id).owner,'Danielle');assert.equal(records.find(r=>r.id===other.id).owner,'Nicholas');
+  doc.getElementById('editSelectedClientProject').click();assert.equal(doc.getElementById('activityOwner').value,'Danielle');doc.getElementById('activityOwner').value='Nicholas';doc.querySelector('#activityEditorForm [type="submit"]').click();await window.BorealFlushActivities();await until(()=>JSON.parse(env.sqlite.prepare('SELECT payload FROM import_records WHERE id=?').get(selected.importRecordId).payload).owner==='Nicholas');
+  assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM client_profiles WHERE id=?').get(client.id).payload).consultant,'Nicholas');assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM import_records WHERE id=?').get(other.importRecordId).payload).owner,'Nicholas');assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});

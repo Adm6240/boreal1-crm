@@ -43,16 +43,16 @@ test('Quick classification updates an incomplete client without opening or valid
   assert.equal((await write(env,`/api/clients/${id}/classification`,{revision:2,classification:'Parceiro'},'PATCH')).status,400);
   assert.equal((await write(env,`/api/clients/${id}/classification`,{revision:1,classification:'Varejo'},'PATCH')).status,409);
 });
-test('Administrator changes the client consultant and all imported ownership atomically',async()=>{
+test('Changing account owner preserves activity owners, revisions and shared access',async()=>{
   const env=environment(),now='2026-10-20T12:00:00.000Z',consultantId='55555555-5555-4555-8555-555555555555';
   env.sqlite.prepare("INSERT INTO app_users (id,email,name,role,consultant_name,active,must_change_password,password_hash,created_by,created_at,updated_at) VALUES (?,?,?,?,?,1,0,?,?,?,?)").run(consultantId,'nicholas@example.test','Nicholas','commercial','Nicholas','hash','fixture',now,now);
   const created=await write(env,'/api/clients',{revision:0,origin:{name:'Arte de Limpar Ltda',state:'MG'},profile:profile()});const {client}=await created.json();
   env.sqlite.prepare('INSERT INTO import_records (kind,source_key,client_id,payload,revision,author_id,created_at) VALUES (?,?,?,?,1,?,?)').run('Atividades','activity-owner',client.id,JSON.stringify({owner:'Danielle',label:'Ligação',row:{}}),'fixture',now);
   env.sqlite.prepare('INSERT INTO client_access (client_id,user_id,granted_by) VALUES (?,?,?)').run(client.id,'11111111-1111-4111-8111-111111111111','fixture');
   const response=await write(env,`/api/clients/${client.id}/consultant`,{revision:client.revision,consultant:'Nicholas'},'PATCH');assert.equal(response.status,200,await response.clone().text());const changed=await response.json();
-  assert.equal(changed.client.consultant,'Nicholas');assert.equal(changed.client.revision,2);assert.deepEqual(changed.activities.map(item=>item.revision),[2]);
-  assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM import_records WHERE client_id=?').get(client.id).payload).owner,'Nicholas');
-  assert.deepEqual(env.sqlite.prepare('SELECT user_id FROM client_access WHERE client_id=?').all(client.id).map(row=>row.user_id),[consultantId]);
+  assert.equal(changed.client.consultant,'Nicholas');assert.equal(changed.client.revision,2);assert.deepEqual(changed.activities.map(item=>item.revision),[1]);
+  assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM import_records WHERE client_id=?').get(client.id).payload).owner,'Danielle');
+  assert.deepEqual(env.sqlite.prepare('SELECT user_id FROM client_access WHERE client_id=?').all(client.id).map(row=>row.user_id).sort(),['11111111-1111-4111-8111-111111111111',consultantId].sort());
   assert.equal((await write(env,`/api/clients/${client.id}/consultant`,{revision:1,consultant:'Danielle'},'PATCH')).status,409);
 });
 test('Only administrators can permanently delete a client and all linked server data',async()=>{
@@ -83,4 +83,9 @@ test('CEP lookup returns only address fields and handles missing or unavailable 
     globalThis.fetch=async()=>{throw new Error('offline');};
     assert.equal((await worker.fetch(request('/api/cep/01001000'),env)).status,503);
   }finally{globalThis.fetch=original;}
+});
+test('Saving pre-registration from another project preserves the existing account owner',async()=>{
+ const env=environment(),created=await write(env,'/api/clients',{revision:0,profile:{...profile(),consultant:'Felipe Henrique'}}),{client}=await created.json();
+ const response=await write(env,'/api/clients/pre-registration',{clientProfileId:client.id,revision:client.revision,client:client.legalName,state:client.state,owner:'Danielle',segment:'Indústria',profile:{borealCustomer:'no',equipment:'XM7-40',software:'Sistema atualizado',delivery:client.delivery,commercial:client.commercial}});
+ assert.equal(response.status,200,await response.clone().text());const saved=(await response.json()).client;assert.equal(saved.consultant,'Felipe Henrique');assert.equal(saved.software,'Sistema atualizado');assert.equal(saved.id,client.id);
 });
