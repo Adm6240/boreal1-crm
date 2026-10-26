@@ -38,6 +38,10 @@ test('Note import is idempotent, preserves author and source content and leaves 
  const replay=await apply(env,[note(1,{dealTitle:'Cebi',html}),note(2,{personId:'200',pinned:false})]);assert.equal(replay.counts.ready,0);assert.equal(replay.counts.duplicates,2);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM app_users').get().n,1);
  const conflict=await planNotesImport(env,body([note(1,{dealTitle:'Leveros'})]),auth);assert.equal(conflict.counts.conflict,1);assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_notes').get().n,2);
 });
+test('Historical business names cannot borrow another client contact; a holding does not replace an identified business',async()=>{
+ const env=await seed(),plan=await planNotesImport(env,body([note(1,{dealTitle:'São Marcos Laboratório',personId:'100',organization:'Cebi'}),note(2,{dealTitle:'Cebi',personId:'100',organization:'Leveros'}),note(3,{dealTitle:'Cébi',personId:'100'})]),auth);
+ assert.equal(plan.counts.ready,2);assert.equal(plan.counts.unresolved,1);assert.deepEqual(plan.ready.map(note=>note.client),['Cebi','Cebi']);assert.equal(plan.ready.some(note=>note.id==='1'),false);
+});
 test('Changed previews, duplicated IDs and concurrent disappearance abort without partial notes',async()=>{
  const env=await seed(),b=body([note(1,{dealTitle:'Cebi'}),note(2,{dealTitle:'Leveros'})]),preview=await planNotesImport(env,b,auth);
  await assert.rejects(()=>applyNotesImport(env,{...b,previewId:'wrong'},auth),e=>e.status===409);await assert.rejects(()=>planNotesImport(env,body([note(1),note(1)]),auth),/repetido/);

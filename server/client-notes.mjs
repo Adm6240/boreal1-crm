@@ -4,7 +4,7 @@ import {requireClient} from './security.mjs';
 import '../public/assets/activity-identity.js';
 
 const text=value=>String(value??'').trim();
-const norm=value=>text(value).normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
+const norm=value=>text(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 const hash=value=>digest(new TextEncoder().encode(value));
 const rows=async(env,sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results||[];
 const add=(map,key,value)=>{if(!key)return;const found=map.get(key)||new Set();found.add(value);map.set(key,found);};
@@ -35,10 +35,13 @@ async function identityIndex(env,requested){
 function resolveClient(note,index){
  const signals=[];
  const collect=(method,set)=>{if(set?.size)signals.push({method,set});};
- collect('ID do negócio',index.deals.get(text(note.dealId)));
- if(note.dealTitle&&!BorealActivityIdentity.group(note.dealTitle))collect('Nome do cliente no negócio',index.names.get(norm(note.dealTitle)));
+ const deal=index.deals.get(text(note.dealId)),named=note.dealTitle&&!BorealActivityIdentity.group(note.dealTitle)?index.names.get(norm(note.dealTitle)):null;
+ // A historical contact or holding must never move an unrecognized business to another client.
+ if(note.dealTitle&&!deal?.size&&!named?.size)return {reason:'unresolved'};
+ collect('ID do negócio',deal);collect('Nome do cliente no negócio',named);
+ const businessLinked=signals.length>0;
  collect('ID da pessoa de contato',index.people.get(text(note.personId)));
- if(note.organization&&!BorealActivityIdentity.group(note.organization))collect('Nome da organização',index.names.get(norm(note.organization)));
+ if(!businessLinked&&note.organization&&!BorealActivityIdentity.group(note.organization))collect('Nome da organização',index.names.get(norm(note.organization)));
  if(!signals.length){const candidates=index.organizations.get(text(note.organizationId));return {reason:candidates?.size>1?'ambiguous':'unresolved'};}
  let candidates=new Set(signals[0].set);for(const signal of signals.slice(1))candidates=new Set([...candidates].filter(id=>signal.set.has(id)));
  if(!candidates.size)return {reason:'conflict'};
