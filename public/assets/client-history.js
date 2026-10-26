@@ -8,11 +8,13 @@
   const formatDate=value=>value?new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Data de envio não informada';
   const localDate=value=>{const parts=String(value).split('/');return parts.length===3?`${parts[2]}-${parts[1]}-${parts[0]}T12:00:00`:value;};
   let active=null,requestVersion=0,controller=null,emails=new Map(),orders=[],uploading=false,hasMore=false,nextOffset=0;
+  let clientNotes=new Map(),notesHasMore=false,notesOffset=0;
   const input=document.getElementById('historyEmailFile');
   const status=document.getElementById('historyEmailStatus');
   const addButton=document.getElementById('historyAddEmail');
   const copyButton=document.getElementById('historyCopyAddress');
   const orderStatus=document.createElement('p');orderStatus.id='historyOrderStatus';orderStatus.className='history-order-status';orderStatus.setAttribute('role','status');orderStatus.hidden=true;document.getElementById('detailTimeline').before(orderStatus);
+  const noteStatus=document.createElement('p');noteStatus.id='historyNoteStatus';noteStatus.setAttribute('role','status');document.getElementById('detailTimeline').before(noteStatus);
 
   async function api(url,options={}){
     const response=await fetch(url,{credentials:'same-origin',...options});
@@ -23,7 +25,7 @@
     const records=typeof activityRecords!=='undefined'?activityRecords.filter(a=>sameClient(a,record)):[record];
     if(!records.length)records.push(record);
     const seen=new Set(),events=[];
-    for(const r of records){for(const n of r.notes || []){const id=[n.date,n.author,n.text,JSON.stringify(n.segments||[])].join('|');if(seen.has(id))continue;seen.add(id);events.push({date:localDate(n.date),html:`<article class="history-entry history-note"><span class="history-symbol" aria-hidden="true">▤</span><div class="history-card"><header><b>Anotação</b><time>${escape(n.date)}</time></header><p>${window.BorealNotes?.render(n)||escape(n.text)}</p><small>${escape(n.author)}</small></div></article>`});}
+    for(const r of records){for(const n of r.notes || []){const id=[n.date,n.author,n.text,JSON.stringify(n.segments||[])].join('|');if(seen.has(id))continue;seen.add(id);events.push(window.BorealClientNotes.event({...n,id:'local:'+id,addedAt:localDate(n.date)},{legacy:true}));}
       if(r.completed)events.push({date:r.date+'T'+(r.time || '12:00'),html:`<article class="history-entry"><span class="history-symbol" aria-hidden="true">✓</span><div class="history-card"><header><b>Atividade concluída</b><time>${escape(formatDate(r.date+'T'+(r.time || '12:00')))}</time></header><p>${escape(r.subject)}</p><small>${escape(r.owner)}</small></div></article>`});}
     return events;
   }
@@ -34,13 +36,16 @@
     return {date,html:`<article class="history-entry history-email"><span class="history-symbol" aria-hidden="true">✉</span><details class="history-card" data-email-id="${email.id}"><summary><div><div class="history-email-title"><b>${escape(email.subject)}</b><span class="history-label">E-mail</span></div><div class="history-meta"><time>${escape(formatDate(email.date))}</time><span>${escape(email.from)} → ${escape(email.to.join(', '))}</span></div><p class="history-preview">${escape(email.text.replace(/\s+/g,' ').slice(0,190) || 'Abrir mensagem completa')}</p><div class="history-email-footer"><span>${visibleAttachments.length?`${visibleAttachments.length} ${visibleAttachments.length===1?'anexo':'anexos'}`:'Sem anexos'}${email.project?' · '+escape(email.project):''}</span><span class="history-expand">Ver mensagem</span></div></div><span class="history-chevron" aria-hidden="true">⌄</span></summary><div class="history-email-content"><dl><dt>De</dt><dd>${escape(email.from)}</dd><dt>Para</dt><dd>${escape(email.to.join(', '))}</dd>${email.cc.length?`<dt>Cc</dt><dd>${escape(email.cc.join(', '))}</dd>`:''}</dl><div class="history-message"><pre>${escape(email.text || 'Carregando mensagem…')}</pre></div>${email.attachments.length?`<div class="history-attachments"><b>Anexos</b>${visibleAttachments.map(attachmentHtml).join('')}${email.attachments.some(a=>a.inline)?`<details class="history-inline-files"><summary>Imagens da mensagem (${email.attachments.filter(a=>a.inline).length})</summary>${email.attachments.filter(a=>a.inline).map(attachmentHtml).join('')}</details>`:''}</div>`:''}<footer><span>${email.source==='bcc'?'Recebido por cópia de acompanhamento':'Adicionado do Outlook'} · ${escape(formatDate(email.recordedAt))}</span><a href="/api/client-history/original/${email.id}" download>Baixar e-mail original</a></footer></div></details></article>`};
   }
   function draw(record,items){
-    const events=[...noteEvents(record),...items.map(emailEvent),...(window.BorealOrders?.events(orders)||[])].sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
+    window.BorealClientNotes.capture();
+    const events=[...noteEvents(record),...[...clientNotes.values()].map(note=>window.BorealClientNotes.event(note)),...items.map(emailEvent),...(window.BorealOrders?.events(orders)||[])].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
     document.getElementById('detailTimeline').innerHTML=(events.map(e=>e.html).join('') || '<div class="history-empty"><b>Histórico ainda vazio</b><span>As anotações, atividades concluídas, pedidos e e-mails deste cliente aparecerão aqui.</span></div>')+(hasMore?'<button type="button" class="secondary" id="historyLoadMore">Carregar e-mails anteriores</button>':'');
     document.getElementById('historyLoadMore')?.addEventListener('click',async event=>{const version=requestVersion;event.currentTarget.disabled=true;try{const data=await api(`/api/client-history?${query(record)}&offset=${nextOffset}`);if(version!==requestVersion)return;for(const email of data.emails)emails.set(email.id,email);hasMore=data.hasMore;nextOffset=data.nextOffset;draw(record,[...emails.values()]);}catch(error){status.classList.add('error');status.textContent=error.message;document.getElementById('historyLoadMore')?.removeAttribute('disabled');}});
     document.querySelectorAll('#detailTimeline [data-email-id]').forEach(details=>details.addEventListener('toggle',()=>{
       details.querySelector('.history-expand').textContent=details.open?'Recolher':'Ver mensagem';
       if(details.open && !details.dataset.loaded){details.dataset.loaded='true';loadBody(details,emails.get(details.dataset.emailId));}
     }));
+    window.BorealClientNotes.bind();
+    if(notesHasMore){const button=document.createElement('button');button.type='button';button.className='secondary';button.id='historyNotesMore';button.textContent='Carregar notas anteriores';button.onclick=async()=>{button.disabled=true;await loadClientNotes(record,requestVersion,controller?.signal,true);};document.getElementById('detailTimeline').append(button);}
   }
   const toDataUrl=blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
   async function loadBody(details,email){
@@ -71,8 +76,16 @@
     try{const data=await api(`/api/client-orders?${query(record)}`,{signal});if(version!==requestVersion)return;orders=data.orders;draw(record,[...emails.values()]);}
     catch(error){if(error.name==='AbortError' || version!==requestVersion)return;orderStatus.hidden=false;orderStatus.textContent='Não foi possível carregar os pedidos. ';const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=()=>loadOrders(record,version,signal);orderStatus.appendChild(retry);}
   }
+  async function loadClientNotes(record,version,signal,more=false){
+    const profileId=record.clientProfileId||window.BorealClients?.get?.(record.client,record.state)?.id;
+    if(!profileId){noteStatus.textContent='';return;}
+    noteStatus.classList.remove('error');noteStatus.textContent='Carregando notas do cliente…';
+    try{const data=await api(`/api/clients/${profileId}/notes?offset=${more?notesOffset:0}`,{signal});if(version!==requestVersion)return;if(!more)clientNotes=new Map();for(const note of data.notes)clientNotes.set(note.id,note);notesHasMore=data.hasMore;notesOffset=data.nextOffset;draw(record,[...emails.values()]);noteStatus.textContent='';}
+    catch(error){if(error.name==='AbortError'||version!==requestVersion)return;noteStatus.classList.add('error');noteStatus.textContent='Não foi possível carregar as notas. ';const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=()=>loadClientNotes(record,version,signal,more);noteStatus.append(retry);document.getElementById('historyNotesMore')?.removeAttribute('disabled');}
+  }
   async function render(record){
-    active=record;const version=++requestVersion;controller?.abort();controller=new AbortController();emails=new Map();orders=[];hasMore=false;nextOffset=0;draw(record,[]);loadOrders(record,version,controller.signal);
+    const changed=!active||key(active)!==key(record);if(changed){clientNotes=new Map();notesHasMore=false;notesOffset=0;}
+    active=record;const version=++requestVersion;controller?.abort();controller=new AbortController();emails=new Map();orders=[];hasMore=false;nextOffset=0;draw(record,[]);loadOrders(record,version,controller.signal);loadClientNotes(record,version,controller.signal);
     status.classList.remove('error');status.textContent='Carregando e-mails do cliente…';copyButton.hidden=true;
     try{const data=await api(`/api/client-history?${query(record)}`,{signal:controller.signal});if(version!==requestVersion)return;emails=new Map(data.emails.map(e=>[e.id,e]));hasMore=data.hasMore;nextOffset=data.nextOffset;draw(record,data.emails);copyButton.hidden=!data.inbound.enabled;copyButton.dataset.address=data.inbound.address || '';status.textContent=data.inbound.enabled?'Endereço de acompanhamento disponível para copiar em Cco.':'Recebimento por Cco aguardando configuração. Você já pode adicionar um e-mail salvo no Outlook (.eml ou .msg, até 10 MB).';}
     catch(error){if(error.name==='AbortError' || version!==requestVersion)return;status.classList.add('error');status.textContent=error.message;}

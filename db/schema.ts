@@ -238,3 +238,11 @@ export const activityUpdateAudit = sqliteTable('activity_update_audit', {
  action:text('action').notNull(),previousPayload:text('previous_payload'),previousRevision:integer('previous_revision'),
  nextPayload:text('next_payload').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
 },t=>[uniqueIndex('idx_activity_update_source').on(t.sourceHash,t.sourceKey)]);
+
+export const clientNotes = sqliteTable('client_notes', {
+ id:text('id').primaryKey(),clientId:text('client_id').notNull().references(()=>clientProfiles.id,{onDelete:'cascade'}),
+ sourceKey:text('source_key').notNull(),html:text('html').notNull(),plainText:text('plain_text').notNull(),
+ author:text('author').notNull(),addedAt:text('added_at').notNull(),sourceUpdatedAt:text('source_updated_at').notNull(),
+ pinned:integer('pinned',{mode:'boolean'}).notNull().default(false),sourceHash:text('source_hash').notNull(),
+ sourcePayload:text('source_payload').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
+},t=>[uniqueIndex('idx_client_notes_source').on(t.sourceKey),index('idx_client_notes_client_date').on(t.clientId,t.addedAt)]);

@@ -1,3 +1,4 @@
+import {clientNotesApi,planNotesImport,applyNotesImport,notesImportMaintenance} from './client-notes.mjs';
 import {contactImportMaintenance} from './contact-file-import.mjs';
 import {existingActivityMaintenance} from './activity-update-import.mjs';
 import {removeRequestedInventoryEntry} from './inventory-entry-removal-20261021.mjs';
@@ -79,6 +80,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
   if(url.pathname==='/api/maintenance/activity-update-20261023')return json(await existingActivityMaintenance(request,env));
   if(url.pathname==='/api/maintenance/contact-import-20261023')return json(await contactImportMaintenance(request,env));
+  if(url.pathname==='/api/maintenance/client-notes-20261026')return json(await notesImportMaintenance(request,env));
   if(url.pathname==='/api/maintenance/activity-import-20261021')return json(await fileImportMaintenance(request,env));
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
   if(url.pathname==='/api/auth/logout' && request.method==='POST')return logout(request,env);
@@ -90,6 +92,14 @@ async function api(request,env,url){
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
   if(url.pathname==='/api/crm-reset')return json(await resetApi(request,env,auth));
   if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
+  const notesClient=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/notes$/);
+  if(notesClient)return json(await clientNotesApi(request,env,auth,notesClient[1]));
+  if(['/api/imports/notes/preview','/api/imports/notes/apply'].includes(url.pathname)){
+    requireRole(auth,'admin');if(request.method!=='POST')throw new UserError('Método não permitido.',405);
+    let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,8*1024*1024)));}catch{throw new UserError('Lote de notas inválido.');}
+    if(url.pathname.endsWith('/apply'))return json(await applyNotesImport(env,body,auth));
+    const plan=await planNotesImport(env,body,auth);return json({...plan,ready:plan.ready.map(({html,original,plainText,...note})=>({...note,preview:plainText.slice(0,160)}))});
+  }
   const accessMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/access$/);
   if(accessMatch)return json(await accessApi(request,env,auth,accessMatch[1]));
   if(auth.role==='commercial'){

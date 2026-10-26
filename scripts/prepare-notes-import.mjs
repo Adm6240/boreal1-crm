@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import XLSX from 'xlsx';
+import '../public/assets/pipedrive-notes-parser.js';
+const [input,output,baselineHash]=process.argv.slice(2);
+if(!input||!output)throw new Error('Informe a planilha e o JSON de saída.');
+const bytes=fs.readFileSync(input),book=XLSX.read(bytes,{cellDates:false,dateNF:'yyyy-mm-dd hh:mm:ss'}),source=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:'',raw:false}),rows=BorealNotesParser.parse(source);
+const body={format:'pipedrive-client-notes-v1',filename:path.basename(input),sourceHash:createHash('sha256').update(bytes).digest('hex'),...(baselineHash?{baselineHash}:{}),rows};
+fs.writeFileSync(output,JSON.stringify(body));
+console.log(JSON.stringify({rows:rows.length,bytes:bytes.length,sourceHash:body.sourceHash,maxContent:Math.max(...rows.map(note=>note.html.length)),withDeal:rows.filter(note=>note.dealId).length,withPerson:rows.filter(note=>note.personId).length,withOrganization:rows.filter(note=>note.organizationId).length,pinned:rows.filter(note=>note.pinned).length}));

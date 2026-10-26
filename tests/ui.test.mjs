@@ -9,6 +9,36 @@ import {kitHistory} from './inventory-movement-fixtures.mjs';
 import {applyClientActivities as seedContactActivities} from '../server/activity-file-import.mjs';
 import {applyContactImport} from '../server/contact-file-import.mjs';
 import {prepareContacts} from '../server/pipedrive-contacts-parser.mjs';
+import {planNotesImport,applyNotesImport} from '../server/client-notes.mjs';
+import XLSX from 'xlsx';
+
+async function noteFixture(){
+ const env=environment(),auth={role:'admin',authId:'11111111-1111-4111-8111-111111111111'},baselineHash='a'.repeat(64);
+ await seedContactActivities(env,{format:'client-activities-v1',sourceHash:baselineHash,rows:['Cebi','Outra empresa'].map((name,index)=>({kind:'Atividades',row:{importar:'SIM',atividade_id:String(8800+index),cliente_nome:name,assunto:'FUP '+name,concluida:'NÃO',responsavel_original:'Danielle',pre_cadastro:true}}))},auth);
+ return {env,auth,baselineHash};
+}
+test('Client note cards keep rich text, use their own icon, collapse independently and never leak to a different client',async()=>{
+ const {env,auth,baselineHash}=await noteFixture(),b={format:'pipedrive-client-notes-v1',filename:'notes.xlsx',sourceHash:'b'.repeat(64),baselineHash,rows:[{id:'501',dealTitle:'Cebi',html:'<b>Ano 2025</b><div>Informações da parceria Cebi</div><script>window.badNote=true</script><img src=x onerror="window.badNote=true">',author:'Viviane Ferreira',addedAt:'2019-08-28 16:33:00',pinned:true},{id:'502',dealTitle:'Outra empresa',html:'<p>Informação exclusiva da outra empresa</p>',author:'Danielle',addedAt:'2020-01-02 09:00:00',pinned:false}]};
+ const p=await planNotesImport(env,b,auth);await applyNotesImport(env,{...b,previewId:p.previewId,epoch:p.epoch},auth);
+ const page=await createPage(env,{},'fixture-admin-session','boreal.example'),{doc,window}=page;
+ try{
+  const records=JSON.parse(window.eval('JSON.stringify(activityRecords)')),cebi=records.find(r=>r.client==='Cebi'),other=records.find(r=>r.client==='Outra empresa');
+  window.openActivityDetail(cebi.id);await until(()=>doc.querySelector('[data-client-note="pd-note-501"]'));
+  let card=doc.querySelector('[data-client-note="pd-note-501"]');assert.equal(card.open,true);assert.equal(card.querySelector('.client-note-content strong').textContent,'Ano 2025');assert.match(card.textContent,/Viviane Ferreira/);assert.match(card.textContent,/2019/);assert.ok(card.closest('.history-entry').querySelector('.client-note-symbol svg'));assert.equal(card.querySelector('script,img'),null);assert.equal(window.badNote,undefined);
+  card.querySelector('summary').click();await until(()=>!card.open);await window.BorealHistory.render(cebi);await until(()=>doc.getElementById('historyNoteStatus').textContent==='');card=doc.querySelector('[data-client-note="pd-note-501"]');assert.equal(card.open,false);
+  card.querySelector('summary').click();await until(()=>card.open);window.openActivityDetail(other.id);await until(()=>doc.querySelector('[data-client-note="pd-note-502"]'));assert.equal(doc.querySelector('[data-client-note="pd-note-501"]'),null);assert.doesNotMatch(doc.getElementById('detailTimeline').textContent,/Informações da parceria Cebi/);assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
+test('Administrator imports the Pipedrive notes Excel in Settings, sees client links and safely repeats the file',async()=>{
+ const {env}=await noteFixture(),page=await createPage(env,{},'fixture-admin-session','boreal.example'),{doc,window}=page;
+ try{
+  window.XLSX=XLSX;doc.querySelector('[data-view="settings"]').click();doc.querySelector('[data-settings-tab="imports"]').click();const mode=doc.getElementById('importMode');mode.value='client-notes';mode.dispatchEvent(new window.Event('change'));assert.equal(doc.getElementById('clientNotesImportPanel').hidden,false);assert.equal(doc.getElementById('pipedriveImportPanel').hidden,true);
+  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.json_to_sheet([{ID:701,'Conteúdo':'<b>Informação importante</b>','Título do negócio':'Cebi','Data adicionada':'2019-08-28 16:33:00','Atualizado em':'2025-01-10 09:00:00','Usuário':'Viviane Ferreira','Anotação fixada ao negócio':'Sim'}]),'note list');const bytes=XLSX.write(book,{type:'buffer',bookType:'xlsx'}),file=new window.File([bytes],'notes.xlsx');Object.defineProperty(file,'arrayBuffer',{value:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)});Object.defineProperty(doc.getElementById('notesImportFile'),'files',{configurable:true,value:[file]});doc.getElementById('notesImportFile').dispatchEvent(new window.Event('change'));
+  await until(()=>doc.getElementById('notesImportStatus').textContent.includes('notas lidas'));doc.getElementById('notesImportPreview').click();await until(()=>doc.getElementById('notesImportStatus').textContent.includes('Conferência concluída'));assert.match(doc.getElementById('notesImportResults').textContent,/Cebi/);assert.equal(doc.getElementById('notesImportApply').disabled,true);
+  doc.getElementById('notesImportConfirmed').checked=true;doc.getElementById('notesImportConfirmed').dispatchEvent(new window.Event('change'));doc.getElementById('notesImportApply').click();await until(()=>doc.getElementById('notesImportStatus').textContent.includes('Importação concluída'));assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_notes').get().n,1);
+  doc.getElementById('notesImportPreview').click();await until(()=>doc.getElementById('notesImportStatus').textContent.includes('Conferência concluída'));assert.deepEqual([...doc.querySelectorAll('#notesImportResults .import-summary b')].map(node=>node.textContent),['1','0','1','0']);assert.equal(doc.getElementById('notesImportApply').disabled,true);assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
 
 test('Imported contacts show all channels and activity person remains distinct from the primary client contact during editing',async()=>{
  const env=environment(),auth={role:'admin',authId:'11111111-1111-4111-8111-111111111111'},base='a'.repeat(64),activities=[{ID:901,'Cleinte. ':'Cliente Contatos','ID da organização':10,'ID da pessoa de contato':102}];
