@@ -11,7 +11,7 @@ const fail=message=>{throw new UserError(message,409);};
 export const criticalKitAlert='⚠️ Atenção: Estoque de acessórios avulsos insuficiente para atender o pedido. Deseja utilizar os acessórios dos kits completos para atender a esta venda?';
 async function body(request){try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,1048576)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Dados inválidos.');}}
 function allowed(auth,roles){if(!['admin',...roles].includes(auth.role))throw new UserError('Seu perfil não permite esta operação.',403);}
-async function receivePlan(env,b){
+async function receivePlan(env,b,{manual=false}={}){
  if(!b||typeof b!=='object'||Array.isArray(b))throw new UserError('Dados da importação inválidos.');
  const filename=text(b.filename,'nome do arquivo',250),date=inventoryDate(b.date),mode=b.mode;
  if(!['entry','identify'].includes(mode))throw new UserError('Escolha nova entrada ou identificação de saldo existente.');
@@ -19,7 +19,7 @@ async function receivePlan(env,b){
  if(b.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw new UserError('Linha inválida na planilha.');
  const rows=b.rows.map((r,i)=>({equipment:serial(r.equipment,'Serial do equipamento'),seal:serial(r.seal,'Lacre'),battery:serial(r.battery,'Serial da bateria'),charger:serial(r.charger,'Serial do carregador'),sheet:text(r.sheet||'Planilha','aba',100),line:Number.isSafeInteger(r.line)&&r.line>0?r.line:i+1}));
  if(rows.some(r=>!r.equipment&&!r.battery&&!r.charger||r.seal&&!r.equipment))throw new UserError('Linha vazia ou lacre sem equipamento. Confira a planilha.');
- const mapping={};for(const kind of ['equipment','battery','charger'])if(rows.some(r=>r[kind])||kind!=='equipment'&&rows.some(r=>r.equipment))mapping[kind]=text(b.mapping?.[kind],'o cadastro de '+label(kind),80);
+ const mapping={};for(const kind of ['equipment','battery','charger'])if(rows.some(r=>r[kind])||kind!=='equipment'&&rows.some(r=>r.equipment)&&(!manual||b.mapping?.[kind]))mapping[kind]=text(b.mapping?.[kind],'o cadastro de '+label(kind),80);
  if(new Set(Object.values(mapping)).size!==Object.keys(mapping).length)throw new UserError('Use cadastros distintos para equipamento, bateria e carregador.');
  const catalog=await all(env,"SELECT i.*,c.status AS verification FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id WHERE i.id IN (SELECT value FROM json_each(?))",JSON.stringify(Object.values(mapping)));
  for(const [kind,id] of Object.entries(mapping)){const item=catalog.find(i=>i.id===id);if(!item||item.kind!==(kind==='equipment'?'equipment':'accessory'))throw new UserError('Selecione o cadastro correto de '+label(kind)+'.');if(item.verification==='pending')fail(item.name+' está aguardando conferência de estoque.');}
@@ -37,8 +37,8 @@ async function receivePlan(env,b){
  if(mode==='identify'){const tracked=await all(env,"SELECT item_id,COUNT(*) AS n FROM inventory_serial_units WHERE status='available' AND item_id IN (SELECT value FROM json_each(?)) GROUP BY item_id",JSON.stringify(Object.values(mapping)));for(const item of catalog){const needed=units.filter(u=>u.item===item.id).length;if(needed>item.balance-(tracked.find(t=>t.item_id===item.id)?.n||0))fail('Saldo sem serial insuficiente para identificar '+item.name+'. Use Nova entrada somente se for mercadoria adicional.');}}
  return plan;
 }
-async function applyReceipt(env,b,user){
- if(b.confirmed!==true)throw new UserError('Confirme a conferência da prévia.');const p=await receivePlan(env,b);if(b.previewId!==p.id)fail('A prévia mudou. Confira novamente antes de importar.');if(p.alreadyImported)return {id:p.id,alreadyImported:true,counts:p.counts};
+async function applyReceipt(env,b,user,options={}){
+ if(b.confirmed!==true)throw new UserError('Confirme a conferência da prévia.');const p=await receivePlan(env,b,options);if(b.previewId!==p.id)fail('A prévia mudou. Confira novamente antes de importar.');if(p.alreadyImported)return {id:p.id,alreadyImported:true,counts:p.counts};
  const now=new Date().toISOString(),statements=[env.DB.prepare('INSERT INTO inventory_serial_receipts VALUES (?,?,?,?,?,?,?)').bind(p.id,p.filename,p.date,p.mode,JSON.stringify({mapping:p.mapping,counts:p.counts}),user,now)];
  if(p.mode==='entry')for(const item of new Set(p.units.map(u=>u.item)))statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry',?,'Entrada por seriais',1,?,?)").bind(p.id+':'+item,item,p.units.filter(u=>u.item===item).length,p.date,JSON.stringify({reference:p.filename}),user,now));
  // Equipment first: parents exist before accessories and their validation triggers.
@@ -82,6 +82,7 @@ export function serialDispatchStatements(env,row,workflow,plan,now){
 export async function serialApi(request,env,url,auth,user){
  allowed(auth,['stock','dispatch','coordinator']);const path=url.pathname.replace('/api/inventory/serial-stock','');
  if(path==='/receipts/preview'||path==='/receipts/apply'){allowed(auth,[]);if(request.method!=='POST')throw new UserError('Método inválido.',405);const b=await body(request);if(path.endsWith('/apply'))return applyReceipt(env,b,user);const p=await receivePlan(env,b);return {id:p.id,counts:p.counts,alreadyImported:p.alreadyImported,rows:p.rows};}
+ if(path==='/manual/preview'||path==='/manual/apply'){allowed(auth,['stock']);if(request.method!=='POST')throw new UserError('Método inválido.',405);const b=await body(request);if(path.endsWith('/apply'))return applyReceipt(env,b,user,{manual:true});const p=await receivePlan(env,b,{manual:true});return {id:p.id,counts:p.counts,alreadyImported:p.alreadyImported,rows:p.rows};}
  if(path==='/dispatch-preview'&&request.method==='POST'){const b=await body(request),lines=await validateStockLines(env,b.stockLines);return serialDispatchPlan(env,lines,b.unitIds??null);}
  if(path===''&&request.method==='GET'){
   const units=(await all(env,"SELECT u.*,i.name AS item_name,i.sku,r.filename FROM inventory_serial_units u JOIN inventory_items i ON i.id=u.item_id JOIN inventory_serial_receipts r ON r.id=u.receipt_id WHERE u.status='available' ORDER BY u.kind,u.serial")).map(u=>({...u,payload:JSON.parse(u.payload)}));
