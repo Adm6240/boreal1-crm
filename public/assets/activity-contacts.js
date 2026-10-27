@@ -9,7 +9,7 @@
   const card=document.getElementById('detailPersonCard');
   let people=[],selected='',expanded=false,renderToken=0,current=null;
   const normalize=value=>String(value||'').normalize('NFC').toLocaleLowerCase('pt-BR');
-  const contactKey=person=>String(person.id||person.name);
+  const contactKey=person=>person?String(person.id||person.name):'';
   const channels=(items,fallback,label)=>items?.length?items:(fallback?[{label,value:fallback}]:[]);
   function showCard(person){
     card.replaceChildren();card.hidden=!person;if(!person)return;
