@@ -104,6 +104,14 @@
   }catch(error){if(target?.isConnected)target.textContent=error.message;}}
  function openSection(section){if(busy)return;const next=section==='catalog'?'entry':section;if(!['orders','cancelled','dashboard','movements','entry','serials'].includes(next)||!canOpenSection(next))return;tab=next;message('');render();}
  root.addEventListener('click',e=>{const b=e.target.closest('[data-inv-tab]');if(b)openSection(b.dataset.invTab);});
+ // Update read-only stock views without interrupting an entry, correction, or order form.
+ let syncRunning=false;
+ async function syncVisibleStock(){
+  if(syncRunning||busy||document.visibilityState!=='visible'||!el('stock')?.classList.contains('active')||!['dashboard','movements'].includes(tab)||document.querySelector('.workflow-overlay:not([hidden]),.inv-correction-overlay')||document.activeElement?.closest('#inventoryContent input,#inventoryContent select,#inventoryContent textarea'))return;
+  syncRunning=true;const section=tab;
+  try{const current=await api('');if(section!==tab||busy||document.querySelector('.workflow-overlay:not([hidden]),.inv-correction-overlay')||document.activeElement?.closest('#inventoryContent input,#inventoryContent select,#inventoryContent textarea'))return;const changed=JSON.stringify(current.items)!==JSON.stringify(data.items)||JSON.stringify(current.kits)!==JSON.stringify(data.kits);if(!changed)return;data=current;if(section==='dashboard')window.BorealStockDashboard.render(el('inventoryContent'),data,dashboardFilters);else await fetchMovements();}catch{}finally{syncRunning=false;}
+ }
+ setInterval(syncVisibleStock,30000);
  document.addEventListener('boreal:view',e=>{if(e.detail==='stock')refresh();});window.addEventListener('boreal:inventory-changed',()=>{if(el('stock').classList.contains('active')&&!busy)refresh();});
  window.addEventListener('boreal:authenticated',render);
  window.BorealInventory={prepareDispatch,readDispatch:()=>readLines(el('dispatchStockLines')),refresh,openSection,currentSection:()=>tab};render();
