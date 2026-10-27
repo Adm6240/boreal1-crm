@@ -6,7 +6,7 @@ async function receipt(env,id){
  if(!first)throw new UserError('Entrada não encontrada.',404);
  if(first.kind!=='entry'||first.order_id)throw new UserError('Somente entradas manuais podem ser corrigidas por esta opção.',409);
  if(await env.DB.prepare("SELECT id FROM inventory_serial_receipts WHERE id||':'||?=?").bind(first.item_id,id).first())throw new UserError('Esta entrada possui seriais vinculados. A correção deve considerar os seriais recebidos.',409);
- const context=JSON.parse(first.context),kit=!!context.kitId,entryId=kit?(context.entryId||id.slice(0,-first.item_id.length-1)):id;
+ const context=JSON.parse(first.context);if(context.cancelled)throw new UserError('Esta entrada já foi cancelada.',409);const kit=!!context.kitId,entryId=kit?(context.entryId||id.slice(0,-first.item_id.length-1)):id;
  const rows=kit?(await env.DB.prepare("SELECT * FROM inventory_movements WHERE kind='entry' AND json_extract(context,'$.kitId')=? AND COALESCE(json_extract(context,'$.entryId'),substr(id,1,length(id)-length(item_id)-1))=? ORDER BY id").bind(context.kitId,entryId).all()).results:[first];
  if(!rows?.length||rows.length>100)throw new UserError('Não foi possível conferir os componentes desta entrada.',409);
  return {entryId,kit,rows,context};
@@ -45,4 +45,15 @@ export async function inventoryEntryCorrection(request,env,id,user,h){
   throw error;
  }
  return {saved:true,alreadySaved:false};
+}
+
+export async function cancelInventoryEntry(request,env,id,user,h){
+ const {entryId,kit,rows}=await receipt(env,id),b=await h.body(request),reason=h.txt(b.reason,'motivo do cancelamento',1000),operation=h.key(b.id);
+ if(!Array.isArray(b.revisions)||b.revisions.length!==rows.length||rows.some(r=>!b.revisions.some(v=>v.id===r.id&&v.revision===r.revision)))throw new UserError('A entrada mudou. Atualize as movimentações e tente novamente.',409);
+ const before=snapshot(rows),payload=JSON.stringify({action:'cancel',entryId,reason}),statements=[];
+ statements.push(env.DB.prepare('INSERT INTO inventory_entry_corrections (id,entry_id,payload,before,after,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(operation,entryId,payload,JSON.stringify(before),'[]',reason,user,h.now));
+ for(const r of rows)statements.push(env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_movements WHERE id=? AND revision=? AND COALESCE(json_extract(context,'$.cancelled'),0)=0) THEN 1 ELSE json('entry_revision_conflict') END").bind(r.id,r.revision));
+ for(const r of rows){const context={...JSON.parse(r.context),cancelled:true,cancelReason:reason,cancelledAt:h.now,cancelledBy:user};statements.push(env.DB.prepare('UPDATE inventory_movements SET context=?,revision=revision+1 WHERE id=?').bind(JSON.stringify(context),r.id));statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry_cancel',?,?,1,?,?)").bind('cancel:'+r.id,r.item_id,-r.delta,h.now.slice(0,10),JSON.stringify({reference:context.reference,originalEntry:r.id,kitId:context.kitId,entryId:'cancel:'+entryId,model:'Estorno de entrada'}),reason,user,h.now));}
+ try{await env.DB.batch(statements);}catch(e){if(/inventory_nonnegative|serial_balance/i.test(String(e)))throw new UserError('Não é possível cancelar: o saldo disponível é insuficiente ou está vinculado a seriais. Confira as movimentações antes de continuar.',409);if(/UNIQUE|malformed JSON|entry_revision_conflict/i.test(String(e)))throw new UserError('A entrada já foi cancelada ou mudou. Atualize as movimentações.',409);throw e;}
+ return {cancelled:true,kit};
 }

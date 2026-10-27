@@ -1,4 +1,4 @@
-import {inventoryEntryCorrection} from './inventory-entry-corrections.mjs';
+import {inventoryEntryCorrection,cancelInventoryEntry} from './inventory-entry-corrections.mjs';
 import {listInventoryMovements} from './inventory-movements.mjs';
 import {UserError,limitedBody} from './email.mjs';
 const txt=(v,label,max=200,required=true)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())throw new UserError('Preencha '+label+' (até '+max+' caracteres).');return v.trim();};
@@ -61,6 +61,7 @@ export async function inventoryApi(request,env,url,auth,user){
   const serialSummary=await env.DB.prepare("SELECT SUM(CASE WHEN kind='equipment' THEN 1 ELSE 0 END) AS equipment,SUM(CASE WHEN kind='battery' AND parent_id IS NULL THEN 1 ELSE 0 END) AS batteries,SUM(CASE WHEN kind='charger' AND parent_id IS NULL THEN 1 ELSE 0 END) AS chargers,SUM(CASE WHEN kind='equipment' AND EXISTS(SELECT 1 FROM inventory_serial_units b WHERE b.parent_id=u.id AND b.kind='battery' AND b.status='available') AND EXISTS(SELECT 1 FROM inventory_serial_units c WHERE c.parent_id=u.id AND c.kind='charger' AND c.status='available') THEN 1 ELSE 0 END) AS complete FROM inventory_serial_units u WHERE status='available'").first();
   return {items,serialSummary,kits:kits.map(k=>({...k,components:JSON.parse(k.components).map(c=>{const item=items.find(i=>i.id===c.itemId);return item?{...c,name:item.name,sku:item.sku}:c;})}))};
  }
+ if(/^\/api\/inventory\/entries\/[^/]+\/cancel$/.test(path)&&request.method==='POST'){role(auth,'stock');return cancelInventoryEntry(request,env,decodeURIComponent(path.split('/').at(-2)),user,{body,txt,key,now});}
  if(/^\/api\/inventory\/entries\/[^/]+$/.test(path)&&['GET','PATCH'].includes(request.method)){if(request.method==='PATCH')role(auth,'stock');return inventoryEntryCorrection(request,env,decodeURIComponent(path.split('/').at(-1)),user,{body,txt,qty,key,inventoryDate,now});}
  if(path==='/api/inventory/movements'&&request.method==='GET')return listInventoryMovements(env,url,inventoryDate);
  const itemMatch=path.match(/^\/api\/inventory\/items\/([^/]+)$/);
