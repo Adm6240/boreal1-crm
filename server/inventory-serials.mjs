@@ -9,13 +9,13 @@ const chunks=(a,n=100)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice
 const label=k=>k==='battery'?'Bateria':k==='charger'?'Carregador':'Equipamento';
 const fail=message=>{throw new UserError(message,409);};
 export const criticalKitAlert='⚠️ Atenção: Estoque de acessórios avulsos insuficiente para atender o pedido. Deseja utilizar os acessórios dos kits completos para atender a esta venda?';
-async function body(request){try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,1048576)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Dados inválidos.');}}
+async function body(request){try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,4*1024*1024)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Dados inválidos.');}}
 function allowed(auth,roles){if(!['admin',...roles].includes(auth.role))throw new UserError('Seu perfil não permite esta operação.',403);}
-async function receivePlan(env,b,{manual=false}={}){
+async function receivePlan(env,b,{manual=false,maxRows=100}={}){
  if(!b||typeof b!=='object'||Array.isArray(b))throw new UserError('Dados da importação inválidos.');
  const filename=text(b.filename,'nome do arquivo',250),date=inventoryDate(b.date),mode=b.mode;
  if(!['entry','identify'].includes(mode))throw new UserError('Escolha nova entrada ou identificação de saldo existente.');
- if(!Array.isArray(b.rows)||!b.rows.length||b.rows.length>100)throw new UserError('Envie de 1 a 100 linhas por lote.');
+ if(!Array.isArray(b.rows)||!b.rows.length||b.rows.length>maxRows)throw new UserError(`Envie de 1 a ${maxRows.toLocaleString('pt-BR')} linhas por lote.`);
  if(b.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw new UserError('Linha inválida na planilha.');
  const rows=b.rows.map((r,i)=>({equipment:serial(r.equipment,'Serial do equipamento'),seal:serial(r.seal,'Lacre'),battery:serial(r.battery,'Serial da bateria'),charger:serial(r.charger,'Serial do carregador'),sheet:text(r.sheet||'Planilha','aba',100),line:Number.isSafeInteger(r.line)&&r.line>0?r.line:i+1}));
  if(rows.some(r=>!r.equipment&&!r.battery&&!r.charger||r.seal&&!r.equipment))throw new UserError('Linha vazia ou lacre sem equipamento. Confira a planilha.');
@@ -46,13 +46,15 @@ async function applyReceipt(env,b,user,options={}){
  // Equipment first: parents exist before accessories and their validation triggers.
  for(const batch of chunks([...p.units].sort((a,b)=>(a.kind==='equipment'?-1:0)-(b.kind==='equipment'?-1:0))))statements.push(env.DB.prepare(`INSERT INTO inventory_serial_units (id,item_id,kind,serial,serial_key,seal,seal_key,parent_id,origin_id,receipt_id,payload,created_at) SELECT json_extract(value,'$.id'),json_extract(value,'$.item'),json_extract(value,'$.kind'),json_extract(value,'$.serial'),json_extract(value,'$.key'),json_extract(value,'$.seal'),json_extract(value,'$.sealKey'),json_extract(value,'$.parent'),json_extract(value,'$.origin'),?,json_extract(value,'$.payload'),? FROM json_each(?)`).bind(p.id,now,JSON.stringify(batch)));
  for(const batch of chunks(p.units))statements.push(env.DB.prepare(`INSERT INTO inventory_serial_events SELECT ?||json_extract(value,'$.id'),json_extract(value,'$.id'),?,NULL,NULL,json_extract(value,'$.payload'),?,? FROM json_each(?)`).bind(p.id+':',p.mode,user,now,JSON.stringify(batch)));
- for(const r of p.rows.filter(r=>r.equipment)){const e=p.units.find(u=>u.kind==='equipment'&&u.key===norm(r.equipment));for(const kind of ['battery','charger'])if(!r[kind])statements.push(env.DB.prepare('INSERT INTO inventory_serial_shortages (id,equipment_id,kind,active_key,created_at) VALUES (?,?,?,?,?)').bind(p.id+':'+e.id+':'+kind,e.id,kind,e.id+':'+kind,now));}
+ const equipmentByKey=new Map(p.units.filter(u=>u.kind==='equipment').map(u=>[u.key,u.id])),shortages=[];
+ for(const r of p.rows)if(r.equipment){const equipment=equipmentByKey.get(norm(r.equipment));for(const kind of ['battery','charger'])if(!r[kind])shortages.push({equipment,kind});}
+ for(const batch of chunks(shortages))statements.push(env.DB.prepare(`INSERT INTO inventory_serial_shortages (id,equipment_id,kind,active_key,created_at) SELECT ?||json_extract(value,'$.equipment')||':'||json_extract(value,'$.kind'),json_extract(value,'$.equipment'),json_extract(value,'$.kind'),json_extract(value,'$.equipment')||':'||json_extract(value,'$.kind'),? FROM json_each(?)`).bind(p.id+':',now,JSON.stringify(batch)));
  try{await env.DB.batch(statements);}catch(e){if(/UNIQUE|serial_balance|serial_parent|kit_changed|malformed JSON/.test(String(e)))fail('O estoque mudou ou estes seriais já foram importados. Atualize a prévia; nenhum saldo deste lote foi alterado.');throw e;}
  return {id:p.id,counts:p.counts,alreadyImported:false};
 }
 // The item or kit is resolved on the server, so client-supplied serials cannot change its composition.
 async function integratedPlan(env,b){
- if(!b||!['item','kit'].includes(b.type)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>100)throw new UserError('Informe de 1 a 100 unidades para preencher os seriais.');
+ if(!b||!['item','kit'].includes(b.type)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>1000)throw new UserError('Informe de 1 a 1.000 unidades para preencher os seriais.');
  const date=inventoryDate(b.date),reference=text(b.reference,'origem / documento',200),note=text(b.note??'','observação',3000,false);let lines,kitSnapshot=null,context={reference},mapping={},name='';
  const classify=item=>{const value=(item.name+' '+item.sku).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return item.kind==='equipment'?'equipment':/bateria/.test(value)?'battery':/carregador|fonte/.test(value)?'charger':null;};
  if(b.type==='item'){
@@ -69,7 +71,7 @@ async function integratedPlan(env,b){
   if(!row||typeof row!=='object')throw new UserError('Confira a linha '+(index+1)+'.');for(const kind of ['equipment','battery','charger'])if(row[kind]&&!mapping[kind])throw new UserError('O serial na linha '+(index+1)+' não pertence à composição selecionada.');
   const main=b.type==='kit'?'equipment':Object.keys(mapping)[0];if(!String(row[main]||'').trim())throw new UserError('Preencha o serial do item em todas as linhas.');
  }
- const receipt={filename:'Entrada · '+reference,date,mode:'entry',mapping,rows},p=await receivePlan(env,receipt,{manual:true});const details={type:b.type,quantity:b.quantity,reference,note,...(kitSnapshot?{kitId:kitSnapshot.id,kitName:kitSnapshot.name,condition:b.condition,components:kitSnapshot.components}:{itemId:lines[0].itemId})};const signature=await hash({receipt:p.id,details,lines:lines.map(l=>[l.itemId,l.quantity])});
+ const receipt={filename:'Entrada · '+reference,date,mode:'entry',mapping,rows},p=await receivePlan(env,receipt,{manual:true,maxRows:1000});const details={type:b.type,quantity:b.quantity,reference,note,...(kitSnapshot?{kitId:kitSnapshot.id,kitName:kitSnapshot.name,condition:b.condition,components:kitSnapshot.components}:{itemId:lines[0].itemId})};const signature=await hash({receipt:p.id,details,lines:lines.map(l=>[l.itemId,l.quantity])});
  if(p.alreadyImported){const saved=await env.DB.prepare('SELECT payload FROM inventory_serial_receipts WHERE id=?').bind(p.id).first(),stored=JSON.parse(saved.payload);if(stored.signature!==signature)fail('Estes seriais já pertencem a outra entrada. Confira os dados.');}
  return {receipt,p,signature,details,integration:{signature,details,lines,context,note,kitSnapshot},name};
 }
@@ -108,7 +110,7 @@ export async function serialApi(request,env,url,auth,user){
  allowed(auth,['stock','dispatch','coordinator']);const path=url.pathname.replace('/api/inventory/serial-stock','');
  if(path==='/receipts/preview'||path==='/receipts/apply'){allowed(auth,[]);if(request.method!=='POST')throw new UserError('Método inválido.',405);const b=await body(request);if(path.endsWith('/apply'))return applyReceipt(env,b,user);const p=await receivePlan(env,b);return {id:p.id,counts:p.counts,alreadyImported:p.alreadyImported,rows:p.rows};}
  if(path==='/manual/preview'||path==='/manual/apply'){allowed(auth,['stock']);if(request.method!=='POST')throw new UserError('Método inválido.',405);const b=await body(request);if(path.endsWith('/apply'))return applyReceipt(env,b,user,{manual:true});const p=await receivePlan(env,b,{manual:true});return {id:p.id,counts:p.counts,alreadyImported:p.alreadyImported,rows:p.rows};}
- if(path==='/integrated/preview'||path==='/integrated/apply'){allowed(auth,['stock']);if(request.method!=='POST')throw new UserError('Método inválido.',405);const b=await body(request),plan=await integratedPlan(env,b);if(path.endsWith('/preview'))return {id:plan.signature,counts:plan.p.counts,alreadyImported:plan.p.alreadyImported,name:plan.name};if(b.confirmed!==true||b.previewId!==plan.signature)fail('A entrada mudou. Confira os seriais novamente antes de confirmar.');return applyReceipt(env,{...plan.receipt,previewId:plan.p.id,confirmed:true},user,{manual:true,integration:plan.integration});}
+ if(path==='/integrated/preview'||path==='/integrated/apply'){allowed(auth,['stock']);if(request.method!=='POST')throw new UserError('Método inválido.',405);const b=await body(request),plan=await integratedPlan(env,b);if(path.endsWith('/preview'))return {id:plan.signature,counts:plan.p.counts,alreadyImported:plan.p.alreadyImported,name:plan.name};if(b.confirmed!==true||b.previewId!==plan.signature)fail('A entrada mudou. Confira os seriais novamente antes de confirmar.');return applyReceipt(env,{...plan.receipt,previewId:plan.p.id,confirmed:true},user,{manual:true,maxRows:1000,integration:plan.integration});}
  if(path==='/dispatch-preview'&&request.method==='POST'){const b=await body(request),lines=await validateStockLines(env,b.stockLines);return serialDispatchPlan(env,lines,b.unitIds??null);}
  if(path===''&&request.method==='GET'){
   const units=(await all(env,"SELECT u.*,i.name AS item_name,i.sku,r.filename FROM inventory_serial_units u JOIN inventory_items i ON i.id=u.item_id JOIN inventory_serial_receipts r ON r.id=u.receipt_id WHERE u.status='available' ORDER BY u.kind,u.serial")).map(u=>({...u,payload:JSON.parse(u.payload)}));
