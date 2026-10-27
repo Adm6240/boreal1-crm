@@ -1,3 +1,4 @@
+import {reservedForItem} from './inventory-reservations.mjs';
 import {inventoryEntryCorrection,cancelInventoryEntry} from './inventory-entry-corrections.mjs';
 import {listInventoryMovements} from './inventory-movements.mjs';
 import {UserError,limitedBody} from './email.mjs';
@@ -56,10 +57,11 @@ export async function inventoryApi(request,env,url,auth,user){
   return {reset:true,alreadyReset:false,removed:counts};
  }
  if(path==='/api/inventory'&&request.method==='GET'){
-  const items=(await env.DB.prepare("SELECT i.id,i.sku,i.name,i.manufacturer,i.kind,i.balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.manufacturer,i.sku").all()).results||[];
+  const items=(await env.DB.prepare(`SELECT i.id,i.sku,i.name,i.manufacturer,i.kind,i.balance AS physicalBalance,${reservedForItem} AS reserved,i.balance-${reservedForItem} AS balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.manufacturer,i.sku`).all()).results||[];
   const kits=(await env.DB.prepare('SELECT * FROM inventory_kits ORDER BY name').all()).results||[];
   const serialSummary=await env.DB.prepare("SELECT SUM(CASE WHEN kind='equipment' THEN 1 ELSE 0 END) AS equipment,SUM(CASE WHEN kind='battery' AND parent_id IS NULL THEN 1 ELSE 0 END) AS batteries,SUM(CASE WHEN kind='charger' AND parent_id IS NULL THEN 1 ELSE 0 END) AS chargers,SUM(CASE WHEN kind='equipment' AND EXISTS(SELECT 1 FROM inventory_serial_units b WHERE b.parent_id=u.id AND b.kind='battery' AND b.status='available') AND EXISTS(SELECT 1 FROM inventory_serial_units c WHERE c.parent_id=u.id AND c.kind='charger' AND c.status='available') THEN 1 ELSE 0 END) AS complete FROM inventory_serial_units u WHERE status='available'").first();
-  return {items,serialSummary,kits:kits.map(k=>({...k,components:JSON.parse(k.components).map(c=>{const item=items.find(i=>i.id===c.itemId);return item?{...c,name:item.name,sku:item.sku}:c;})}))};
+  const legacyOrders=await env.DB.prepare("SELECT COUNT(*) n FROM client_orders WHERE status IN ('maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing') AND json_extract(workflow,'$.stockReservation') IS NULL").first();
+  return {items,serialSummary,unreservedOrders:legacyOrders?.n||0,kits:kits.map(k=>({...k,components:JSON.parse(k.components).map(c=>{const item=items.find(i=>i.id===c.itemId);return item?{...c,name:item.name,sku:item.sku}:c;})}))};
  }
  if(/^\/api\/inventory\/entries\/[^/]+\/cancel$/.test(path)&&request.method==='POST'){role(auth,'stock');return cancelInventoryEntry(request,env,decodeURIComponent(path.split('/').at(-2)),user,{body,txt,key,now});}
  if(/^\/api\/inventory\/entries\/[^/]+$/.test(path)&&['GET','PATCH'].includes(request.method)){if(request.method==='PATCH')role(auth,'stock');return inventoryEntryCorrection(request,env,decodeURIComponent(path.split('/').at(-1)),user,{body,txt,qty,key,inventoryDate,now});}

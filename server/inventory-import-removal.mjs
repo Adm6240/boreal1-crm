@@ -1,3 +1,4 @@
+import {allReservationsGuard} from './inventory-reservations.mjs';
 import {UserError,limitedBody} from './email.mjs';
 const tables={
  inventory_items:['id','sku','name','kind','balance','minimum','created_at','condition'],
@@ -7,7 +8,7 @@ const tables={
  inventory_import_lines:['id','batch_id','item_id','record_key','status','date','payload'],
  inventory_movement_notes:['movement_id','note','revision','updated_by','updated_at']
 };
-const keep=`(i.id!=('imp-'||substr(c.identity_key,1,40)) OR EXISTS(SELECT 1 FROM inventory_movements m WHERE m.item_id=i.id) OR EXISTS(SELECT 1 FROM inventory_kits k,json_each(k.components) j WHERE json_extract(j.value,'$.itemId')=i.id) OR EXISTS(SELECT 1 FROM client_orders o,json_each(o.workflow,'$.shipping.stockLines') j WHERE json_extract(j.value,'$.itemId')=i.id))`;
+const keep=`(i.id!=('imp-'||substr(c.identity_key,1,40)) OR EXISTS(SELECT 1 FROM inventory_movements m WHERE m.item_id=i.id) OR EXISTS(SELECT 1 FROM inventory_kits k,json_each(k.components) j WHERE json_extract(j.value,'$.itemId')=i.id) OR EXISTS(SELECT 1 FROM client_orders o,json_each(o.workflow,'$.shipping.stockLines') j WHERE json_extract(j.value,'$.itemId')=i.id) OR EXISTS(SELECT 1 FROM client_orders o,json_each(o.workflow,'$.stockReservation.lines') j WHERE o.status NOT IN ('cancelled','dispatched','completed') AND json_extract(j.value,'$.itemId')=i.id))`;
 const remaining=`CASE WHEN c.status='ready' THEN max(0,i.balance-max(0,COALESCE(c.source_balance,0))) ELSE i.balance END`;
 const afterCondition=`COALESCE(json_extract(c.payload,'$.condition'),i.condition)`;
 const object=(columns,alias)=>'json_object('+columns.flatMap(c=>["'"+c+"'",alias+'."'+c+'"']).join(',')+')';
@@ -29,7 +30,7 @@ export async function inventoryImportRemoval(request,env,url,auth,user){
   statements.push(env.DB.prepare("UPDATE inventory_import_items SET status=(SELECT json_extract(a.payload,'$.status') FROM inventory_import_trash_rows a WHERE a.trash_id=? AND a.entity='inventory_import_items' AND a.row_key=inventory_import_items.item_id) WHERE item_id IN (SELECT row_key FROM inventory_import_trash_rows WHERE trash_id=? AND entity='inventory_import_items')").bind(id,id));
   statements.push(env.DB.prepare("UPDATE inventory_items SET balance=(SELECT json_extract(a.payload,'$.balance') FROM inventory_import_trash_rows a WHERE a.trash_id=? AND a.entity='inventory_items' AND a.row_key=inventory_items.id),condition=(SELECT json_extract(a.payload,'$.condition') FROM inventory_import_trash_rows a WHERE a.trash_id=? AND a.entity='inventory_items' AND a.row_key=inventory_items.id) WHERE id IN (SELECT row_key FROM inventory_import_trash_rows WHERE trash_id=? AND entity='inventory_items')").bind(id,id,id));
   statements.push(env.DB.prepare("UPDATE inventory_import_trash SET status='restored',restored_at=? WHERE id=?").bind(new Date().toISOString(),id));
-  try{await env.DB.batch(statements);}catch{throw new UserError('O estoque mudou após a remoção. A restauração não foi aplicada para preservar os dados atuais.',409);}return {restored:true};
+  statements.push(allReservationsGuard(env));try{await env.DB.batch(statements);}catch{throw new UserError('O estoque mudou após a remoção. A restauração não foi aplicada para preservar os dados atuais.',409);}return {restored:true};
  }
  const match=url.pathname.match(/^\/api\/inventory\/imports\/([^/]+)\/removal$/);if(!match)throw new UserError('Operação não encontrada.',404);const batchId=match[1];
  const batch=await env.DB.prepare('SELECT * FROM inventory_import_batches WHERE id=?').bind(batchId).first();if(!batch){const prior=await env.DB.prepare("SELECT id,summary FROM inventory_import_trash WHERE batch_id=? AND status='removed' ORDER BY removed_at DESC LIMIT 1").bind(batchId).first();if(prior)return {removed:true,alreadyRemoved:true,id:prior.id,summary:JSON.parse(prior.summary)};throw new UserError('Importação não encontrada.',404);}
@@ -49,5 +50,5 @@ export async function inventoryImportRemoval(request,env,url,auth,user){
  statements.push(env.DB.prepare('DELETE FROM inventory_movement_notes WHERE movement_id IN (SELECT id FROM inventory_import_lines WHERE batch_id=?)').bind(batchId));
  for(const table of ['inventory_import_lines','inventory_import_drafts','inventory_import_items','inventory_import_batches'])statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE ${table==='inventory_import_batches'?'id':'batch_id'}=?`).bind(batchId));
  statements.push(env.DB.prepare("DELETE FROM inventory_items WHERE id IN (SELECT row_key FROM inventory_import_trash_rows WHERE trash_id=? AND entity='inventory_items' AND json_extract(payload,'$._keep')=0)").bind(id));
- try{await env.DB.batch(statements);}catch{throw new UserError('A limpeza não foi aplicada porque o estoque mudou. Atualize a prévia e tente novamente.',409);}return {removed:true,id,summary};
+ statements.push(allReservationsGuard(env));try{await env.DB.batch(statements);}catch{throw new UserError('A limpeza não foi aplicada porque o estoque mudou. Atualize a prévia e tente novamente.',409);}return {removed:true,id,summary};
 }

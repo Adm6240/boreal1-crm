@@ -8,6 +8,7 @@ export async function cancelOrder(env,row,body,user,actor){
  if(typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>2000)throw new UserError('Informe o motivo do cancelamento (até 2.000 caracteres).');
  if(body.confirmed!==true)throw new UserError('Confirme o cancelamento do pedido.');
  const reason=body.reason.trim(),workflow=JSON.parse(row.workflow||'{}'),prior=workflow.cancellation;
+ if(workflow.stockReservation&&row.status!=='cancelled'&&body.returned!==true)throw new UserError('Confirme que os itens reservados retornaram e foram conferidos no Estoque.',400);
  const result=async(order,alreadyCancelled)=>({order:orderData(order),alreadyCancelled,project:(await listProjectStages(env,{id:row.client_id})).find(p=>p.project.normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ')===row.project_key)||null});
  if(row.status==='cancelled'){
   if(prior?.revision===body.revision&&prior.reason===reason&&prior.module===body.module&&prior.by===user)return result(row,true);

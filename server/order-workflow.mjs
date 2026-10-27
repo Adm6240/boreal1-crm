@@ -1,3 +1,4 @@
+import {reservationGuard,sameReservedLines} from './inventory-reservations.mjs';
 import {cancelOrder} from './order-cancellation.mjs';
 import {validateSerialDispatch,serialDispatchStatements} from './inventory-serials.mjs';
 import {UserError,limitedBody} from './email.mjs';
@@ -9,6 +10,7 @@ import {setProjectStage} from './project-stages.mjs';
 const steps={
   stock_intake:{module:'stock',from:'awaiting_setup',to:body=>body.available?'maintenance':'awaiting_goods',label:'Estoque recebeu o pedido'},
   stock_arrived:{module:'stock',from:'awaiting_goods',to:'maintenance',label:'Mercadoria disponível no estoque'},
+  stock_reserve:{module:'stock',from:null,to:null,label:'Reserva registrada pelo Estoque'},
   maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Manutenção iniciada'},
   maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'dispatch_pending',label:'Configuração concluída; enviado à expedição'},
   dispatch_prepare:{module:'dispatch',from:'dispatch_pending',to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
@@ -57,6 +59,15 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.warrantyMonths=body.warrantyMonths;workflow.saleAt=date(body.saleAt,'data de venda');
     details={available:body.available,orderRef,warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
   }
+  let reserveLines=null;
+  if(body.action==='stock_reserve'&&(!['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing'].includes(row.status)||workflow.stockReservation))throw new UserError('Esta reserva não está disponível para o pedido.',409);
+  if(body.action==='stock_reserve'||body.action==='stock_arrived'||body.action==='stock_intake'&&body.available===true){
+    reserveLines=await validateStockLines(env,body.stockLines);
+    const expectedEquipment=JSON.parse(row.payload).items.filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0);
+    let actualEquipment=0;for(const line of reserveLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item.kind==='equipment')actualEquipment+=line.quantity;}
+    if(actualEquipment!==expectedEquipment)throw new UserError('A quantidade de equipamentos reservada deve corresponder à quantidade do pedido.',409);
+    workflow.stockReservation={lines:reserveLines,at:now,by:user};details={...details,reserved:true};
+  }
   if(body.action==='stock_warranty'){
     if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já enviado; dados históricos exigem revisão administrativa.');
     if(workflow.warrantyMonths!=null)throw new UserError('Garantia já cadastrada.');
@@ -74,6 +85,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.configurationNotes=notes;details={configurationNotes:notes};
   }
   if(body.action==='dispatch_save'){
+    if(!workflow.stockReservation)throw new UserError('O Estoque precisa registrar a reserva deste pedido antes da expedição.',409);
     const documentType=body.documentType;
     if(!['invoice','declaration'].includes(documentType))throw new UserError('Selecione nota fiscal ou declaração de conteúdo.');
     const invoiceNumber=typeof body.invoiceNumber==='string'?body.invoiceNumber.trim():'';
@@ -88,16 +100,19 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     const items=JSON.parse(row.payload).items,equipmentSerials=validateSerials(body.equipmentSerials,items),serialRows=validateSerialRows(body.serialRows,items,equipmentSerials);
     for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior&&prior.order_id!==id)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
     const stockLines=await validateStockLines(env,body.stockLines);
+    if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError('Os itens da expedição devem corresponder à reserva feita pelo Estoque.',409);
     serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
     workflow.shipping={serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked};
   }
   if(body.action==='dispatch'){
+    if(!workflow.stockReservation)throw new UserError('O Estoque precisa registrar a reserva deste pedido antes do despacho.',409);
     if(!workflow.shipping?.documentType||!workflow.shipping?.carrier||!workflow.shipping?.volumeCount||workflow.shipping?.serialChecked!==true)throw new UserError('Complete o preparo e confirme os números de série antes do envio.');
     if(body.approved!==true)throw new UserError('Confirme o despacho do pedido.');
     validateSerials(workflow.shipping.equipmentSerials,JSON.parse(row.payload).items);
     if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
     workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines);
+    if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,workflow.shipping.stockLines))throw new UserError('Os itens não correspondem à reserva deste pedido.',409);
     serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
   }
@@ -110,8 +125,8 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   workflow.events=[...(workflow.events||[]),{action:body.action,label:status==='dispatch_pending'&&step.module==='stock'?'Mercadoria disponível; enviado à Expedição':step.label,status,at:now,by:user,...details}];
   let updated;
   try{const update=env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
-    if(body.action==='dispatch'){const results=await env.DB.batch([update,...serialDispatchStatements(env,row,workflow,serialPlan,now),...stockDispatchStatements(env,row,workflow,now),...equipmentStatements(env,row,workflow,now)]);updated=results[0].results?.[0];}else updated=await update.first();}
-  catch(error){if(/serial_revision|serial_balance|idx_serial_kit_slot|idx_serial_shortage/.test(String(error)))throw new UserError('O estoque por seriais mudou. Atualize a separação antes de despachar.',409);if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
+    if(body.action==='dispatch'){const results=await env.DB.batch([...reservationGuard(env,workflow.shipping.stockLines,row.id),update,...serialDispatchStatements(env,row,workflow,serialPlan,now),...stockDispatchStatements(env,row,workflow,now),...equipmentStatements(env,row,workflow,now)]);updated=results[workflow.shipping.stockLines.length].results?.[0];}else if(reserveLines){const results=await env.DB.batch([...reservationGuard(env,reserveLines,row.id),update]);updated=results[reserveLines.length].results?.[0];}else updated=await update.first();}
+  catch(error){if(/stock_reservation_conflict|malformed JSON/.test(String(error)))throw new UserError('Saldo disponível insuficiente: parte dos itens já está reservada. Atualize o estoque e confira as quantidades.',409);if(/serial_revision|serial_balance|idx_serial_kit_slot|idx_serial_shortage/.test(String(error)))throw new UserError('O estoque por seriais mudou. Atualize a separação antes de despachar.',409);if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
   if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   if(status==='completed'){
     const project=JSON.parse(updated.payload)?.snapshot?.project;

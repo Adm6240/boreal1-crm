@@ -1,3 +1,4 @@
+import {allReservationsGuard} from './inventory-reservations.mjs';
 import {UserError} from './email.mjs';
 
 // A kit receipt keeps its original component ratios even if the kit catalog changes.
@@ -38,9 +39,10 @@ export async function inventoryEntryCorrection(request,env,id,user,h){
  for(const r of rows)statements.push(env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_movements WHERE id=? AND revision=?) THEN 1 ELSE json('entry_revision_conflict') END").bind(r.id,r.revision));
  for(const [item,delta]of changes)if(delta)statements.push(env.DB.prepare('UPDATE inventory_items SET balance=balance+? WHERE id=?').bind(delta,item));
  for(const r of after)statements.push(env.DB.prepare('UPDATE inventory_movements SET item_id=?,delta=?,date=?,context=?,note=?,revision=? WHERE id=?').bind(r.itemId,r.quantity,r.date,JSON.stringify(r.context),r.note,r.revision,r.id));
+ statements.push(allReservationsGuard(env));
  try{await env.DB.batch(statements);}catch(error){
   const saved=await prior();if(saved?.entry_id===entryId&&saved.payload===payload)return {saved:true,alreadySaved:true};
-  if(/inventory_nonnegative|serial_balance/i.test(error.message))throw new UserError('A correção retiraria itens já utilizados ou vinculados a seriais. Confira o saldo disponível antes de reduzir a entrada ou trocar o item.',409);
+  if(/inventory_nonnegative|serial_balance|stock_reservation_conflict|malformed JSON/i.test(error.message))throw new UserError('A correção retiraria itens já utilizados ou vinculados a seriais. Confira o saldo disponível antes de reduzir a entrada ou trocar o item.',409);
   if(/malformed JSON|entry_revision_conflict/i.test(error.message))throw new UserError('A entrada mudou em outra sessão. Feche e abra novamente a correção.',409);
   throw error;
  }
@@ -54,6 +56,7 @@ export async function cancelInventoryEntry(request,env,id,user,h){
  statements.push(env.DB.prepare('INSERT INTO inventory_entry_corrections (id,entry_id,payload,before,after,reason,author_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(operation,entryId,payload,JSON.stringify(before),'[]',reason,user,h.now));
  for(const r of rows)statements.push(env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_movements WHERE id=? AND revision=? AND COALESCE(json_extract(context,'$.cancelled'),0)=0) THEN 1 ELSE json('entry_revision_conflict') END").bind(r.id,r.revision));
  for(const r of rows){const context={...JSON.parse(r.context),cancelled:true,cancelReason:reason,cancelledAt:h.now,cancelledBy:user};statements.push(env.DB.prepare('UPDATE inventory_movements SET context=?,revision=revision+1 WHERE id=?').bind(JSON.stringify(context),r.id));statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry_cancel',?,?,1,?,?)").bind('cancel:'+r.id,r.item_id,-r.delta,h.now.slice(0,10),JSON.stringify({reference:context.reference,originalEntry:r.id,kitId:context.kitId,entryId:'cancel:'+entryId,model:'Estorno de entrada'}),reason,user,h.now));}
- try{await env.DB.batch(statements);}catch(e){if(/inventory_nonnegative|serial_balance/i.test(String(e)))throw new UserError('Não é possível cancelar: o saldo disponível é insuficiente ou está vinculado a seriais. Confira as movimentações antes de continuar.',409);if(/UNIQUE|malformed JSON|entry_revision_conflict/i.test(String(e)))throw new UserError('A entrada já foi cancelada ou mudou. Atualize as movimentações.',409);throw e;}
+ statements.push(allReservationsGuard(env));
+ try{await env.DB.batch(statements);}catch(e){if(/inventory_nonnegative|serial_balance|stock_reservation_conflict|malformed JSON/i.test(String(e)))throw new UserError('Não é possível cancelar: o saldo disponível é insuficiente ou está vinculado a seriais. Confira as movimentações antes de continuar.',409);if(/UNIQUE|malformed JSON|entry_revision_conflict/i.test(String(e)))throw new UserError('A entrada já foi cancelada ou mudou. Atualize as movimentações.',409);throw e;}
  return {cancelled:true,kit};
 }

@@ -64,17 +64,19 @@
   function stepFor(order,area){
     if(order.status==='cancelled'||!window.BorealAuth?.canWorkflow(area))return null;
     if(area==='stock'&&order.workflow.warrantyMonths==null&&order.status!=='awaiting_setup'&&!['dispatched','completed'].includes(order.status))return 'stock_warranty';
+    if(area==='stock'&&!order.workflow.stockReservation&&['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing'].includes(order.status))return 'stock_reserve';
     if(area==='stock')return {awaiting_setup:'stock_intake',awaiting_goods:'stock_arrived',dispatched:'stock_complete'}[order.status]||null;
     if(area==='maintenance')return {maintenance:'maintenance_start',maintenance_in_progress:'maintenance_finish'}[order.status]||null;
     if(area==='dispatch')return {dispatch_pending:'dispatch_prepare',dispatch_preparing:'dispatch_save'}[order.status]||null;
     return null;
   }
-  const labels={stock_warranty:'Cadastrar garantia',stock_intake:'Receber no Estoque',stock_arrived:'Encaminhar à Manutenção',maintenance_start:'Iniciar Manutenção',maintenance_finish:'Concluir e enviar à Expedição',dispatch_prepare:'Iniciar preparo',dispatch_save:'Salvar preparo',dispatch:'Confirmar envio',stock_complete:'Concluir pedido'};
+  const labels={stock_reserve:'Reservar equipamentos',stock_warranty:'Cadastrar garantia',stock_intake:'Receber no Estoque',stock_arrived:'Encaminhar à Manutenção',maintenance_start:'Iniciar Manutenção',maintenance_finish:'Concluir e enviar à Expedição',dispatch_prepare:'Iniciar preparo',dispatch_save:'Salvar preparo',dispatch:'Confirmar envio',stock_complete:'Concluir pedido'};
   function fields(action){
-    if(action==='cancel')return `<p>O pedido será encerrado e mantido no histórico de pedidos cancelados.</p><label>Motivo do cancelamento<textarea name="reason" required maxlength="2000" rows="4" placeholder="Informe por que este pedido deve ser cancelado"></textarea></label><label class="workflow-radio"><input type="checkbox" name="confirmed" required> Confirmo o cancelamento deste pedido</label><button type="button" class="secondary" id="workflowBackToOrder">Voltar ao pedido</button>`;
+    if(action==='cancel')return `<p>O pedido será encerrado e mantido no histórico de pedidos cancelados.</p><label>Motivo do cancelamento<textarea name="reason" required maxlength="2000" rows="4" placeholder="Informe por que este pedido deve ser cancelado"></textarea></label><label class="workflow-radio"><input type="checkbox" name="confirmed" required> Confirmo o cancelamento deste pedido</label>${selected.workflow.stockReservation?'<label class="workflow-radio"><input type="checkbox" name="returned" required> Confirmei que os itens reservados retornaram e foram conferidos no Estoque</label>':''}<button type="button" class="secondary" id="workflowBackToOrder">Voltar ao pedido</button>`;
     if(action==='stock_warranty')return `<label>Garantia do projeto (meses)<input name="warrantyMonths" type="number" min="0" max="120" step="1" required></label><label>Data de venda<input name="saleAt" type="date" required></label>`;
-    if(action==='stock_intake')return `<label>Número do pedido<input name="orderRef" required maxlength="80" autocomplete="off" placeholder="Ex.: 1234/2026"></label><label>Garantia do projeto (meses)<input name="warrantyMonths" type="number" min="0" max="120" step="1" required placeholder="Ex.: 36"></label><label>Data de venda<input name="saleAt" type="date" required value="${today()}"></label><fieldset><legend>Mercadoria disponível?</legend><label class="workflow-radio"><input type="radio" name="available" value="yes" required> Sim, encaminhar ao preparo</label><label class="workflow-radio"><input type="radio" name="available" value="no"> Não, aguardar mercadoria</label></fieldset>`;
-    if(action==='stock_arrived')return `<p>A mercadoria chegou ao Estoque? Encaminhe ao preparo. Pedidos somente de acessórios seguem para a Expedição.</p>`;
+    if(action==='stock_intake')return `<label>Número do pedido<input name="orderRef" required maxlength="80" autocomplete="off" placeholder="Ex.: 1234/2026"></label><label>Garantia do projeto (meses)<input name="warrantyMonths" type="number" min="0" max="120" step="1" required placeholder="Ex.: 36"></label><label>Data de venda<input name="saleAt" type="date" required value="${today()}"></label><fieldset><legend>Mercadoria disponível?</legend><label class="workflow-radio"><input type="radio" name="available" value="yes" required> Sim, encaminhar ao preparo</label><label class="workflow-radio"><input type="radio" name="available" value="no"> Não, aguardar mercadoria</label></fieldset><div id="reservationStockSelection"></div>`;
+    if(action==='stock_reserve')return `<p>Pedido anterior sem reserva. Confira e registre os itens que estão em preparo.</p><div id="reservationStockSelection"></div>`;
+    if(action==='stock_arrived')return `<p>A mercadoria chegou ao Estoque? Encaminhe ao preparo. Pedidos somente de acessórios seguem para a Expedição.</p><div id="reservationStockSelection"></div>`;
     if(action==='maintenance_start')return `<fieldset class="workflow-technicians"><legend>Técnicos responsáveis pela configuração</legend><p>Selecione todos os técnicos que atuarão neste pedido.</p>${['Daniel','Felipe M.','Vitor'].map(name=>`<label class="workflow-radio"><input type="checkbox" name="technicians" value="${name}"> ${name}</label>`).join('')}</fieldset>`;
     if(action==='maintenance_finish')return `<label>Configuração realizada<textarea name="configurationNotes" required maxlength="2000" rows="4" placeholder="Descreva o que foi configurado"></textarea></label>`;
     if(action==='dispatch_prepare')return `<p>O pedido passará para Em preparo. Preencha o documento, o transporte, os volumes e a conferência dos números de série antes de enviá-lo.</p>`;
@@ -99,6 +101,7 @@
     el('workflowFields').innerHTML=action?fields(action):'';
     el('workflowCancelOrder').hidden=!canCancel(order,area);el('workflowCancelOrder').disabled=false;el('workflowSubmit').classList.remove('workflow-danger');
     if(action==='dispatch_save')window.BorealInventory?.prepareDispatch(selected);
+    if(['stock_intake','stock_arrived','stock_reserve'].includes(action))window.BorealInventory?.prepareReservation(selected);
     el('workflowSubmit').hidden=!action;el('workflowSubmit').textContent=labels[action]||'';
     el('workflowSend').hidden=action!=='dispatch_save'||order.workflow.shipping?.serialChecked!==true;
     el('workflowSend').disabled=false;updateDispatchFields();
@@ -129,6 +132,7 @@
     const action=overlay.dataset.action,module=overlay.dataset.module,body={action,module,revision:selected.revision};
     if(['stock_intake','stock_warranty'].includes(action)){body.warrantyMonths=Number(form.elements.namedItem('warrantyMonths').value);body.saleAt=form.elements.namedItem('saleAt').value;}
     if(action==='stock_intake'){body.orderRef=form.elements.namedItem('orderRef').value;body.available=form.elements.namedItem('available').value==='yes';}
+    if(action==='stock_reserve'||action==='stock_arrived'||action==='stock_intake'&&body.available){try{body.stockLines=window.BorealInventory.readReservation();}catch(error){el('workflowError').textContent=error.message;return;}}
     if(action==='maintenance_start'){
       body.technicians=[...form.querySelectorAll('input[name="technicians"]:checked')].map(input=>input.value);
       if(!body.technicians.length){el('workflowError').textContent='Selecione pelo menos um técnico responsável.';return;}
@@ -145,7 +149,7 @@
       body.serialNotes=form.elements.namedItem('serialNotes').value;
     }
     if(action==='dispatch'){body.dispatchAt=form.elements.namedItem('dispatchAt').value;body.approved=form.elements.namedItem('approved').checked;}
-    if(action==='cancel'){body.reason=form.elements.namedItem('reason').value;body.confirmed=form.elements.namedItem('confirmed').checked;}
+    if(action==='cancel'){body.reason=form.elements.namedItem('reason').value;body.confirmed=form.elements.namedItem('confirmed').checked;body.returned=form.elements.namedItem('returned')?.checked===true;}
     if(action==='stock_complete')body.receivedAt=form.elements.namedItem('receivedAt').value;
     saving=true;el('workflowSubmit').disabled=true;el('workflowCancelOrder').disabled=true;el('workflowError').textContent='';
     try{

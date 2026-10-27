@@ -91,6 +91,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   if(row.status==='cancelled')throw new UserError('Pedido cancelado. O histórico está disponível somente para consulta.',409);
   if(row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
   if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já despachado. Os dados da saída estão preservados no histórico.',409);
+  if(JSON.parse(row.workflow||'{}').stockReservation&&JSON.stringify(JSON.parse(row.payload).items)!==JSON.stringify(payload.items))throw new UserError('Os itens deste pedido já estão reservados. Cancele e confira a devolução antes de alterar os itens.',409);
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
   const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, project_key = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,projectKey,user,new Date().toISOString(),row.id,client.id,body.revision).first();
   if(!updated)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
