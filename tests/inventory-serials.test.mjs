@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../server/index.mjs';
 import {environment,request} from './helpers.mjs';
-import {serialDispatchPlan,serialDispatchStatements} from '../server/inventory-serials.mjs';
+import {serialDispatchPlan,serialDispatchStatements,validateSerialDispatch} from '../server/inventory-serials.mjs';
 import '../public/assets/inventory-serial-parser.js';
 const post=(env,path,body)=>worker.fetch(request('/api/inventory/serial-stock'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
 const get=async env=>(await worker.fetch(request('/api/inventory/serial-stock'),env)).json();
@@ -92,4 +92,8 @@ test('One 1,000-kit receipt is atomic, deduplicated and records all components i
 });
 test('Large equipment-only receipts record incomplete units without exceeding batch limits',async()=>{
  const env=await setup();env.sqlite.prepare("UPDATE inventory_items SET name='Impressora XM7-40' WHERE id='eq'").run();const b={type:'item',itemId:'eq',quantity:1000,date:'2026-10-27',reference:'NF 1001',note:'',rows:Array.from({length:1000},(_,i)=>({equipment:'IMP-'+i}))};const response=await post(env,'/integrated/preview',b);assert.equal(response.status,200,await response.clone().text());const plan=await response.json();const saved=await post(env,'/integrated/apply',{...b,previewId:plan.id,confirmed:true});assert.equal(saved.status,200,await saved.clone().text());assert.equal(env.sqlite.prepare('SELECT count(*) n FROM inventory_serial_shortages').get().n,2000);assert.equal(env.sqlite.prepare("SELECT balance FROM inventory_items WHERE id='eq'").get().balance,1000);
+});
+
+test('Equipment received without a seal can be selected for dispatch and the serial remains verified',async()=>{
+ const env=await setup();env.sqlite.prepare("UPDATE inventory_items SET name='Impressora XM7-40' WHERE id='eq'").run();const b={type:'item',itemId:'eq',quantity:1,date:'2026-10-27',reference:'NF sem lacre',note:'',rows:[{equipment:'EQ-SEM-LACRE'}]},preview=await (await post(env,'/integrated/preview',b)).json();assert.equal((await post(env,'/integrated/apply',{...b,previewId:preview.id,confirmed:true})).status,200);const stored=env.sqlite.prepare("SELECT seal FROM inventory_serial_units WHERE serial='EQ-SEM-LACRE'").get();assert.equal(stored.seal,null);const lines=[{itemId:'eq',quantity:1,name:'Impressora'}],plan=await serialDispatchPlan(env,lines),saved={unitIds:plan.units.map(u=>u.id),fingerprint:plan.fingerprint,allowKitBreak:false};const validated=await validateSerialDispatch(env,lines,saved,[{serial:'EQ-SEM-LACRE'}]);assert.equal(validated.units[0].serial,'EQ-SEM-LACRE');await assert.rejects(validateSerialDispatch(env,lines,saved,[{serial:'SERIAL-DIFERENTE'}]),/corresponder/);
 });
