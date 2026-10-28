@@ -1,3 +1,4 @@
+import {outboundCorrection} from './inventory-outbound-corrections.mjs';
 import {reservedForItem} from './inventory-reservations.mjs';
 import {inventoryEntryCorrection,cancelInventoryEntry} from './inventory-entry-corrections.mjs';
 import {listInventoryMovements} from './inventory-movements.mjs';
@@ -63,6 +64,7 @@ export async function inventoryApi(request,env,url,auth,user){
   const legacyOrders=await env.DB.prepare("SELECT COUNT(*) n FROM client_orders WHERE status IN ('maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing') AND json_extract(workflow,'$.stockReservation') IS NULL").first();
   return {items,serialSummary,unreservedOrders:legacyOrders?.n||0,kits:kits.map(k=>({...k,components:JSON.parse(k.components).map(c=>{const item=items.find(i=>i.id===c.itemId);return item?{...c,name:item.name,sku:item.sku}:c;})}))};
  }
+ if(/^\/api\/inventory\/movements\/[^/]+\/outbound-correction$/.test(path)&&['GET','POST'].includes(request.method)){role(auth,'stock');return outboundCorrection(request,env,decodeURIComponent(path.split('/').at(-2)),user);}
  if(/^\/api\/inventory\/entries\/[^/]+\/cancel$/.test(path)&&request.method==='POST'){role(auth,'stock');return cancelInventoryEntry(request,env,decodeURIComponent(path.split('/').at(-2)),user,{body,txt,key,now});}
  if(/^\/api\/inventory\/entries\/[^/]+$/.test(path)&&['GET','PATCH'].includes(request.method)){if(request.method==='PATCH')role(auth,'stock');return inventoryEntryCorrection(request,env,decodeURIComponent(path.split('/').at(-1)),user,{body,txt,qty,key,inventoryDate,now});}
  if(path==='/api/inventory/movements'&&request.method==='GET')return listInventoryMovements(env,url,inventoryDate);
