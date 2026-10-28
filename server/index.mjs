@@ -168,7 +168,8 @@ async function api(request,env,url){
       const companyMonthly=Array.from({length:12},(_,index)=>Object.values(result.monthly).reduce((total,months)=>total+(months[index]||0),0));
       return json({year,monthly:matched?{[matched]:result.monthly[matched]}:{},companyMonthly,orderCount:result.orderCount,historicalMonthCount:result.historicalMonthCount,coveredOrderCount:result.coveredOrderCount});
     }
-    return json(result);
+    const companyMonthly=Array.from({length:12},(_,index)=>Object.values(result.monthly).reduce((total,months)=>total+(months[index]||0),0));
+    return json({...result,companyMonthly});
   }
   if(url.pathname==='/api/clients' && request.method==='POST'){requireRole(auth,'admin','coordinator','commercial');return json({client:await saveProfile(request,env,null,ensureForUser,user,auth)},201);}
   if(url.pathname==='/api/clients/pre-registration' && request.method==='POST'){requireRole(auth,'admin','coordinator','commercial');return json({client:await savePreRegistration(request,env,ensureForUser,user,auth)});}

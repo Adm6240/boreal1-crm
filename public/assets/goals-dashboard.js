@@ -9,7 +9,7 @@ const sumValues=values=>values.reduce((sum,value)=>sum+(Number(value)||0),0);
 const goalMoney=value=>(Number(value)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 const goalMoneyExact=value=>(Number(value)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const salaryRule=percent=>{const amount=percent/100;return percent+'% do salário-base · '+amount.toLocaleString('pt-BR',{maximumFractionDigits:1})+' '+(amount===1?'salário':'salários')};
-const allGoalOwners=()=>[...new Set([...Object.keys(salesGoals.annual),...Object.keys(salesGoals.monthly)])];
+const allGoalOwners=()=>Object.keys(salesGoals.annual);
 const escapeGoal=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 function syncGoalOwnerFilter(){const select=document.getElementById('ownerFilter'),selected=select.value,names=allGoalOwners();names.forEach(owner=>{if(![...select.options].some(option=>option.value===owner))select.add(new Option(owner,owner))});[...select.options].filter(option=>option.value!=='Todos os consultores'&&!names.includes(option.value)).forEach(option=>option.remove());select.value=[...select.options].some(option=>option.value===selected)?selected:'Todos os consultores'}
 function goalOwners(){const selected=document.getElementById('ownerFilter').value;return selected==='Todos os consultores'?allGoalOwners():[selected]}

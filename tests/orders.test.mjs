@@ -61,6 +61,7 @@ test('All movement types are accepted and free movements may have a zero order v
 });
 test('Goal actuals include generated paid orders once, grouped by consultant and Brazil month',async()=>{
   const env=environment(),url='/api/goals/actuals?year=2026';
+  env.sqlite.prepare('INSERT INTO goal_settings (year,payload,updated_by,updated_at) VALUES (2026,?,?,?)').run(JSON.stringify({year:2026,annual:{'Felipe Henrique':0,Danielle:0}}),'fixture','2026-10-27');
   assert.equal((await worker.fetch(new Request('https://boreal.test'+url),env)).status,401);
   assert.equal((await worker.fetch(request('/api/goals/actuals?year=xyz'),env)).status,400);
   const original={...payload(),orderValue:100000,snapshot:{...payload().snapshot,consultant:'Felipe Henrique'}};

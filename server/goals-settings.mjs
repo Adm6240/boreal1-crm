@@ -4,6 +4,11 @@ import {requireRole} from './users.mjs';
 const defaults={year:2026,generalTarget:3600000,superPercent:130,generalBonusPercent:100,superBonusPercent:200,annual:{'Danielle':1440000}};
 const testName='felipe henrique almeida de oliveira';
 export function cleanGoalSettings(settings){return {...settings,annual:Object.fromEntries(Object.entries(settings.annual||{}).filter(([name])=>name.trim().normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ')!==testName))};}
+export async function goalOwnersForYear(env,year){
+ const row=await env.DB.prepare('SELECT payload FROM goal_settings WHERE year=?').bind(year).first();
+ const settings=row?JSON.parse(row.payload):year===defaults.year?defaults:{annual:{}};
+ return Object.keys(cleanGoalSettings(settings).annual);
+}
 const number=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
 export async function readGoalSettings(env,user){
   requireRole(user,'admin','coordinator','commercial');
