@@ -22,7 +22,7 @@ function validate(body,client){
   const s=body.snapshot,d=body.delivery;
   const snapshot={client:client.name,state:client.state,project:text(s.project,'Projeto',200,true),consultant:text(s.consultant,'Consultor',160,true),contact:text(s.contact,'Contato',180),email:text(s.email,'E-mail',254),phone:text(s.phone,'Telefone',60),value:s.value,software:text(s.software,'Software',200)||null};
   if(typeof snapshot.value!=='number' || !Number.isFinite(snapshot.value) || snapshot.value<0 || snapshot.value>1e12)throw new UserError('O valor do projeto é inválido.');
-  const movement=text(body.movement,'Movimentação',50,true),orderValue=body.orderValue;
+  const movement=text(body.movement,'Movimentação',50,true);let orderValue=body.orderValue;
   if(!movements.has(movement))throw new UserError('Selecione uma movimentação válida.');
   if(typeof orderValue!=='number' || !Number.isFinite(orderValue) || orderValue<0 || orderValue>1e12 || Math.abs(orderValue*100-Math.round(orderValue*100))>1e-6)throw new UserError('Informe o valor do pedido em reais, com até duas casas decimais.');
   const isRental=movement==='Locação simples (CL100)'||movement==='Locação com compras (CL200)';let rental;
@@ -39,6 +39,7 @@ function validate(body,client){
     if(category && !['Impressora móvel','Impressora de mesa','Coletor de dados','Outro equipamento'].includes(category))throw new UserError('Selecione um tipo de equipamento válido.');
     return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),category,quantity:item.quantity};
   });
+  if(rental&&body.rental.unitMonthlyValue!==undefined){const unit=body.rental.unitMonthlyValue;if(typeof unit!=='number'||!Number.isFinite(unit)||unit<0||unit>1e12||Math.abs(unit*100-Math.round(unit*100))>1e-6)throw new UserError('Confira o valor mensal por equipamento.');const quantity=items.filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0),monthlyCents=Math.round(unit*100)*quantity,totalCents=monthlyCents*rental.months;if(!quantity||!Number.isSafeInteger(monthlyCents)||!Number.isSafeInteger(totalCents)||totalCents>1e14)throw new UserError('Confira os valores e quantidades da locação.');rental={months:rental.months,unitMonthlyValue:unit,monthlyValue:monthlyCents/100};orderValue=totalCents/100;}
   return {snapshot,movement,orderValue,...(rental?{rental}:{}),...(warrantyMonths!=null?{warrantyMonths}:{}),delivery,items,notes:text(body.notes,'Observações',3000)};
 }
 export function orderData(row){return {id:row.id,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),orderRef:row.order_ref||null,workflow:JSON.parse(row.workflow||'{}'),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
