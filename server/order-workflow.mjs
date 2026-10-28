@@ -85,7 +85,6 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.configurationNotes=notes;details={configurationNotes:notes};
   }
   if(body.action==='dispatch_save'){
-    if(!workflow.stockReservation)throw new UserError('O Estoque precisa registrar a reserva deste pedido antes da expedição.',409);
     const documentType=body.documentType;
     if(!['invoice','declaration'].includes(documentType))throw new UserError('Selecione nota fiscal ou declaração de conteúdo.');
     const invoiceNumber=typeof body.invoiceNumber==='string'?body.invoiceNumber.trim():'';
@@ -100,10 +99,18 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     const items=JSON.parse(row.payload).items,equipmentSerials=validateSerials(body.equipmentSerials,items),serialRows=validateSerialRows(body.serialRows,items,equipmentSerials);
     for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior&&prior.order_id!==id)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
     const stockLines=await validateStockLines(env,body.stockLines);
+    if(!workflow.stockReservation){
+      if(!row.created_at||row.created_at>='2026-10-27T20:15:17.442Z')throw new UserError('O Estoque precisa registrar a reserva deste pedido antes da expedição.',409);
+      if(body.legacyReservationConfirmed!==true)throw new UserError('Confirme a reserva dos itens para este pedido anterior.',400);
+      const expected=items.filter(i=>i.kind==='equipment').reduce((sum,i)=>sum+i.quantity,0);let actual=0;
+      for(const line of stockLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item?.kind==='equipment')actual+=line.quantity;}
+      if(actual!==expected)throw new UserError('A quantidade de equipamentos reservada deve corresponder à quantidade do pedido.',409);
+      reserveLines=stockLines;workflow.stockReservation={lines:stockLines,at:now,by:user,legacy:true};
+    }
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError('Os itens da expedição devem corresponder à reserva feita pelo Estoque.',409);
     serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
     workflow.shipping={serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
-    details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked};
+    details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked,...(reserveLines?{reserved:true,legacy:true}:{})};
   }
   if(body.action==='dispatch'){
     if(!workflow.stockReservation)throw new UserError('O Estoque precisa registrar a reserva deste pedido antes do despacho.',409);
