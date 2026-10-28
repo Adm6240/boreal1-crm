@@ -25,6 +25,9 @@ function validate(body,client){
   const movement=text(body.movement,'Movimentação',50,true),orderValue=body.orderValue;
   if(!movements.has(movement))throw new UserError('Selecione uma movimentação válida.');
   if(typeof orderValue!=='number' || !Number.isFinite(orderValue) || orderValue<0 || orderValue>1e12 || Math.abs(orderValue*100-Math.round(orderValue*100))>1e-6)throw new UserError('Informe o valor do pedido em reais, com até duas casas decimais.');
+  const isRental=movement==='Locação simples (CL100)'||movement==='Locação com compras (CL200)';let rental;
+  if(body.rental!=null){if(!isRental||!object(body.rental)||!Number.isSafeInteger(body.rental.months)||body.rental.months<1||body.rental.months>1200||typeof body.rental.monthlyValue!=='number'||!Number.isFinite(body.rental.monthlyValue)||body.rental.monthlyValue<0||body.rental.monthlyValue>1e12||Math.abs(body.rental.monthlyValue*100-Math.round(body.rental.monthlyValue*100))>1e-6)throw new UserError('Confira o prazo e o valor mensal da locação.');rental={months:body.rental.months,monthlyValue:body.rental.monthlyValue};}
+  const warrantyMonths=body.warrantyMonths;if(warrantyMonths!=null&&(!Number.isSafeInteger(warrantyMonths)||warrantyMonths<0||warrantyMonths>120))throw new UserError('Informe a garantia em meses, de 0 a 120.');
   const delivery={recipient:text(d.recipient,'Destinatário',180,true),postalCode:text(d.postalCode,'CEP',9,true).replace(/-/g,''),street:text(d.street,'Logradouro',200,true),number:text(d.number,'Número',30,true),complement:text(d.complement,'Complemento',160),district:text(d.district,'Bairro',120,true),city:text(d.city,'Município',120,true),state:text(d.state,'UF de entrega',2,true).toUpperCase()};
   if(!/^\d{8}$/.test(delivery.postalCode))throw new UserError('Informe um CEP com 8 dígitos.');
   if(!states.has(delivery.state))throw new UserError('Selecione a UF de entrega.');
@@ -36,7 +39,7 @@ function validate(body,client){
     if(category && !['Impressora móvel','Impressora de mesa','Coletor de dados','Outro equipamento'].includes(category))throw new UserError('Selecione um tipo de equipamento válido.');
     return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),category,quantity:item.quantity};
   });
-  return {snapshot,movement,orderValue,delivery,items,notes:text(body.notes,'Observações',3000)};
+  return {snapshot,movement,orderValue,...(rental?{rental}:{}),...(warrantyMonths!=null?{warrantyMonths}:{}),delivery,items,notes:text(body.notes,'Observações',3000)};
 }
 export function orderData(row){return {id:row.id,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),orderRef:row.order_ref||null,workflow:JSON.parse(row.workflow||'{}'),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
 export async function listOrders(env,client){
@@ -77,10 +80,11 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do pedido são inválidos.');}
   const payload=validate(body,context);
   if(actor?.role==='commercial')payload.snapshot.consultant=actor.consultantName;
-  const serialized=JSON.stringify(payload),projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
+  let serialized=JSON.stringify(payload);const projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
   const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND id = ?').bind(client.id,body.id).first();
   const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=? AND status!='cancelled'").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
   let row=await find();
+  if(row){const old=JSON.parse(row.payload),wf=JSON.parse(row.workflow||'{}');if(body.warrantyMonths===undefined&&old.warrantyMonths!=null)payload.warrantyMonths=old.warrantyMonths;if(body.rental===undefined&&old.rental&&payload.movement===old.movement)payload.rental=old.rental;if(wf.warrantyMonths!=null){if(body.warrantyMonths!==undefined&&body.warrantyMonths!==wf.warrantyMonths)throw new UserError('A garantia já foi confirmada pelo Estoque; solicite a correção ao setor responsável.',409);payload.warrantyMonths=wf.warrantyMonths;}serialized=JSON.stringify(payload);}
   if(row&&actor?.role==='commercial'&&normalize(JSON.parse(row.payload).snapshot.consultant)!==normalize(actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
   if(!row){
     if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
