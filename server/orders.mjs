@@ -79,6 +79,7 @@ export async function listGoalActuals(env,year){
 export async function saveOrder(request,env,context,ensureClient,user,actor=null){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do pedido inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do pedido são inválidos.');}
+  if(body.company!==undefined&&!['Boreal','Aurora'].includes(body.company))throw new UserError('Selecione Boreal ou Aurora.');
   const payload=validate(body,context);
   if(actor?.role==='commercial')payload.snapshot.consultant=actor.consultantName;
   let serialized=JSON.stringify(payload);const projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
@@ -91,17 +92,19 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
     if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
     const now=new Date().toISOString();
     // Independent orders share a project; retrying the same UUID stays idempotent.
-    await env.DB.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now).run();
+    await env.DB.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at,workflow) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now,JSON.stringify({company:body.company||'Boreal'})).run();
     row=await find();
-    if(row?.id===body.id && row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order_new');return {order:orderData(row),created:true,projectValue:await projectValue()};}
+    if(row?.id===body.id && row.payload===serialized && (!body.company||JSON.parse(row.workflow||'{}').company===body.company)){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order_new');return {order:orderData(row),created:true,projectValue:await projectValue()};}
   }
   if(!row || row.id!==body.id)throw new UserError('Não foi possível identificar este pedido. Reabra o formulário.',409);
   if(row.status==='cancelled')throw new UserError('Pedido cancelado. O histórico está disponível somente para consulta.',409);
-  if(row.payload===serialized){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
+  const workflow=JSON.parse(row.workflow||'{}'),previousCompany=workflow.company||'Boreal',nextCompany=body.company||previousCompany;
+  if(row.payload===serialized&&previousCompany===nextCompany){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
   if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já despachado. Os dados da saída estão preservados no histórico.',409);
   if(JSON.parse(row.workflow||'{}').stockReservation&&JSON.stringify(JSON.parse(row.payload).items)!==JSON.stringify(payload.items))throw new UserError('Os itens deste pedido já estão reservados. Cancele e confira a devolução antes de alterar os itens.',409);
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
-  const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, project_key = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,projectKey,user,new Date().toISOString(),row.id,client.id,body.revision).first();
+  if(previousCompany!==nextCompany){workflow.company=nextCompany;workflow.events=[...(workflow.events||[]),{action:'company_label',label:'Empresa identificada: '+nextCompany,status:row.status,at:new Date().toISOString(),by:user}];}
+  const updated=await env.DB.prepare('UPDATE client_orders SET payload = ?, project_key = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND client_id = ? AND revision = ? RETURNING *').bind(serialized,projectKey,JSON.stringify(workflow),user,new Date().toISOString(),row.id,client.id,body.revision).first();
   if(!updated)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
   await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');
   return {order:orderData(updated),created:false,projectValue:await projectValue()};
