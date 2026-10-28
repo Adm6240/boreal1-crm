@@ -23,7 +23,7 @@ export async function listInventoryMovements(env,url,validateDate){
  if(condition){where.push('itemCondition=?');params.push(condition);}
  const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)throw new UserError('Página inválida.');
  const source=`WITH raw AS (SELECT * FROM inventory_movements UNION ALL ${archive}), enriched AS (
- SELECT m.*,CASE WHEN m.kind='entry' AND COALESCE(json_extract(m.context,'$.cancelled'),0)=0 AND NOT EXISTS(SELECT 1 FROM inventory_serial_receipts r WHERE r.id||':'||m.item_id=m.id) THEN 1 ELSE 0 END correctable,i.name,i.sku,i.manufacturer,i.kind itemKind,COALESCE(json_extract(m.context,'$.condition'),json_extract(c.payload,'$.condition'),i.condition,'unknown') itemCondition,
+ SELECT m.*,COALESCE(json_extract(o.workflow,'$.company'),'Boreal') orderCompany,o.revision orderRevision,CASE WHEN m.kind='entry' AND COALESCE(json_extract(m.context,'$.cancelled'),0)=0 AND NOT EXISTS(SELECT 1 FROM inventory_serial_receipts r WHERE r.id||':'||m.item_id=m.id) THEN 1 ELSE 0 END correctable,i.name,i.sku,i.manufacturer,i.kind itemKind,COALESCE(json_extract(m.context,'$.condition'),json_extract(c.payload,'$.condition'),i.condition,'unknown') itemCondition,
  COALESCE(NULLIF(json_extract(m.context,'$.contact'),''),json_extract(o.payload,'$.snapshot.contact'),'') contact,
  CASE WHEN m.order_id IS NOT NULL THEN json_array('order',m.order_id)
  WHEN ${url.searchParams.get('grouped')==='1'?'1':'0'}=1 AND m.kind='entry' AND json_extract(m.context,'$.kitId') IS NOT NULL THEN json_array('kit-entry',COALESCE(json_extract(m.context,'$.entryId'),substr(m.id,1,length(m.id)-length(m.item_id)-1)))

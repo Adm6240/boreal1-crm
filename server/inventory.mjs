@@ -24,6 +24,11 @@ export async function inventoryApi(request,env,url,auth,user){
  const path=url.pathname,now=new Date().toISOString();
  const commercialRead=auth.role==='commercial'&&request.method==='GET'&&['/api/inventory','/api/inventory/movements'].includes(path);
  if(!commercialRead)role(auth,'stock','dispatch','coordinator');
+ const companyMatch=path.match(/^\/api\/inventory\/order-company\/([^/]+)$/);
+ if(companyMatch&&request.method==='POST'){
+  role(auth,'stock');const id=decodeURIComponent(companyMatch[1]),b=await body(request);if(!['Boreal','Aurora'].includes(b.company)||!Number.isSafeInteger(b.revision))throw new UserError('Confira a empresa e atualize o pedido.');
+  const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();if(!row)throw new UserError('Pedido não encontrado.',404);if(row.revision!==b.revision)throw new UserError('O pedido mudou. Atualize as movimentações.',409);const wf=JSON.parse(row.workflow||'{}'),old=wf.company||'Boreal';if(old===b.company)return {saved:true};wf.company=b.company;wf.events=[...(wf.events||[]),{action:'company_label',label:'Empresa identificada: '+b.company,status:row.status,at:now,by:user}];const result=await env.DB.prepare('UPDATE client_orders SET workflow=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=? RETURNING id').bind(JSON.stringify(wf),user,now,id,b.revision).first();if(!result)throw new UserError('O pedido mudou. Atualize as movimentações.',409);return {saved:true};
+ }
  if(path==='/api/inventory/reset'&&request.method==='POST'){
   role(auth);const data=await body(request);
   if(data.confirmation!=='ZERAR ESTOQUE')throw new UserError('Confirme a limpeza digitando ZERAR ESTOQUE.');
