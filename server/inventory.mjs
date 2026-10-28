@@ -1,3 +1,4 @@
+import {stockLocation,itemAtLocation,linesAtLocation} from './inventory-locations.mjs';
 import {outboundCorrection} from './inventory-outbound-corrections.mjs';
 import {reservedForItem} from './inventory-reservations.mjs';
 import {inventoryEntryCorrection,cancelInventoryEntry} from './inventory-entry-corrections.mjs';
@@ -63,7 +64,7 @@ export async function inventoryApi(request,env,url,auth,user){
   return {reset:true,alreadyReset:false,removed:counts};
  }
  if(path==='/api/inventory'&&request.method==='GET'){
-  const items=(await env.DB.prepare(`SELECT i.id,i.sku,i.name,i.manufacturer,i.kind,i.balance AS physicalBalance,${reservedForItem} AS reserved,i.balance-${reservedForItem} AS balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.manufacturer,i.sku`).all()).results||[];
+  const items=(await env.DB.prepare(`SELECT i.id,i.sku,i.name,i.manufacturer,i.kind,i.location,i.balance AS physicalBalance,${reservedForItem} AS reserved,i.balance-${reservedForItem} AS balance,i.minimum,i.created_at,c.status AS verificationStatus,c.source_balance AS sourceBalance,c.history_net AS historyNet,c.reason AS verificationReason,COALESCE(json_extract(c.payload,'$.condition'),i.condition) AS condition,json_extract(c.payload,'$.variant') AS variant FROM inventory_items i LEFT JOIN inventory_import_items c ON c.item_id=i.id ORDER BY i.name,i.manufacturer,i.sku`).all()).results||[];
   const kits=(await env.DB.prepare('SELECT * FROM inventory_kits ORDER BY name').all()).results||[];
   const serialSummary=await env.DB.prepare("SELECT SUM(CASE WHEN kind='equipment' THEN 1 ELSE 0 END) AS equipment,SUM(CASE WHEN kind='battery' AND parent_id IS NULL THEN 1 ELSE 0 END) AS batteries,SUM(CASE WHEN kind='charger' AND parent_id IS NULL THEN 1 ELSE 0 END) AS chargers,SUM(CASE WHEN kind='equipment' AND EXISTS(SELECT 1 FROM inventory_serial_units b WHERE b.parent_id=u.id AND b.kind='battery' AND b.status='available') AND EXISTS(SELECT 1 FROM inventory_serial_units c WHERE c.parent_id=u.id AND c.kind='charger' AND c.status='available') THEN 1 ELSE 0 END) AS complete FROM inventory_serial_units u WHERE status='available'").first();
   const legacyOrders=await env.DB.prepare("SELECT COUNT(*) n FROM client_orders WHERE status IN ('maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing') AND json_extract(workflow,'$.stockReservation') IS NULL").first();
@@ -78,16 +79,16 @@ export async function inventoryApi(request,env,url,auth,user){
   role(auth,'stock');const id=key(decodeURIComponent(itemMatch[1])),b=await body(request),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),manufacturer=txt(b.manufacturer??'','fabricante',100,false),minimum=qty(b.minimum,0);
   const current=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(!current)throw new UserError('Item não encontrado.',404);
   const original=b.original;if(!original||['sku','name','manufacturer','minimum'].some(field=>original[field]!==current[field]))throw new UserError('Este cadastro foi alterado. Atualize a página e tente novamente.',409);
-  if(await env.DB.prepare('SELECT id FROM inventory_items WHERE upper(sku)=? AND id<>?').bind(sku,id).first())throw new UserError('Já existe outro item com este código / SKU.',409);
+  if(await env.DB.prepare('SELECT id FROM inventory_items WHERE upper(sku)=? AND location=? AND id<>?').bind(sku,current.location,id).first())throw new UserError('Já existe outro item com este código / SKU.',409);
   const result=await env.DB.prepare('UPDATE inventory_items SET sku=?,name=?,manufacturer=?,minimum=? WHERE id=? AND sku=? AND name=? AND manufacturer=? AND minimum=? RETURNING id').bind(sku,name,manufacturer,minimum,id,current.sku,current.name,current.manufacturer,current.minimum).first();
   if(!result)throw new UserError('Este cadastro foi alterado. Atualize a página e tente novamente.',409);return {updated:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/items'){
   role(auth,'stock');const b=await body(request),id=key(b.id),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),manufacturer=txt(b.manufacturer??'','fabricante',100,false),minimum=qty(b.minimum,0);
   if(!['equipment','accessory'].includes(b.kind))throw new UserError('Selecione equipamento ou acessório.');
-  const condition=b.condition||'unknown';if(!['new','used','refurbished','unknown'].includes(condition))throw new UserError('Condição de estoque inválida.');
-  const existing=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(existing){if(existing.sku===sku&&existing.name===name&&existing.manufacturer===manufacturer)return {item:existing};throw new UserError('Identificador já utilizado.',409);}
-  await env.DB.prepare('INSERT INTO inventory_items (id,sku,name,manufacturer,kind,balance,minimum,created_at,condition) VALUES (?,?,?,?,?,0,?,?,?)').bind(id,sku,name,manufacturer,b.kind,minimum,now,condition).run();return {created:true};
+  const location=stockLocation(b.location);const condition=b.condition||'unknown';if(!['new','used','refurbished','unknown'].includes(condition))throw new UserError('Condição de estoque inválida.');
+  const existing=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(existing){if(existing.sku===sku&&existing.name===name&&existing.manufacturer===manufacturer&&existing.location===location)return {item:existing};throw new UserError('Identificador já utilizado.',409);}
+  await env.DB.prepare('INSERT INTO inventory_items (id,sku,name,manufacturer,kind,balance,minimum,created_at,condition,location) VALUES (?,?,?,?,?,0,?,?,?,?)').bind(id,sku,name,manufacturer,b.kind,minimum,now,condition,location).run();return {created:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/kits'){
   role(auth,'stock');const b=await body(request),id=key(b.id),name=txt(b.name,'nome do kit'),components=await validateStockLines(env,b.components);
@@ -106,7 +107,7 @@ export async function inventoryApi(request,env,url,auth,user){
   role(auth,'stock');const id=key(decodeURIComponent(kitMatch[1])),deleted=await env.DB.prepare('DELETE FROM inventory_kits WHERE id=? RETURNING id').bind(id).first();if(!deleted)throw new UserError('Kit não encontrado.',404);return {deleted:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/entries'){
-  role(auth,'stock');const b=await body(request),id=key(b.id),itemId=key(b.itemId),quantity=qty(b.quantity),date=inventoryDate(b.date),reference=txt(b.reference,'origem / documento',200),note=txt(b.note??'','observação',3000,false);
+  role(auth,'stock');const b=await body(request),id=key(b.id),itemId=await itemAtLocation(env,key(b.itemId),b.location),quantity=qty(b.quantity),date=inventoryDate(b.date),reference=txt(b.reference,'origem / documento',200),note=txt(b.note??'','observação',3000,false);
   if(!await env.DB.prepare('SELECT id FROM inventory_items WHERE id=?').bind(itemId).first())throw new UserError('Item de estoque não encontrado.');
   if(await env.DB.prepare("SELECT item_id FROM inventory_import_items WHERE item_id=? AND status='pending'").bind(itemId).first())throw new UserError('Este item está aguardando conferência. Resolva a pendência antes de registrar entradas.',409);
   const context=JSON.stringify({reference});
@@ -115,9 +116,11 @@ export async function inventoryApi(request,env,url,auth,user){
  }
  if(request.method==='POST'&&path==='/api/inventory/kit-entries'){
   role(auth,'stock');const b=await body(request),id=key(b.id),kitId=key(b.kitId),kitQuantity=qty(b.quantity),date=inventoryDate(b.date),reference=txt(b.reference,'origem / documento',200),note=txt(b.note??'','observação',3000,false),condition=b.condition;
+  const location=stockLocation(b.location),existingEntry=await env.DB.prepare("SELECT i.location FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE json_extract(m.context,'$.entryId')=? LIMIT 1").bind(id).first();
+  if(existingEntry&&existingEntry.location!==location)throw new UserError('Esta entrada já foi registrada em outra unidade.',409);
   if(!['new','used','refurbished'].includes(condition))throw new UserError('Informe se o kit recebido é novo, usado ou recondicionado.');
   const kit=await env.DB.prepare('SELECT * FROM inventory_kits WHERE id=?').bind(kitId).first();if(!kit)throw new UserError('Kit não encontrado.',404);
-  const components=await validateStockLines(env,JSON.parse(kit.components)),lines=components.map(component=>({...component,quantity:qty(component.quantity*kitQuantity)}));
+  const components=await validateStockLines(env,await linesAtLocation(env,JSON.parse(kit.components),b.location)),lines=components.map(component=>({...component,quantity:qty(component.quantity*kitQuantity)}));
   const context=JSON.stringify({reference,model:'Entrada por kit · '+kit.name,kitId,kitName:kit.name,kitQuantity,condition,entryId:id}),statements=[];
   for(const line of lines){const movementId=id+':'+line.itemId,prior=await env.DB.prepare('SELECT * FROM inventory_movements WHERE id=?').bind(movementId).first();if(prior){if(prior.item_id!==line.itemId||prior.delta!==line.quantity||prior.date!==date||prior.context!==context)throw new UserError('Identificador de entrada por kit já utilizado.',409);continue;}statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry',?,?,1,?,?)").bind(movementId,line.itemId,line.quantity,date,context,note,user,now));}
   if(statements.length)await env.DB.batch(statements);return {created:!!statements.length,components:lines.map(line=>({itemId:line.itemId,name:line.name,quantity:line.quantity}))};
