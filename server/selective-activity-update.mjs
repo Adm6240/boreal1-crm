@@ -1,5 +1,6 @@
 import {UserError,digest,limitedBody} from './email.mjs';
 import {crmEpoch,checkCrmEpoch} from './crm-reset.mjs';
+import {importedNoteText,compactNoteText} from './imports.mjs';
 const text=v=>String(v??'').trim();
 const norm=v=>text(v).normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 const allowed=new Set(['danielle','talita','nicholas resende penha']);
@@ -15,7 +16,7 @@ export async function planSelectiveActivities(env,body,auth){
  const keys=JSON.stringify(body.rows.map(i=>text(i?.row?.atividade_id)));
  const prior=new Map((await rows(env,"SELECT * FROM import_records WHERE kind='Atividades' AND source_key IN (SELECT value FROM json_each(?))",keys)).map(r=>[r.source_key,r]));
  const audited=new Set((await rows(env,'SELECT source_key FROM activity_update_audit WHERE source_hash=? AND source_key IN (SELECT value FROM json_each(?))',body.sourceHash,keys)).map(r=>r.source_key));
- const ready=[],issues=[],seen=new Set(),counts={selected:body.rows.length,ready:0,updated:0,created:0,alreadyApplied:0,alreadyCurrent:0,excluded:0,conflicts:0,protectedOverrides:0,completed:0,pending:0,newClients:0};
+ const ready=[],issues=[],seen=new Set(),counts={selected:body.rows.length,ready:0,updated:0,created:0,alreadyApplied:0,alreadyCurrent:0,excluded:0,conflicts:0,protectedOverrides:0,mergedOverrides:0,completed:0,pending:0,newClients:0};
  for(const item of body.rows){
   const row=item?.row,old=item?.old,key=text(row?.atividade_id),owner=norm(row?.responsavel_original),previous=prior.get(key);
   if(!row||!key||!/^\d+$/.test(key)||!allowed.has(owner)||!text(row.assunto)||!['sim','não','nao'].includes(norm(row.concluida))||JSON.stringify(row).length>57000){issues.push({line:item?.line,key,message:'Confira ID, consultor, assunto, conclusão e tamanho da nota.'});continue;}
@@ -33,8 +34,23 @@ export async function planSelectiveActivities(env,body,auth){
    const sourceRow={...saved.row};for(const f of changed)sourceRow[f]=row[f];
    sourceRow.cliente_nome=client.name;sourceRow.cliente_id=client.source_key;
    const next={...saved,row:sourceRow,label:changed.includes('assunto')?text(row.assunto):saved.label,sourceUpdate:{filename:body.filename,hash:body.sourceHash,baselineHash:body.baselineHash}};
-   // A local activity edit is authoritative: update its source, but never overwrite the edited view.
-   if(saved.activity&&changed.some(f=>['assunto','tipo','concluida','data_vencimento','hora_vencimento','nota'].includes(f)))counts.protectedOverrides++;
+   if(saved.activity){
+    const activity={...saved.activity},oldDone=norm(old.concluida)==='sim',newDone=norm(row.concluida)==='sim';let protectedField=false,mergedField=false;
+    for(const [source,field,from,to] of [
+     ['assunto','subject',text(old.assunto),text(row.assunto)],['tipo','type',text(old.tipo),text(row.tipo)],
+     ['data_vencimento','date',text(old.data_vencimento),text(row.data_vencimento)],
+     ['hora_vencimento','time',text(old.hora_vencimento),text(row.hora_vencimento)],
+     ['concluida','completed',oldDone,newDone]]){
+      if(!changed.includes(source))continue;
+      if(activity[field]===undefined||activity[field]===from){activity[field]=to;mergedField=true;}else protectedField=true;
+    }
+    if(changed.includes('nota')){
+     const original=compactNoteText(importedNoteText(old.nota));
+     if(!text(activity.descriptionHtml)&&!activity.descriptionSegments?.length&&compactNoteText(activity.description)===original){activity.description=compactNoteText(importedNoteText(row.nota));mergedField=true;}
+     else protectedField=true;
+    }
+    next.activity=activity;if(protectedField)counts.protectedOverrides++;if(mergedField)counts.mergedOverrides++;
+   }
    ready.push({key,line:item.line,clientId,prior:previous,next});counts.updated++;
   }else{
    const sourceRow={...row,cliente_nome:client.name,cliente_id:client.source_key,consultor_destino:text(row.responsavel_original),pre_cadastro:true};

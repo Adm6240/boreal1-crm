@@ -28,6 +28,13 @@ test('A changed source field already changed in Workstation is quarantined, not 
  const env=await setup(),r=env.sqlite.prepare("SELECT id,payload FROM import_records WHERE kind='Atividades'").get(),saved=JSON.parse(r.payload);saved.row.data_vencimento='2026-11-05';env.sqlite.prepare('UPDATE import_records SET payload=? WHERE id=?').run(JSON.stringify(saved),r.id);
  const p=await planSelectiveActivities(env,body([{line:2,row:changed,old}]),auth);assert.equal(p.counts.conflicts,1);assert.equal(p.counts.ready,0);
 });
+test('Unmodified fields inside an edited activity follow the Pipedrive update',async()=>{
+ const env=await setup(),activity=(await importedData(env,auth)).activities[0];
+ await updateImported(env,activity.importRecordId,{revision:activity.revision,activity:{...activity,notes:[{text:'Anotação Boreal'}]}},auth);
+ const p=await planSelectiveActivities(env,body([{line:2,row:changed,old}]),auth);assert.equal(p.counts.mergedOverrides,1);assert.equal(p.counts.protectedOverrides,0);
+ await applySelectiveActivities(env,{...body([{line:2,row:changed,old}]),epoch:p.epoch},auth);
+ const updated=(await importedData(env,auth)).activities[0];assert.equal(updated.date,'2026-10-30');assert.equal(updated.description,'Nota atualizada');assert.deepEqual(updated.notes,[{text:'Anotação Boreal'}]);
+});
 test('Scoped endpoint requires matching export hashes and admin role',async()=>{
  const env=await setup(),token='f'.repeat(64);env.BOREAL_SELECTIVE_ACTIVITY_TOKEN_SHA256=await digest(new TextEncoder().encode(token));env.BOREAL_SELECTIVE_ACTIVITY_EXPIRES_AT=new Date(Date.now()+60000).toISOString();env.BOREAL_SELECTIVE_ACTIVITY_SOURCE_SHA256=sourceHash;env.BOREAL_SELECTIVE_ACTIVITY_OLD_SHA256=oldHash;env.BOREAL_SELECTIVE_ACTIVITY_BASELINE_SHA256=baselineHash;
  const call=override=>selectiveActivityMaintenance(new Request('https://boreal.test/api/maintenance/selective-activity-update-20261029',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify({...body([{line:2,row:changed,old}]),action:'preview',...override})}),env);

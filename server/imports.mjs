@@ -8,7 +8,7 @@ import {requireRole,listConsultants} from './users.mjs';
 const norm=v=>String(v||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ');
 const str=(v,max=200)=>String(v??'').trim().slice(0,max);
 // Keep paragraph boundaries while removing empty lines accumulated by Pipedrive exports.
-function importedNoteText(value){
+export function importedNoteText(value){
  const entities={nbsp:' ',amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
  return String(value??'').replace(/\r\n?/g,'\n')
   .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
@@ -22,7 +22,7 @@ function importedNoteText(value){
   .replace(/\u00a0/g,' ').replace(/[ \t]+\n/g,'\n').replace(/\n[ \t]+/g,'\n')
   .replace(/\n{3,}/g,'\n\n').trim().slice(0,50000);
 }
-const compactNoteText=value=>String(value??'').replace(/\r\n?/g,'\n').replace(/[ \t\u00a0]+\n/g,'\n').replace(/\n[ \t\u00a0]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+export const compactNoteText=value=>String(value??'').replace(/\r\n?/g,'\n').replace(/[ \t\u00a0]+\n/g,'\n').replace(/\n[ \t\u00a0]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 const kinds=['Clientes','Contatos','Negócios','Atividades'];
 const fields={Clientes:['nome','cliente_id'],Contatos:['nome','contato_id'],Negócios:['titulo','negocio_id'],Atividades:['assunto','atividade_id']};
 const external={Clientes:'id_pipedrive_organizacao',Contatos:'id_pipedrive_pessoa',Negócios:'id_pipedrive_negocio',Atividades:'id_pipedrive_atividade'};
