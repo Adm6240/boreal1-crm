@@ -15,6 +15,12 @@
   const overlay=document.createElement('div');overlay.className='workflow-overlay';overlay.id='workflowOverlay';overlay.hidden=true;
   overlay.innerHTML=`<section class="workflow-dialog" role="dialog" aria-modal="true" aria-labelledby="workflowTitle" tabindex="-1"><header class="workflow-head"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h2 id="workflowTitle">Pedido</h2></div><button type="button" id="workflowClose" aria-label="Fechar">×</button></header><div class="workflow-body" id="workflowBody"></div><form id="workflowForm"><div id="workflowFields"></div><p class="workflow-error" id="workflowError" role="alert"></p><footer><button type="button" class="secondary" id="workflowCancel">Fechar</button><button type="button" class="workflow-danger" id="workflowCancelOrder" hidden>Cancelar pedido</button><button type="button" class="secondary" id="workflowSend" hidden>Confirmar envio</button><button type="submit" class="primary" id="workflowSubmit">Avançar pedido</button></footer></form></section>`;
   document.body.appendChild(overlay);
+  const alertBox=document.createElement('aside');alertBox.className='workflow-alerts';alertBox.setAttribute('aria-label','Avisos de pedidos');alertBox.setAttribute('aria-live','polite');document.body.appendChild(alertBox);
+  let alertStarted=0,alertSeen=new Set();
+  const sectorFor=(action,status)=>action==='created'&&status==='awaiting_setup'?'stock':['stock_intake','stock_arrived'].includes(action)&&status==='maintenance'?'maintenance':(['stock_intake','stock_arrived','maintenance_finish'].includes(action)&&status==='dispatch_pending'?'dispatch':action==='dispatch'&&status==='dispatched'?'stock':null);
+  function notifyOrders(next){if(!alertStarted)return;const role=window.BorealAuth?.user?.role;if(!['stock','maintenance','dispatch','admin'].includes(role))return;
+   for(const order of next){const changes=[{action:'created',status:'awaiting_setup',at:order.createdAt},...(order.workflow?.events||[])];for(const event of changes){const sector=sectorFor(event.action,event.status),time=Date.parse(event.at),key=order.id+'|'+event.action+'|'+event.at;if(!sector||!Number.isFinite(time)||time<alertStarted||alertSeen.has(key))continue;alertSeen.add(key);if(role!=='admin'&&role!==sector)continue;const box=document.createElement('article');box.className='workflow-alert'+(order.workflow?.company==='Aurora'?' workflow-alert-aurora':'');box.innerHTML=`<button type="button" class="workflow-alert-close" aria-label="Fechar aviso">×</button><strong>${sector==='stock'&&event.action==='dispatch'?'Pedido enviado · Estoque':sector==='stock'?'Novo pedido · Estoque':sector==='maintenance'?'Pedido para Manutenção':'Pedido para Expedição'}</strong><span>${escape(order.number||'Pedido sem número')} · ${escape(order.snapshot.client)}</span><small>${escape(equipment(order)||'Pedido de acessórios')} · ${order.workflow?.company==='Aurora'?'Aurora':'Boreal'}</small><button type="button" class="workflow-alert-open">Abrir pedido</button>`;alertBox.append(box);box.querySelector('.workflow-alert-close').onclick=()=>box.remove();box.querySelector('.workflow-alert-open').onclick=()=>{if(!overlay.hidden)return;document.querySelector(`.sidebar [data-view="${sector}"]`)?.click();if(sector==='stock')window.BorealInventory?.openSection('orders');else setListMode(sector,'active');box.remove();open(order.id);};while(alertBox.children.length>5)alertBox.firstElementChild.remove();}}
+  }
   const form=el('workflowForm');
   const equipment=order=>order.items.filter(item=>item.kind==='equipment').map(item=>`${item.quantity} × ${[item.brand,item.description].filter(Boolean).join(' ')}`).join(', ');
   const statusLabel=order=>order.status==='cancelled'?'Cancelado':stages.find(([status])=>status===order.status)?.[1]||'Pedidos pendentes';
@@ -58,7 +64,7 @@
     try{
       const response=await fetch('/api/orders/workflow',{credentials:'same-origin'});if(!response.ok)throw new Error();
       const data=await response.json();if(version!==loadVersion||!window.document)return;
-      orders=data.orders;render();
+      orders=data.orders;notifyOrders(orders);render();
     }catch{if(version!==loadVersion||!window.document)return;orders=[];render();for(const area of areas)el(area+'Status').textContent='Não foi possível carregar os pedidos. Abra esta área novamente para tentar.';}
   }
   function stepFor(order,area){
@@ -165,7 +171,8 @@
   });
   async function refreshCancelledCommercial(data){if(!['admin','coordinator','commercial'].includes(window.BorealAuth?.user?.role))return;await Promise.allSettled([window.BorealGoals?.refresh(),window.BorealReloadImported?.()]);if(!window.document)return;const order=data.order;if(data.project)window.BorealProjectStages?.apply(order.snapshot.client,order.snapshot.state,order.snapshot.project,data.project.stage,data.project.value);if(window.currentClientHistoryRecord)window.BorealHistory?.render(window.currentClientHistoryRecord);}
   document.addEventListener('boreal:view',event=>{if(areas.has(event.detail))refresh();});
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&document.querySelector('.order-area.active'))refresh();});
-  setInterval(()=>{if(window.document&&document.visibilityState==='visible'&&document.querySelector('.order-area.active')&&!saving)refresh();},10000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&window.BorealAuth?.user&&!saving&&(['stock','maintenance','dispatch','admin'].includes(window.BorealAuth.user.role)||document.querySelector('.order-area.active')))refresh();});
+  window.BorealAuth?.ready.then(user=>{if(['stock','maintenance','dispatch','admin'].includes(user?.role)){alertStarted=Date.now();refresh();}});
+  setInterval(()=>{if(window.document&&window.BorealAuth?.user&&!window.BorealAuth.expired&&document.visibilityState==='visible'&&!saving&&(['stock','maintenance','dispatch','admin'].includes(window.BorealAuth.user.role)||document.querySelector('.order-area.active')))refresh();},30000);
   window.BorealOrderFlow={refresh,setListMode};
 })();
