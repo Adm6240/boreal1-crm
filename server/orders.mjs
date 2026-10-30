@@ -1,3 +1,4 @@
+import {validateOrderCoverage} from './order-coverage.mjs';
 import {goalOwnersForYear} from './goals-settings.mjs';
 import {salesNameKey} from './sales-history.mjs';
 import {UserError,limitedBody} from './email.mjs';
@@ -40,7 +41,7 @@ function validate(body,client){
     return {kind:item.kind,brand:text(item.brand,'Marca',100),description:text(item.description,item.kind==='equipment'?'Equipamento / modelo':'Acessório',200,true),category,quantity:item.quantity};
   });
   if(rental&&body.rental.unitMonthlyValue!==undefined){const unit=body.rental.unitMonthlyValue;if(typeof unit!=='number'||!Number.isFinite(unit)||unit<0||unit>1e12||Math.abs(unit*100-Math.round(unit*100))>1e-6)throw new UserError('Confira o valor mensal por equipamento.');const quantity=items.filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0),monthlyCents=Math.round(unit*100)*quantity,totalCents=monthlyCents*rental.months;if(!quantity||!Number.isSafeInteger(monthlyCents)||!Number.isSafeInteger(totalCents)||totalCents>1e14)throw new UserError('Confira os valores e quantidades da locação.');rental={months:rental.months,unitMonthlyValue:unit,monthlyValue:monthlyCents/100};orderValue=totalCents/100;}
-  return {snapshot,movement,orderValue,...(rental?{rental}:{}),...(warrantyMonths!=null?{warrantyMonths}:{}),delivery,items,notes:text(body.notes,'Observações',3000)};
+  return {snapshot,movement,orderValue,...validateOrderCoverage(body),...(rental?{rental}:{}),...(warrantyMonths!=null?{warrantyMonths}:{}),delivery,items,notes:text(body.notes,'Observações',3000)};
 }
 export function orderData(row){return {id:row.id,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),orderRef:row.order_ref||null,workflow:JSON.parse(row.workflow||'{}'),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
 export async function listOrders(env,client){
@@ -86,7 +87,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND id = ?').bind(client.id,body.id).first();
   const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=? AND status!='cancelled'").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
   let row=await find();
-  if(row){const old=JSON.parse(row.payload),wf=JSON.parse(row.workflow||'{}');if(body.warrantyMonths===undefined&&old.warrantyMonths!=null)payload.warrantyMonths=old.warrantyMonths;if(body.rental===undefined&&old.rental&&payload.movement===old.movement)payload.rental=old.rental;if(wf.warrantyMonths!=null){if(body.warrantyMonths!==undefined&&body.warrantyMonths!==wf.warrantyMonths)throw new UserError('A garantia já foi confirmada pelo Estoque; solicite a correção ao setor responsável.',409);payload.warrantyMonths=wf.warrantyMonths;}serialized=JSON.stringify(payload);}
+  if(row){const old=JSON.parse(row.payload),wf=JSON.parse(row.workflow||'{}');if(body.misuseSla===undefined&&old.misuseSla!==undefined){payload.misuseSla=old.misuseSla;payload.misuseSlaPeriod=old.misuseSlaPeriod||'';}if(body.pickupReturn===undefined&&old.pickupReturn!==undefined)payload.pickupReturn=old.pickupReturn;if(body.warrantyMonths===undefined&&old.warrantyMonths!=null)payload.warrantyMonths=old.warrantyMonths;if(body.rental===undefined&&old.rental&&payload.movement===old.movement)payload.rental=old.rental;if(wf.warrantyMonths!=null){if(body.warrantyMonths!==undefined&&body.warrantyMonths!==wf.warrantyMonths)throw new UserError('A garantia já foi confirmada pelo Estoque; solicite a correção ao setor responsável.',409);payload.warrantyMonths=wf.warrantyMonths;}serialized=JSON.stringify(payload);}
   if(row&&actor?.role==='commercial'&&normalize(JSON.parse(row.payload).snapshot.consultant)!==normalize(actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
   if(!row){
     if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
