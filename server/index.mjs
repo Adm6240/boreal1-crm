@@ -1,3 +1,4 @@
+import {downloadOrderDocument} from './order-deliveries.mjs';
 import {contractsApi} from './contracts.mjs';
 import {updateSharedActivity} from './shared-activities.mjs';
 import {clientNotesApi,planNotesImport,applyNotesImport,notesImportMaintenance} from './client-notes.mjs';
@@ -193,10 +194,12 @@ async function api(request,env,url){
   if(url.pathname.startsWith('/api/inventory/imports'))return json(await inventoryImportApi(request,env,url,auth,user));
   if(url.pathname.startsWith('/api/inventory/serial-stock'))return json(await serialApi(request,env,url,auth,user));
   if(url.pathname==='/api/inventory'||url.pathname.startsWith('/api/inventory/'))return json(await inventoryApi(request,env,url,auth,user));
-  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status));return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
+  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','accounting','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','accounting','partial_delivery','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status)||order.workflow.deliveries?.length);return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
+  const orderDocumentMatch=url.pathname.match(/^\/api\/orders\/documents\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
+  if(orderDocumentMatch&&request.method==='GET')return downloadOrderDocument(env,orderDocumentMatch[1],orderDocumentMatch[2],auth);
   const workflowMatch=url.pathname.match(/^\/api\/orders\/workflow\/([a-f0-9-]{36})$/);
   if(workflowMatch && request.method==='POST'){
-    const actionModule={stock:'stock',maintenance:'maintenance',dispatch:'dispatch'}[auth.role];
+    const actionModule={stock:'stock',maintenance:'maintenance',accounting:'accounting',dispatch:'dispatch'}[auth.role];
     if(auth.role!=='admin' && (!actionModule || (await request.clone().json().catch(()=>({}))).module!==actionModule))throw new UserError('Seu cargo acompanha este pedido sem permissão para movimentá-lo.',403);
     return json(await advanceWorkflow(request,env,workflowMatch[1],user,auth));
   }

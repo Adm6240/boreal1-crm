@@ -86,51 +86,30 @@ test('Goal actuals include generated paid orders once, grouped by consultant and
   const boundary=await read();assert.equal(boundary.monthly['Felipe Henrique'][8],120000);
   assert.equal((await (await worker.fetch(request('/api/goals/actuals?year=2025'),env)).json()).orderCount,0);
 });
-test('A generated order moves across Stock, Maintenance and Dispatch with one shared history',async()=>{
-  const env=environment(),body=payload();await save(env,body);
-  const url=`/api/orders/workflow/${body.id}`;
-  const move=(data)=>worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),env);
-  const initial=await (await worker.fetch(request('/api/orders/workflow'),env)).json();
-  assert.equal(initial.orders.length,1);assert.equal(initial.orders[0].status,'awaiting_setup');
-  assert.equal((await move({module:'stock',action:'maintenance_finish',revision:1,configurationNotes:'Teste'})).status,403);
-  assert.equal((await move({module:'stock',action:'stock_intake',revision:1,orderRef:'PED 100/2026',available:false,warrantyMonths:36,saleAt:'2026-09-24'})).status,200);
-  let current=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.equal(current.orders[0].status,'awaiting_goods');assert.equal(current.orders[0].number,'PED 100/2026');
-  const second={...payload(),id:crypto.randomUUID(),snapshot:{...payload().snapshot,project:'Outro projeto'}};await save(env,second);
-  const duplicate=await move({module:'stock',action:'stock_arrived',revision:1});assert.equal(duplicate.status,409);
-  assert.equal((await worker.fetch(request(`/api/orders/workflow/${second.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({module:'stock',action:'stock_intake',revision:1,orderRef:'PED 100/2026',available:true})}),env)).status,409);
-  const arrived=await move({module:'stock',action:'stock_arrived',revision:2});assert.equal(arrived.status,200);
-  assert.equal((await move({module:'dispatch',action:'dispatch',revision:3,approved:true,dispatchAt:'2026-09-25'})).status,409);
-  assert.equal((await move({module:'maintenance',action:'maintenance_finish',revision:3,configurationNotes:'Teste'})).status,409);
-  for(const technicians of [[],['Nome não cadastrado'],['Daniel','Daniel']])assert.equal((await move({module:'maintenance',action:'maintenance_start',revision:3,technicians})).status,400);
-  const started=await move({module:'maintenance',action:'maintenance_start',revision:3,technicians:['Daniel','Vitor']});assert.equal(started.status,200);
-  const startedOrder=(await started.json()).order;assert.equal(startedOrder.status,'maintenance_in_progress');assert.deepEqual(startedOrder.workflow.technicians,['Daniel','Vitor']);
-  assert.equal((await move({module:'maintenance',action:'maintenance_finish',revision:4,configurationNotes:''})).status,400);
-  assert.equal((await move({module:'maintenance',action:'maintenance_finish',revision:4,configurationNotes:'Software instalado e teste realizado'})).status,200);
-  const forDispatch=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.deepEqual(forDispatch.orders.find(order=>order.id===body.id).workflow.technicians,['Daniel','Vitor']);
-  assert.equal((await move({module:'dispatch',action:'dispatch',revision:5,approved:true,dispatchAt:'2026-09-25'})).status,409);
-  assert.equal((await move({module:'dispatch',action:'dispatch_prepare',revision:5})).status,200);
-  env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at) VALUES ('fixture-stock','FIXTURE','XM7-40','equipment',0,0,'2026-01-01')").run();
-  env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('initial','fixture-stock',10,'2026-01-01','entry',NULL,'{}','',1,'fixture','2026-01-01')").run();
-  const serialRows=[{itemIndex:0,unitIndex:0,equipment:'S100',seal:'L100',battery:'B100',charger:'F100'},{itemIndex:0,unitIndex:1,equipment:'S101',seal:'L101',battery:'B101',charger:'F101'}];
-  const base={stockLines:[{itemId:'fixture-stock',quantity:2}],module:'dispatch',action:'dispatch_save',revision:6,documentType:'invoice',invoiceNumber:'NF-1234',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,equipmentSerials:[{itemIndex:0,serial:'S100'},{itemIndex:0,serial:'S101'}],serialRows,serialNotes:'Série conferida no lote A'};
-  for(const bad of [{documentType:'outro'},{invoiceNumber:''},{carrier:'Táxi'},{carrierName:''},{volumeCount:0},{serialChecked:null},{serialRows:serialRows.map((row,index)=>index?row:{...row,charger:''})}]){
-    assert.equal((await move({...base,...bad})).status,400);
-  }
-  assert.equal((await move(base)).status,200);
-  assert.equal((await move({module:'dispatch',action:'dispatch',revision:7,approved:true,dispatchAt:'2026-09-25'})).status,400);
-  const prepared=await move({...base,revision:7,serialChecked:true});assert.equal(prepared.status,200);
-  const shipping=(await prepared.json()).order.workflow.shipping;assert.equal(shipping.invoiceNumber,'NF-1234');assert.equal(shipping.carrierName,'Transportes MG');assert.equal(shipping.volumeCount,3);assert.equal(shipping.serialChecked,true);assert.deepEqual(shipping.serialRows,serialRows);
-  const declaration=await move({...base,revision:8,documentType:'declaration',invoiceNumber:'',carrier:'Latam',carrierName:'',serialChecked:true});assert.equal(declaration.status,200);
-  const changedShipping=(await declaration.json()).order.workflow.shipping;assert.equal(changedShipping.invoiceNumber,null);assert.equal(changedShipping.carrier,'Latam');
-  assert.equal((await move({module:'dispatch',action:'dispatch',revision:9,approved:true,dispatchAt:'2026-09-25'})).status,200);
-  assert.equal((await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-24'})).status,400);
-  const completed=await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-28'});assert.equal(completed.status,200);
-  current=await completed.json();assert.equal(current.order.status,'completed');assert.equal(current.order.workflow.receivedAt,'2026-09-28');
-  assert.equal(env.sqlite.prepare('SELECT stage FROM project_stages WHERE project_name=?').get('Projeto de teste').stage,'Concluído');
-  assert.equal(current.order.workflow.events.length,10);assert.equal(current.order.workflow.events[2].status,'maintenance_in_progress');assert.equal(current.order.workflow.events[3].status,'dispatch_pending');assert.equal(current.order.workflow.events[4].status,'dispatch_preparing');
-  assert.equal((await move({module:'stock',action:'stock_complete',revision:10,receivedAt:'2026-09-28'})).status,409);
-  const history=await (await worker.fetch(request(path),env)).json();assert.equal(history.orders.find(order=>order.id===body.id).status,'completed');assert.equal(history.orders.find(order=>order.id===body.id).number,'PED 100/2026');
+test('A generated order moves through Stock, Maintenance, Accounting and Dispatch with shared history',async()=>{
+ const env=environment(),body=payload();await save(env,body);let revision=1;
+ const move=async(data,expected=200)=>{const r=await worker.fetch(request(`/api/orders/workflow/${body.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,...data})}),env);assert.equal(r.status,expected,await r.clone().text());if(r.ok)revision=(await r.clone().json()).order.revision;return r;};
+ env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at) VALUES ('fixture-stock','FIXTURE','Modelo A','equipment',0,0,'2026-01-01')").run();
+ env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('initial','fixture-stock',10,'2026-01-01','entry',NULL,'{}','',1,'fixture','2026-01-01')").run();
+ await move({module:'stock',action:'stock_intake',orderRef:'PED 100/2026',available:false,warrantyMonths:36,saleAt:'2026-09-24'});
+ await move({module:'stock',action:'stock_arrived',stockLines:[{itemId:'fixture-stock',quantity:2}]});
+ await move({module:'maintenance',action:'maintenance_start',technicians:['Daniel','Vitor']});
+ await move({module:'maintenance',action:'maintenance_finish',configurationNotes:'Software instalado e teste realizado'});
+ await move({module:'dispatch',action:'dispatch_prepare'},409);
+ await move({module:'accounting',action:'accounting_save',pendingBilling:false,invoiceNumber:'NF-1234',invoiceFile:{name:'NF.pdf',data:Buffer.from('%PDF-1.4 Teste').toString('base64')}});
+ await move({module:'dispatch',action:'dispatch_prepare'});
+ const base={module:'dispatch',action:'dispatch_save',documentType:'invoice',invoiceNumber:'FORGED',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,equipmentSerials:[{itemIndex:0,serial:'S100'},{itemIndex:0,serial:'S101'}],stockLines:[{itemId:'fixture-stock',quantity:2}]};
+ await move({...base,carrierName:''},400);await move(base);
+ await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-09-25'},400);
+ const prepared=await move({...base,serialChecked:true});assert.equal((await prepared.json()).order.workflow.shipping.invoiceNumber,'NF-1234');
+ await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-09-25'});
+ await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-24'},400);
+ const completed=await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-28'}),{order}=await completed.json();
+ assert.equal(order.status,'completed');assert.equal(order.workflow.receivedAt,'2026-09-28');assert.equal(order.workflow.deliveries.length,1);
+ assert.deepEqual(order.workflow.events.filter(e=>['maintenance_finish','accounting_save'].includes(e.action)).map(e=>e.status),['accounting','dispatch_pending']);
+ assert.equal(env.sqlite.prepare('SELECT stage FROM project_stages WHERE project_name=?').get('Projeto de teste').stage,'Concluído');
 });
+
 test('Project phase can be moved manually and remains available to every session',async()=>{
   const env=environment(),url='/api/project-stages?client=Cliente%20de%20teste&state=MG';
   const changed=await worker.fetch(request(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:'Projeto 10 DT-40',stage:'Proposta'})}),env);

@@ -17,13 +17,15 @@ export function categoryFor(item){
 }
 
 export async function listCoverage(env){
-  const rows=await env.DB.prepare("SELECT payload FROM client_orders WHERE status IN ('dispatched','completed')").all();
+  const rows=await env.DB.prepare("SELECT payload,workflow,status FROM client_orders WHERE status IN ('dispatched','completed') OR (status!='cancelled' AND json_array_length(workflow,'$.deliveries')>0)").all();
   const entries=[];
   for(const row of rows.results||[]){
     let order;try{order=JSON.parse(row.payload);}catch{continue;}
     const state=String(order.delivery?.state||'').toUpperCase(),city=String(order.delivery?.city||'').trim();
     if(!/^[A-Z]{2}$/.test(state)||!city||!Array.isArray(order.items))continue;
-    for(const item of order.items){
+    const workflow=JSON.parse(row.workflow||'{}');
+    for(const [index,original] of order.items.entries()){
+      const item={...original};if(workflow.deliveries?.length)item.quantity=workflow.deliveries.reduce((n,d)=>n+(d.quantities?.[index]||0),0)+(row.status==='dispatched'?(workflow.batchItems?.[index]||0):0);else if(row.status==='dispatched'&&workflow.batchItems)item.quantity=workflow.batchItems[index];
       if(item.kind!=='equipment'||!Number.isSafeInteger(item.quantity)||item.quantity<1)continue;
       entries.push({state,city,brand:brandFor(item),category:categoryFor(item),quantity:item.quantity});
     }

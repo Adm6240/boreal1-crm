@@ -192,7 +192,7 @@
 
   <section id="accounting" class="view order-area">
     <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Contábil</h1></div></div>
-    <div class="panel order-area-start"><h2>Área Contábil</h2><p>As ações contábeis serão definidas na próxima etapa do fluxo de pedidos.</p></div>
+    <p class="flow-status" id="accountingStatus"></p><nav class="order-list-tabs" aria-label="Faturamento dos pedidos"><button type="button" data-accounting-list="received" aria-pressed="true">Recebidos da Manutenção</button><button type="button" data-accounting-list="pending" aria-pressed="false" class="billing-pending-tab">Pendente faturamento</button><button type="button" data-accounting-list="completed" aria-pressed="false">Concluídos no Contábil</button></nav><div id="accountingBoard" class="order-queue accounting-queue"></div>
   </section>
 
   <section id="dispatch" class="view order-area">

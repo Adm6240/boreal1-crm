@@ -1,3 +1,4 @@
+import {remainingItems,shipmentItems,selectShipment,accountingDocument} from './order-deliveries.mjs';
 import {reservationGuard,sameReservedLines} from './inventory-reservations.mjs';
 import {cancelOrder} from './order-cancellation.mjs';
 import {validateSerialDispatch,serialDispatchStatements} from './inventory-serials.mjs';
@@ -12,7 +13,9 @@ const steps={
   stock_arrived:{module:'stock',from:'awaiting_goods',to:'maintenance',label:'Mercadoria disponível no estoque'},
   stock_reserve:{module:'stock',from:null,to:null,label:'Reserva registrada pelo Estoque'},
   maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Manutenção iniciada'},
-  maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'dispatch_pending',label:'Configuração concluída; enviado à expedição'},
+  maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'accounting',label:'Configuração concluída; enviado ao Contábil'},
+  accounting_save:{module:'accounting',from:null,to:null,label:'Contábil atualizou o faturamento'},
+  stock_next_delivery:{module:'stock',from:'partial_delivery',to:'maintenance',label:'Nova remessa encaminhada para configuração'},
   dispatch_prepare:{module:'dispatch',from:'dispatch_pending',to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
   dispatch_save:{module:'dispatch',from:'dispatch_preparing',to:'dispatch_preparing',label:'Dados da expedição salvos'},
   dispatch:{module:'dispatch',from:'dispatch_preparing',to:'dispatched',label:'Enviado pela expedição'},
@@ -40,7 +43,7 @@ export async function listWorkflowOrders(env){
 
 export async function advanceWorkflow(request,env,id,user,actor=null){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);
-  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,1048576)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,12582912)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
   if(!body||typeof body!=='object'||!Number.isSafeInteger(body.revision))throw new UserError('Reabra o pedido antes de movimentá-lo.');
   if(body.action==='cancel'){const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();if(!row)throw new UserError('Pedido não encontrado.',404);return cancelOrder(env,row,body,user,actor);}
   const step=body.action==='stock_warranty'?{module:'stock',from:null,to:null,label:'Garantia e data de venda cadastradas'}:steps[body.action];if(!step||body.module!==step.module)throw new UserError('Ação indisponível para este setor.',403);
@@ -48,7 +51,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   if(!row)throw new UserError('Pedido não encontrado.',404);
   if(row.status==='cancelled')throw new UserError('Pedido cancelado. Consulte o histórico de cancelamento.',409);
   if((step.from&&row.status!==step.from)||row.revision!==body.revision)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
-  const workflow=JSON.parse(row.workflow||'{}'),now=new Date().toISOString();let serialPlan=null;let orderRef=row.order_ref,details={};
+  const workflow=JSON.parse(row.workflow||'{}'),payload=JSON.parse(row.payload),now=new Date().toISOString();let serialPlan=null;let orderRef=row.order_ref,details={},uploaded=[];let statusOverride=null;
   if(body.action==='stock_intake'){
     if(typeof body.available!=='boolean')throw new UserError('Informe se há mercadoria disponível.');
     orderRef=String(body.orderRef||'').trim();
@@ -60,10 +63,12 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     details={available:body.available,orderRef,warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
   }
   let reserveLines=null;
-  if(body.action==='stock_reserve'&&(!['maintenance','maintenance_in_progress','dispatch_pending','dispatch_preparing'].includes(row.status)||workflow.stockReservation))throw new UserError('Esta reserva não está disponível para o pedido.',409);
-  if(body.action==='stock_reserve'||body.action==='stock_arrived'||body.action==='stock_intake'&&body.available===true){
+  if(body.action==='stock_reserve'&&(!['maintenance','maintenance_in_progress','accounting','dispatch_pending','dispatch_preparing'].includes(row.status)||workflow.stockReservation))throw new UserError('Esta reserva não está disponível para o pedido.',409);
+  if(body.action==='stock_reserve'||body.action==='stock_arrived'||body.action==='stock_next_delivery'||body.action==='stock_intake'&&body.available===true){
+    if(body.action==='stock_next_delivery'){delete workflow.shipping;delete workflow.stockReservation;delete workflow.dispatchAt;delete workflow.technicians;delete workflow.configurationNotes;}
+    workflow.batchItems=selectShipment(payload,workflow,body.quantities);if(body.action!=='stock_reserve')workflow.flowVersion=2;
     reserveLines=await validateStockLines(env,body.stockLines);
-    const expectedEquipment=JSON.parse(row.payload).items.filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0);
+    const expectedEquipment=shipmentItems(payload,workflow).filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0);
     let actualEquipment=0;for(const line of reserveLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item.kind==='equipment')actualEquipment+=line.quantity;}
     if(actualEquipment!==expectedEquipment)throw new UserError('A quantidade de equipamentos reservada deve corresponder à quantidade do pedido.',409);
     workflow.stockReservation={lines:reserveLines,at:now,by:user};details={...details,reserved:true};
@@ -82,12 +87,32 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(!Array.isArray(workflow.technicians)||!workflow.technicians.length)throw new UserError('Defina os técnicos antes de concluir a manutenção.');
     const notes=typeof body.configurationNotes==='string'?body.configurationNotes.trim():'';
     if(!notes||notes.length>2000)throw new UserError('Descreva a configuração realizada (até 2.000 caracteres).');
-    workflow.configurationNotes=notes;details={configurationNotes:notes};
+    workflow.configurationNotes=notes;workflow.flowVersion=2;details={configurationNotes:notes};
+  }
+  if(body.action==='accounting_save'){
+    const batch=body.billingBatch??((workflow.deliveries||[]).length+1),existing=(workflow.billings||[]).find(b=>b.batch===batch);
+    if(!Number.isSafeInteger(batch)||batch<1||!(row.status==='accounting'&&batch===(workflow.deliveries||[]).length+1||existing?.status==='pending'))throw new UserError('Não há faturamento disponível para esta remessa.',409);
+    if(typeof body.pendingBilling!=='boolean')throw new UserError('Informe se o faturamento ficará pendente.');
+    if(existing?.status==='pending'&&body.pendingBilling)throw new UserError('Preencha os documentos para regularizar o faturamento pendente.');
+    const invoiceNumber=String(body.invoiceNumber||'').trim(),contractNumber=String(body.contractNumber||'').trim(),notes=String(body.accountingNotes||'').trim();
+    if(invoiceNumber.length>80||contractNumber.length>160||notes.length>2000)throw new UserError('Confira o número da nota, contrato e observações.');
+    if(!body.pendingBilling&&(!invoiceNumber||!body.invoiceFile&&!existing?.invoiceFile))throw new UserError('Informe a nota fiscal e anexe o documento.');
+    if(!body.pendingBilling&&/CL100|CL200/.test(payload.movement)&&(!contractNumber||!body.contractFile&&!existing?.contractFile))throw new UserError('Informe e anexe o contrato da locação CL100 ou CL200.');
+    if(body.pendingBilling&&(invoiceNumber||contractNumber||body.invoiceFile||body.contractFile))throw new UserError('Um pedido pendente de faturamento deve ser liberado sem nota e sem contrato.');
+    let invoiceFile=existing?.invoiceFile||null,contractFile=existing?.contractFile||null;
+    try{if(body.invoiceFile){invoiceFile=await accountingDocument(env,id,body.invoiceFile,'invoice');uploaded.push(invoiceFile.key);}if(body.contractFile){contractFile=await accountingDocument(env,id,body.contractFile,'contract');uploaded.push(contractFile.key);}}catch(error){if(uploaded.length)await env.BUCKET.delete(uploaded);throw error;}
+    const billing={batch,status:body.pendingBilling?'pending':'completed',invoiceNumber:body.pendingBilling?null:invoiceNumber,contractNumber:body.pendingBilling?null:contractNumber,invoiceFile:body.pendingBilling?null:invoiceFile,contractFile:body.pendingBilling?null:contractFile,notes,at:now,by:user};
+    workflow.billings=[...(workflow.billings||[]).filter(b=>b.batch!==batch),billing];
+    if(!body.pendingBilling){if(workflow.shipping?.billingBatch===batch){workflow.shipping.documentType='invoice';workflow.shipping.invoiceNumber=invoiceNumber;}for(const delivery of workflow.deliveries||[])if(delivery.number===batch&&delivery.shipping){delivery.shipping.documentType='invoice';delivery.shipping.invoiceNumber=invoiceNumber;}}
+    statusOverride=row.status==='accounting'?'dispatch_pending':row.status;
+    details={billingBatch:batch,pendingBilling:body.pendingBilling};
   }
   if(body.action==='dispatch_save'){
-    const documentType=body.documentType;
-    if(!['invoice','declaration'].includes(documentType))throw new UserError('Selecione nota fiscal ou declaração de conteúdo.');
-    const invoiceNumber=typeof body.invoiceNumber==='string'?body.invoiceNumber.trim():'';
+    const billing=(workflow.billings||[]).find(b=>b.batch===(workflow.deliveries||[]).length+1);
+    if(workflow.flowVersion===2&&!billing)throw new UserError('Aguarde a liberação do Contábil.',409);
+    const documentType=billing?.status==='pending'?'pending':billing?.invoiceNumber?'invoice':body.documentType;
+    if(!['invoice','declaration'].includes(documentType)&&!(documentType==='pending'&&billing?.status==='pending'))throw new UserError('Selecione nota fiscal ou declaração de conteúdo.');
+    const invoiceNumber=billing?.invoiceNumber||(typeof body.invoiceNumber==='string'?body.invoiceNumber.trim():'');
     if(invoiceNumber.length>80 || documentType==='invoice'&&!invoiceNumber)throw new UserError('Informe o número da nota fiscal.');
     if(!carriers.has(body.carrier))throw new UserError('Selecione a forma de transporte.');
     const carrierName=typeof body.carrierName==='string'?body.carrierName.trim():'';
@@ -96,8 +121,8 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(typeof body.serialChecked!=='boolean')throw new UserError('Informe se os números de série foram retirados e conferidos.');
     const serialNotes=typeof body.serialNotes==='string'?body.serialNotes.trim():'';
     if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
-    const items=JSON.parse(row.payload).items,equipmentSerials=validateSerials(body.equipmentSerials,items),serialRows=validateSerialRows(body.serialRows,items,equipmentSerials);
-    for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior&&prior.order_id!==id)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
+    const items=shipmentItems(payload,workflow),equipmentSerials=validateSerials(body.equipmentSerials,items),serialRows=validateSerialRows(body.serialRows,items,equipmentSerials);
+    for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
     const stockLines=await validateStockLines(env,body.stockLines);
     if(!workflow.stockReservation){
       if(!row.created_at||row.created_at>='2026-10-27T20:15:17.442Z')throw new UserError('O Estoque precisa registrar a reserva deste pedido antes da expedição.',409);
@@ -109,14 +134,15 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     }
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError('Os itens da expedição devem corresponder à reserva feita pelo Estoque.',409);
     serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
-    workflow.shipping={serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    workflow.shipping={billingBatch:(workflow.deliveries||[]).length+1,serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked,...(reserveLines?{reserved:true,legacy:true}:{})};
   }
   if(body.action==='dispatch'){
     if(!workflow.stockReservation)throw new UserError('O Estoque precisa registrar a reserva deste pedido antes do despacho.',409);
     if(!workflow.shipping?.documentType||!workflow.shipping?.carrier||!workflow.shipping?.volumeCount||workflow.shipping?.serialChecked!==true)throw new UserError('Complete o preparo e confirme os números de série antes do envio.');
     if(body.approved!==true)throw new UserError('Confirme o despacho do pedido.');
-    validateSerials(workflow.shipping.equipmentSerials,JSON.parse(row.payload).items);
+    validateSerials(workflow.shipping.equipmentSerials,shipmentItems(payload,workflow));
+    if(workflow.flowVersion===2&&!(workflow.billings||[]).some(b=>b.batch===(workflow.deliveries||[]).length+1))throw new UserError('Aguarde a liberação do Contábil.',409);
     if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
     workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines);
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,workflow.shipping.stockLines))throw new UserError('Os itens não correspondem à reserva deste pedido.',409);
@@ -124,17 +150,23 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
   }
   if(body.action==='stock_complete'){
-    workflow.receivedAt=date(body.receivedAt,'data de recebimento');
-    if(workflow.receivedAt<workflow.dispatchAt)throw new UserError('O recebimento não pode ser anterior ao despacho.');
-    details={receivedAt:workflow.receivedAt};
+    const receivedAt=date(body.receivedAt,'data de recebimento');
+    if(receivedAt<workflow.dispatchAt)throw new UserError('O recebimento não pode ser anterior ao despacho.');
+    if(receivedAt>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))throw new UserError('A confirmação de recebimento não pode estar no futuro.');
+    const quantities=workflow.batchItems||payload.items.map(item=>item.quantity);
+    workflow.deliveries=[...(workflow.deliveries||[]),{number:(workflow.deliveries||[]).length+1,quantities:[...quantities],dispatchAt:workflow.dispatchAt,receivedAt,shipping:workflow.shipping,at:now,by:user}];
+    workflow.receivedAt=workflow.receivedAt||receivedAt;
+    statusOverride=remainingItems(payload,workflow).some(item=>item.quantity>0)?'partial_delivery':'completed';
+    delete workflow.stockReservation;
+    details={receivedAt,deliveryNumber:workflow.deliveries.length,quantities};
   }
-  let status=typeof step.to==='function'?step.to(body):(step.to||row.status);if(status==='maintenance'&&!JSON.parse(row.payload).items.some(item=>item.kind==='equipment'))status='dispatch_pending';workflow.mutationKey=crypto.randomUUID();
-  workflow.events=[...(workflow.events||[]),{action:body.action,label:status==='dispatch_pending'&&step.module==='stock'?'Mercadoria disponível; enviado à Expedição':step.label,status,at:now,by:user,...details}];
+  let status=statusOverride||(typeof step.to==='function'?step.to(body):(step.to||row.status));if(status==='maintenance'&&!shipmentItems(payload,workflow).some(item=>item.kind==='equipment'&&item.quantity>0)){status='accounting';workflow.flowVersion=2;}workflow.mutationKey=crypto.randomUUID();
+  workflow.events=[...(workflow.events||[]),{action:body.action,label:body.action==='accounting_save'?(body.pendingBilling?'Liberado à Expedição · PENDENTE FATURAMENTO':'Faturamento concluído no Contábil'):status==='partial_delivery'?'Entrega parcial confirmada · saldo de mercadoria pendente':status==='accounting'&&step.module==='stock'?'Mercadoria disponível; enviado ao Contábil':step.label,status,at:now,by:user,...details}];
   let updated;
   try{const update=env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
     if(body.action==='dispatch'){const results=await env.DB.batch([...reservationGuard(env,workflow.shipping.stockLines,row.id),update,...serialDispatchStatements(env,row,workflow,serialPlan,now),...stockDispatchStatements(env,row,workflow,now),...equipmentStatements(env,row,workflow,now)]);updated=results[workflow.shipping.stockLines.length].results?.[0];}else if(reserveLines){const results=await env.DB.batch([...reservationGuard(env,reserveLines,row.id),update]);updated=results[reserveLines.length].results?.[0];}else updated=await update.first();}
-  catch(error){if(/stock_reservation_conflict|malformed JSON/.test(String(error)))throw new UserError('Saldo disponível insuficiente: parte dos itens já está reservada. Atualize o estoque e confira as quantidades.',409);if(/serial_revision|serial_balance|idx_serial_kit_slot|idx_serial_shortage/.test(String(error)))throw new UserError('O estoque por seriais mudou. Atualize a separação antes de despachar.',409);if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
-  if(!updated)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
+  catch(error){if(uploaded.length)await env.BUCKET.delete(uploaded);if(/stock_reservation_conflict|malformed JSON/.test(String(error)))throw new UserError('Saldo disponível insuficiente: parte dos itens já está reservada. Atualize o estoque e confira as quantidades.',409);if(/serial_revision|serial_balance|idx_serial_kit_slot|idx_serial_shortage/.test(String(error)))throw new UserError('O estoque por seriais mudou. Atualize a separação antes de despachar.',409);if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
+  if(!updated){if(uploaded.length)await env.BUCKET.delete(uploaded);throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);}
   if(status==='completed'){
     const project=JSON.parse(updated.payload)?.snapshot?.project;
     if(project){const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM client_orders WHERE client_id=? AND project_key=? AND status NOT IN ('completed','cancelled')").bind(updated.client_id,updated.project_key).first();await setProjectStage(env,updated.client_id,project,pending.n?'Aprovado':'Concluído',user,'workflow');}

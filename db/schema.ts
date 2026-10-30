@@ -31,7 +31,7 @@ export const inventoryKits = sqliteTable('inventory_kits', {
 },t=>[uniqueIndex('idx_inventory_kit_name').on(t.name)]);
 export const inventoryMovements = sqliteTable('inventory_movements', {
  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>inventoryItems.id),delta:integer('delta').notNull(),date:text('date').notNull(),kind:text('kind').notNull(),orderId:text('order_id').references(()=>clientOrders.id),context:text('context').notNull(),note:text('note').notNull().default(''),revision:integer('revision').notNull().default(1),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
-},t=>[uniqueIndex('idx_inventory_order_item').on(t.orderId,t.itemId),index('idx_inventory_movement_date').on(t.date),check('inventory_delta_nonzero',sql`${t.delta} != 0`)]);
+},t=>[index('idx_inventory_order_item').on(t.orderId,t.itemId),index('idx_inventory_movement_date').on(t.date),check('inventory_delta_nonzero',sql`${t.delta} != 0`)]);
 export const inventoryEntryCorrections = sqliteTable('inventory_entry_corrections', {
  id:text('id').primaryKey(),entryId:text('entry_id').notNull(),payload:text('payload').notNull(),before:text('before').notNull(),after:text('after').notNull(),reason:text('reason').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
 },t=>[index('idx_inventory_entry_corrections').on(t.entryId,t.createdAt)]);

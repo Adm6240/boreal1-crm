@@ -102,7 +102,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   if(row.status==='cancelled')throw new UserError('Pedido cancelado. O histórico está disponível somente para consulta.',409);
   const workflow=JSON.parse(row.workflow||'{}'),previousCompany=workflow.company||'Boreal',nextCompany=body.company||previousCompany;
   if(row.payload===serialized&&previousCompany===nextCompany){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
-  if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já despachado. Os dados da saída estão preservados no histórico.',409);
+  if(['dispatched','completed','partial_delivery'].includes(row.status)||JSON.parse(row.workflow||'{}').deliveries?.length)throw new UserError('Pedido já despachado. Os dados da saída estão preservados no histórico.',409);
   if(JSON.parse(row.workflow||'{}').stockReservation&&JSON.stringify(JSON.parse(row.payload).items)!==JSON.stringify(payload.items))throw new UserError('Os itens deste pedido já estão reservados. Cancele e confira a devolução antes de alterar os itens.',409);
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
   if(previousCompany!==nextCompany){workflow.company=nextCompany;workflow.events=[...(workflow.events||[]),{action:'company_label',label:'Empresa identificada: '+nextCompany,status:row.status,at:new Date().toISOString(),by:user}];}

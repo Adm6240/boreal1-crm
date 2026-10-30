@@ -1,8 +1,8 @@
 import {UserError} from './email.mjs';
 import {orderData} from './orders.mjs';
 import {listProjectStages} from './project-stages.mjs';
-const stages={stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing']};
-const sectors={stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição'};
+const stages={stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing'],accounting:['accounting']};
+const sectors={stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
 export async function cancelOrder(env,row,body,user,actor){
  if(!stages[body.module])throw new UserError('Setor de cancelamento inválido.',403);
  if(typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>2000)throw new UserError('Informe o motivo do cancelamento (até 2.000 caracteres).');
