@@ -27,7 +27,7 @@ test('Only authorized profiles see Diretoria; settings form remains admin-only',
 test('Diretoria reuses dashboard for its target, individual directors and total revenue, and restores commercial views',async()=>{
  const {dom,w}=await setup('admin'),d=w.document;
  d.getElementById('executiveGoalsTab').click();assert.match(d.getElementById('goalsTitle').textContent,/Diretoria/);assert.equal(number(w,'goalAnnual'),'3000');assert.equal(number(w,'goalRealized'),'300');assert.equal(d.querySelector('.bonus-ladder').hidden,true);assert.equal(d.querySelectorAll('#sellerGoals article').length,2);
- const owner=d.getElementById('executiveGoalOwner');owner.value='director';owner.dispatchEvent(new w.Event('change'));assert.equal(number(w,'goalAnnual'),'2000');assert.equal(number(w,'goalRealized'),'200');
+ d.querySelector('[data-executive-owner="director"]').click();assert.equal(d.querySelector('[data-executive-owner="director"]').getAttribute('aria-pressed'),'true');assert.equal(number(w,'goalAnnual'),'2000');assert.equal(number(w,'goalRealized'),'200');
  d.querySelector('[data-executive-view="general"]').click();assert.equal(number(w,'goalRealized'),'700');assert.equal(number(w,'goalAnnual'),'7000');assert.equal(d.querySelector('.seller-section').hidden,true);
  d.querySelector('[data-goal-target="general"]').click();assert.equal(number(w,'goalAnnual'),'4000');assert.equal(number(w,'goalRealized'),'400');assert.equal(d.querySelector('.bonus-ladder').hidden,false);
  d.querySelector('[data-goal-target="super"]').click();assert.equal(number(w,'goalAnnual'),'5200');dom.window.close();

@@ -30,7 +30,14 @@
    if(!response.ok)throw new Error(data.error||'Não foi possível salvar.');goals={...goals,...data};window.BorealGoals.render();status.textContent='Metas da Diretoria salvas.';
   }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
  };
- window.addEventListener('boreal-goals-rendered',()=>load());
+ document.querySelectorAll('[data-executive-owner]').forEach(button=>button.addEventListener('click',()=>{
+  const select=document.getElementById('executiveGoalOwner');select.value=button.dataset.executiveOwner;select.dispatchEvent(new Event('change'));
+ }));
+ function syncOwnerButtons(){
+  const selected=document.getElementById('executiveGoalOwner').value;
+  document.querySelectorAll('[data-executive-owner]').forEach(button=>{const active=button.dataset.executiveOwner===selected;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});
+ }
+ window.addEventListener('boreal-goals-rendered',()=>{syncOwnerButtons();load();});
  document.getElementById('retryGoalActuals').addEventListener('click',()=>{if(window.BorealGoals.isExecutive())load(true);});
  window.BorealGoalsReady.then(()=>load());
 })();
