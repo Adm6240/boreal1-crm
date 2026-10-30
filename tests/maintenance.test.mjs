@@ -8,15 +8,15 @@ import {addMonths,calendarDate,warrantyState,validateSerials} from '../server/ma
 const origin={recipient:'Cliente Teste',postalCode:'30100000',street:'Rua A',number:'12',complement:'',district:'Centro',city:'Belo Horizonte',state:'MG'};
 const input=()=>({requestKey:crypto.randomUUID(),serial:'XM-100',enteredAt:'2027-10-14',client:'Cliente Teste',model:'XM7-40',contact:'Maria',phone:'3130000000',email:'',defect:'Não imprime',physical:'Sem avaria externa',accessories:'1 bateria; 1 capa',origin,inboundTracking:'Entrega em mãos'});
 const post=(env,path,b)=>worker.fetch(request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),env);
-function equipment(env,extra={}){env.sqlite.prepare('INSERT INTO service_equipment (id,serial_key,serial,payload,created_at) VALUES (?,?,?,?,?)').run(crypto.randomUUID(),'XM-100','XM-100',JSON.stringify({saleAt:'2026-10-14',warrantyMonths:36,model:'XM7-40',client:'Cliente Teste',...extra}),'2026-10-14');}
+function equipment(env,extra={}){env.sqlite.prepare('INSERT INTO service_equipment (id,serial_key,serial,payload,created_at) VALUES (?,?,?,?,?)').run(crypto.randomUUID(),'XM-100','XM-100',JSON.stringify({deliveredAt:'2026-10-14',warrantyMonths:36,model:'XM7-40',client:'Cliente Teste',...extra}),'2026-10-14');}
 async function create(env,b=input()){const r=await post(env,'/api/maintenance',b);assert.equal(r.status,200,await r.clone().text());return (await r.json()).order;}
 async function move(env,o,action,extra={}){const r=await post(env,'/api/maintenance/'+o.id,{revision:o.revision,action,...extra});assert.equal(r.status,200,await r.clone().text());return (await r.json()).order;}
 test('Warranty calendar handles sale example, inclusive expiry, leap years and three calendar months',()=>{
  assert.equal(addMonths('2026-10-14',36),'2029-10-14');assert.equal(addMonths('2028-02-29',12),'2029-02-28');assert.equal(addMonths('2026-01-31',3),'2026-04-30');assert.throws(()=>calendarDate('2026-02-30'));assert.throws(()=>calendarDate('2026-99-99'));
- assert.equal(warrantyState({saleAt:'2026-10-14',warrantyMonths:36},[],'2027-10-14').saleActive,true);
- assert.equal(warrantyState({saleAt:'2026-10-14',warrantyMonths:36},[],'2029-10-14').saleActive,true);
- assert.equal(warrantyState({saleAt:'2026-10-14',warrantyMonths:36},[],'2029-10-15').saleActive,false);
- assert.equal(warrantyState({saleAt:'2026-10-14',warrantyMonths:0},[],'2026-10-14').classification,'budget');
+ assert.equal(warrantyState({deliveredAt:'2026-10-14',warrantyMonths:36},[],'2027-10-14').saleActive,true);
+ assert.equal(warrantyState({deliveredAt:'2026-10-14',warrantyMonths:36},[],'2029-10-14').saleActive,true);
+ assert.equal(warrantyState({deliveredAt:'2026-10-14',warrantyMonths:36},[],'2029-10-15').saleActive,false);
+ assert.equal(warrantyState({deliveredAt:'2026-10-14',warrantyMonths:0},[],'2026-10-14').classification,'budget');
 });
 test('Shipping serials enforce exact quantities and normalized uniqueness',()=>{const items=[{kind:'equipment',quantity:2,description:'XM7-40'}];assert.throws(()=>validateSerials([{itemIndex:0,serial:'X'}],items));assert.throws(()=>validateSerials([{itemIndex:0,serial:' X'},{itemIndex:0,serial:'x'}],items));assert.equal(validateSerials([{itemIndex:0,serial:'X'},{itemIndex:0,serial:'Y'}],items).length,2);});
 test('Reception is idempotent, blocks another active OS and preserves addresses/accessories through warranty repair',async()=>{
@@ -39,7 +39,7 @@ test('Expired sale requires approval and creates three-month repair warranty; re
 });
 test('Unknown serial remains pending until documentation is checked; sector permissions are enforced',async()=>{
  const env=environment();let o=await create(env);assert.equal(o.payload.classification,'pending');assert.equal((await post(env,'/api/maintenance/'+o.id,{revision:o.revision,action:'release'})).status,400);
- o=await move(env,o,'verify',{classification:'sale_warranty',saleAt:'2026-10-14',warrantyMonths:36,reason:'NF 123 verificada'});o=await move(env,o,'release');
+ o=await move(env,o,'verify',{classification:'sale_warranty',deliveredAt:'2026-10-14',warrantyMonths:36,reason:'NF 123 verificada'});o=await move(env,o,'release');
  env.sqlite.prepare("UPDATE app_users SET role='maintenance' WHERE role='admin'").run();assert.equal((await post(env,'/api/maintenance',{...input(),serial:'OTHER'})).status,403);assert.equal((await post(env,'/api/maintenance/'+o.id,{revision:o.revision,action:'send'})).status,403);
 });
 test('Reception UI displays existing history, prefills customer and submits origin without errors',async()=>{

@@ -1328,3 +1328,14 @@ test('Client Orders tab isolates orders from history, supports editing and creat
   window.openActivityDetail(2);await until(()=>doc.getElementById('detailOrderCount').textContent==='0');assert.equal(panel.hidden,true);assert.equal(doc.querySelector('#detailClientOrdersList [data-open-order]'),null);doc.getElementById('detailActivityContentTab').dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));assert.equal(panel.hidden,false);assert.match(panel.textContent,/Nenhum pedido para este cliente/);assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
+
+test('Order warranty display uses confirmed delivery and stays pending before receipt',async()=>{
+ const env=environment(),id=crypto.randomUUID(),payload={id,revision:0,snapshot:{project:'Início da garantia',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',description:'XM7',quantity:1}],notes:''};
+ assert.equal((await worker.fetch(request('/api/client-orders?client=Teste&state=MG',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),env)).status,201);
+ const workflow={saleAt:'2026-10-13',warrantyMonths:12,dispatchAt:'2026-10-20',events:[]};env.sqlite.prepare("UPDATE client_orders SET status='dispatched',workflow=? WHERE id=?").run(JSON.stringify(workflow),id);
+ const page=await createPage(env),{doc,window}=page;
+ try{
+  doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#stockBoard [data-workflow-order]'));doc.querySelector('#stockBoard [data-workflow-order]').click();assert.match(doc.getElementById('workflowBody').textContent,/Início pendente/);assert.doesNotMatch(doc.getElementById('workflowBody').textContent,/Venda: 13\/10\/2026/);assert.match(doc.getElementById('workflowFields').textContent,/início da garantia/);doc.getElementById('workflowClose').click();
+  env.sqlite.prepare("UPDATE client_orders SET status='completed',workflow=? WHERE id=?").run(JSON.stringify({...workflow,receivedAt:'2026-10-29'}),id);await window.BorealOrderFlow.refresh();await until(()=>doc.querySelector('#stockBoard [data-workflow-order]'));doc.querySelector('#stockBoard [data-workflow-order]').click();assert.match(doc.getElementById('workflowBody').textContent,/12 meses · Início na entrega: 29\/10\/2026/);assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});
