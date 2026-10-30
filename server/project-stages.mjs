@@ -1,6 +1,6 @@
 import {UserError,limitedBody} from './email.mjs';
 
-export const projectStages=['Contato','Proposta','Projeto','Aprovado','Concluído'];
+export const projectStages=['Contato','Proposta','Projeto','Aprovado','Concluído','Perdido'];
 const normalize=value=>String(value||'').normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 
 export async function setProjectStage(env,clientId,project,stage,user,source='manual'){
@@ -9,9 +9,9 @@ export async function setProjectStage(env,clientId,project,stage,user,source='ma
   if(!projectStages.includes(stage))throw new UserError('Selecione uma fase válida.');
   const now=new Date().toISOString(),projectKey=normalize(projectName);
   await env.DB.prepare(`INSERT INTO project_stages (client_id,project_key,project_name,stage,source,revision,updated_by,updated_at)
-    VALUES (?,?,?,?,?,1,?,?) ON CONFLICT(client_id,project_key) DO UPDATE SET project_name=excluded.project_name,stage=CASE WHEN project_stages.stage='Concluído' AND excluded.source='order' THEN project_stages.stage ELSE excluded.stage END,source=CASE WHEN project_stages.stage='Concluído' AND excluded.source='order' THEN project_stages.source ELSE excluded.source END,revision=project_stages.revision+1,updated_by=excluded.updated_by,updated_at=excluded.updated_at`)
-    .bind(clientId,projectKey,projectName,stage,source,user,now).run();
-  return env.DB.prepare('SELECT project_name AS project,stage,source,revision,updated_at AS updatedAt FROM project_stages WHERE client_id=? AND project_key=?').bind(clientId,projectKey).first();
+    SELECT ?,?,?,?,?,1,?,? WHERE (?!='Perdido' OR NOT EXISTS(SELECT 1 FROM client_orders WHERE client_id=? AND project_key=? AND status!='cancelled')) ON CONFLICT(client_id,project_key) DO UPDATE SET project_name=excluded.project_name,stage=CASE WHEN project_stages.stage='Concluído' AND excluded.source='order' THEN project_stages.stage ELSE excluded.stage END,source=CASE WHEN project_stages.stage='Concluído' AND excluded.source='order' THEN project_stages.source ELSE excluded.source END,revision=project_stages.revision+1,updated_by=excluded.updated_by,updated_at=excluded.updated_at`)
+    .bind(clientId,projectKey,projectName,stage,source,user,now,stage,clientId,projectKey).run();
+  const saved=await env.DB.prepare('SELECT project_name AS project,stage,source,revision,updated_at AS updatedAt FROM project_stages WHERE client_id=? AND project_key=?').bind(clientId,projectKey).first();if(stage==='Perdido'&&saved?.stage!=='Perdido')throw new UserError('Este projeto possui pedidos não cancelados. Confira os pedidos antes de marcar como perdido.',409);return saved;
 }
 
 export async function listProjectStages(env,client){
