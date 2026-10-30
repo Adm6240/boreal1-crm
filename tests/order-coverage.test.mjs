@@ -32,3 +32,12 @@ test('SLA validity and response deadline are independent from misuse coverage an
 test('SLA rejects invalid units, nonpositive deadlines, overlong notes and malformed values',async()=>{
  const env=environment();for(const patch of [{slaResponseTime:{value:0,unit:'hours'}},{slaResponseTime:{value:-1,unit:'days'}},{slaResponseTime:{value:2,unit:'weeks'}},{slaResponseTime:{value:'48',unit:'hours'}},{slaResponseTime:[]},{slaPeriod:12},{slaPeriod:'a'.repeat(121)},{slaNotes:'a'.repeat(2001)}])assert.equal((await post(env,path,{...base(),...patch})).status,400);
 });
+
+test('SLA selector persists No without requiring details, preserves saved conditions and restores Yes',async()=>{
+ const env=environment(),b={...base(),hasSla:true};assert.equal((await post(env,path,b)).status,201);
+ let r=await post(env,path,{...b,revision:1,hasSla:false,slaResponseTime:'ignored hidden value'});assert.equal(r.status,200);let o=(await r.json()).order;assert.equal(o.hasSla,false);assert.equal(o.slaPeriod,'24 meses');assert.deepEqual(o.slaResponseTime,{value:48,unit:'hours'});
+ const legacy={...b,revision:2};delete legacy.hasSla;r=await post(env,path,legacy);assert.equal(r.status,200);assert.equal((await r.json()).order.hasSla,false);
+ r=await post(env,path,{...b,revision:3,hasSla:true});assert.equal(r.status,200);assert.equal((await r.json()).order.hasSla,true);
+ assert.equal((await post(env,path,{...base(),hasSla:'no'})).status,400);
+ const fresh={...base(),id:crypto.randomUUID(),hasSla:false};delete fresh.misuseSla;delete fresh.misuseSlaPeriod;delete fresh.pickupReturn;delete fresh.slaPeriod;delete fresh.slaResponseTime;delete fresh.slaNotes;assert.equal((await post(env,path,fresh)).status,201);
+});

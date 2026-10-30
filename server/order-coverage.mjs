@@ -1,9 +1,10 @@
 import {UserError} from './email.mjs';
 export function orderCoverage(order={}){
- return {slaPeriod:typeof order.slaPeriod==='string'?order.slaPeriod:'',slaResponseTime:order.slaResponseTime??null,slaNotes:typeof order.slaNotes==='string'?order.slaNotes:'',misuseSla:typeof order.misuseSla==='boolean'?order.misuseSla:null,misuseSlaPeriod:order.misuseSla===true?order.misuseSlaPeriod||'':'',pickupReturn:typeof order.pickupReturn==='boolean'?order.pickupReturn:null};
+ return {hasSla:typeof order.hasSla==='boolean'?order.hasSla:null,slaPeriod:typeof order.slaPeriod==='string'?order.slaPeriod:'',slaResponseTime:order.slaResponseTime??null,slaNotes:typeof order.slaNotes==='string'?order.slaNotes:'',misuseSla:typeof order.misuseSla==='boolean'?order.misuseSla:null,misuseSlaPeriod:order.misuseSla===true?order.misuseSlaPeriod||'':'',pickupReturn:typeof order.pickupReturn==='boolean'?order.pickupReturn:null};
 }
 export function validateOrderCoverage(body){
  const result={};
+ if(body.hasSla!==undefined){if(typeof body.hasSla!=='boolean')throw new UserError('Selecione Sim ou Não para Possui SLA.');result.hasSla=body.hasSla;if(!body.hasSla)return result;}
  if(body.misuseSla!==undefined){
   if(typeof body.misuseSla!=='boolean')throw new UserError('Selecione Sim ou Não para SLA de Mau uso.');
   result.misuseSla=body.misuseSla;
