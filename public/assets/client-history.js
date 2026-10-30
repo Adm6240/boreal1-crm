@@ -8,14 +8,22 @@
   const formatDate=value=>value?new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Data de envio não informada';
   const localDate=value=>{const parts=String(value).split('/');return parts.length===3?`${parts[2]}-${parts[1]}-${parts[0]}T12:00:00`:value;};
   let active=null,requestVersion=0,controller=null,emails=new Map(),orders=[],uploading=false,hasMore=false,nextOffset=0;
-  let clientNotes=new Map(),notesHasMore=false,notesOffset=0;
+  let clientNotes=new Map(),notesHasMore=false,notesOffset=0,ordersLoaded=false;
   const input=document.getElementById('historyEmailFile');
   const status=document.getElementById('historyEmailStatus');
   const addButton=document.getElementById('historyAddEmail');
   const copyButton=document.getElementById('historyCopyAddress');
-  const orderStatus=document.createElement('p');orderStatus.id='historyOrderStatus';orderStatus.className='history-order-status';orderStatus.setAttribute('role','status');orderStatus.hidden=true;document.getElementById('detailTimeline').before(orderStatus);
+  const orderStatus=document.createElement('p');orderStatus.id='historyOrderStatus';orderStatus.className='history-order-status';orderStatus.setAttribute('role','status');orderStatus.hidden=true;document.getElementById('detailClientOrdersList').before(orderStatus);
   const noteStatus=document.createElement('p');noteStatus.id='historyNoteStatus';noteStatus.setAttribute('role','status');document.getElementById('detailTimeline').before(noteStatus);
 
+  function showContentTab(name,focus=false){
+    document.querySelectorAll('[data-client-content-tab]').forEach(button=>{const selected=button.dataset.clientContentTab===name;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;document.getElementById(button.getAttribute('aria-controls')).hidden=!selected;if(selected&&focus)button.focus();});
+  }
+  document.querySelectorAll('[data-client-content-tab]').forEach(button=>{
+    button.addEventListener('click',()=>showContentTab(button.dataset.clientContentTab));
+    button.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();showContentTab(event.key==='Home'?'activity':event.key==='End'?'orders':button.dataset.clientContentTab==='activity'?'orders':'activity',true);});
+  });
+  document.getElementById('detailGenerateOrder').onclick=()=>document.getElementById('generateOrderBtn').click();
   async function api(url,options={}){
     const response=await fetch(url,{credentials:'same-origin',...options});
     let data;try{data=await response.json();}catch{throw new Error('Entre novamente no Boreal para acessar o histórico.');}
@@ -37,8 +45,11 @@
   }
   function draw(record,items){
     window.BorealClientNotes.capture();
-    const events=[...noteEvents(record),...[...clientNotes.values()].map(note=>window.BorealClientNotes.event(note)),...items.map(emailEvent),...(window.BorealOrders?.events(orders)||[])].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
-    document.getElementById('detailTimeline').innerHTML=(events.map(e=>e.html).join('') || '<div class="history-empty"><b>Histórico ainda vazio</b><span>As anotações, atividades concluídas, pedidos e e-mails deste cliente aparecerão aqui.</span></div>')+(hasMore?'<button type="button" class="secondary" id="historyLoadMore">Carregar e-mails anteriores</button>':'');
+    const events=[...noteEvents(record),...[...clientNotes.values()].map(note=>window.BorealClientNotes.event(note)),...items.map(emailEvent)].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
+    document.getElementById('detailTimeline').innerHTML=(events.map(e=>e.html).join('') || '<div class="history-empty"><b>Histórico ainda vazio</b><span>As anotações, atividades concluídas e e-mails deste cliente aparecerão aqui.</span></div>')+(hasMore?'<button type="button" class="secondary" id="historyLoadMore">Carregar e-mails anteriores</button>':'');
+    document.getElementById('detailOrderCount').textContent=ordersLoaded?String(orders.length):'…';
+    document.getElementById('detailClientOrdersList').innerHTML=(window.BorealOrders?.events(orders)||[]).sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)).map(event=>event.html).join('')||(ordersLoaded?'<div class="history-empty"><b>Nenhum pedido para este cliente</b><span>Use Gerar pedido para registrar o primeiro pedido.</span></div>':'');
+    const generate=document.getElementById('generateOrderBtn');document.getElementById('detailGenerateOrder').disabled=generate.disabled;document.getElementById('detailGenerateOrder').hidden=generate.hidden;
     document.getElementById('historyLoadMore')?.addEventListener('click',async event=>{const version=requestVersion;event.currentTarget.disabled=true;try{const data=await api(`/api/client-history?${query(record)}&offset=${nextOffset}`);if(version!==requestVersion)return;for(const email of data.emails)emails.set(email.id,email);hasMore=data.hasMore;nextOffset=data.nextOffset;draw(record,[...emails.values()]);}catch(error){status.classList.add('error');status.textContent=error.message;document.getElementById('historyLoadMore')?.removeAttribute('disabled');}});
     document.querySelectorAll('#detailTimeline [data-email-id]').forEach(details=>details.addEventListener('toggle',()=>{
       details.querySelector('.history-expand').textContent=details.open?'Recolher':'Ver mensagem';
@@ -72,8 +83,8 @@
     }catch(error){const warning=document.createElement('p');warning.className='history-status error';warning.textContent='Não foi possível carregar a mensagem completa. Recolha e abra novamente para tentar outra vez.';container.appendChild(warning);delete details.dataset.loaded;}
   }
   async function loadOrders(record,version,signal){
-    orderStatus.hidden=true;
-    try{const data=await api(`/api/client-orders?${query(record)}`,{signal});if(version!==requestVersion)return;orders=data.orders;draw(record,[...emails.values()]);}
+    orderStatus.hidden=false;orderStatus.textContent='Carregando pedidos…';
+    try{const data=await api(`/api/client-orders?${query(record)}`,{signal});if(version!==requestVersion)return;orders=data.orders;ordersLoaded=true;orderStatus.hidden=true;draw(record,[...emails.values()]);}
     catch(error){if(error.name==='AbortError' || version!==requestVersion)return;orderStatus.hidden=false;orderStatus.textContent='Não foi possível carregar os pedidos. ';const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=()=>loadOrders(record,version,signal);orderStatus.appendChild(retry);}
   }
   async function loadClientNotes(record,version,signal,more=false){
@@ -84,8 +95,8 @@
     catch(error){if(error.name==='AbortError'||version!==requestVersion)return;noteStatus.classList.add('error');noteStatus.textContent='Não foi possível carregar as notas. ';const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=()=>loadClientNotes(record,version,signal,more);noteStatus.append(retry);document.getElementById('historyNotesMore')?.removeAttribute('disabled');}
   }
   async function render(record){
-    const changed=!active||key(active)!==key(record);if(changed){clientNotes=new Map();notesHasMore=false;notesOffset=0;}
-    active=record;const version=++requestVersion;controller?.abort();controller=new AbortController();emails=new Map();orders=[];hasMore=false;nextOffset=0;draw(record,[]);loadOrders(record,version,controller.signal);loadClientNotes(record,version,controller.signal);
+    const changed=!active||key(active)!==key(record);if(changed){showContentTab('activity');clientNotes=new Map();notesHasMore=false;notesOffset=0;}
+    active=record;const version=++requestVersion;controller?.abort();controller=new AbortController();emails=new Map();orders=[];ordersLoaded=false;hasMore=false;nextOffset=0;draw(record,[]);loadOrders(record,version,controller.signal);loadClientNotes(record,version,controller.signal);
     status.classList.remove('error');status.textContent='Carregando e-mails do cliente…';copyButton.hidden=true;
     try{const data=await api(`/api/client-history?${query(record)}`,{signal:controller.signal});if(version!==requestVersion)return;emails=new Map(data.emails.map(e=>[e.id,e]));hasMore=data.hasMore;nextOffset=data.nextOffset;draw(record,data.emails);copyButton.hidden=!data.inbound.enabled;copyButton.dataset.address=data.inbound.address || '';status.textContent=data.inbound.enabled?'Endereço de acompanhamento disponível para copiar em Cco.':'Recebimento por Cco aguardando configuração. Você já pode adicionar um e-mail salvo no Outlook (.eml ou .msg, até 10 MB).';}
     catch(error){if(error.name==='AbortError' || version!==requestVersion)return;status.classList.add('error');status.textContent=error.message;}
@@ -100,7 +111,7 @@
     finally{uploading=false;addButton.disabled=false;}
   });
   copyButton.addEventListener('click',async()=>{const record=active;if(!record)return;try{let address=copyButton.dataset.address;if(!address){const result=await api(`/api/client-history/address?${query(record)}`,{method:'POST'});address=result.address;}await navigator.clipboard.writeText(address);toast('Endereço copiado. Cole no campo Cco do Outlook.');}catch(error){status.classList.add('error');status.textContent=error.message;}});
-  window.BorealHistory={render};
+  window.BorealHistory={render,showOrders:()=>showContentTab('orders')};
   window.openClientHistory=name=>{
     const record=activityRecords.find(r=>r.client===name);
     if(record){openActivityDetail({...record,historyProject:''});return;}

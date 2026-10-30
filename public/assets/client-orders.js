@@ -163,12 +163,12 @@
     const payload=collect();if(payload.rental&&(payload.rental.unitMonthlyValue==null||payload.rental.monthlyValue==null)){el('orderRentalMonthly').setCustomValidity('Informe um valor mensal válido.');el('orderRentalMonthly').reportValidity();return;}if(payload.orderValue==null){el('orderValue').setCustomValidity('Informe um valor válido em reais, com até duas casas decimais.');el('orderValue').reportValidity();return;}setBusy(true);showStatus('Salvando pedido…');el('orderReload').hidden=true;
     try{
       const result=await api(`/api/client-orders?${query(context)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-      current=result.order;dirty=false;setBusy(false);if(previousFocus?.closest('#detailTimeline'))previousFocus=el('generateOrderBtn');close(true);
+      current=result.order;dirty=false;setBusy(false);if(previousFocus?.closest('#detailClientOrdersList'))previousFocus=el('generateOrderBtn');close(true);
       window.BorealGoals?.refresh();
       window.BorealOrderFlow?.refresh();
       window.BorealGeo?.refresh();
       window.BorealProjectStages?.apply(context.client,context.state,result.order.snapshot.project,'Aprovado',result.projectValue??result.order.orderValue);
-      if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord))window.BorealHistory.render(window.currentClientHistoryRecord);
+      if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord)){window.BorealHistory.render(window.currentClientHistoryRecord);window.BorealHistory.showOrders();}
       toast(`${result.order.number} salvo. Pedido enviado ao Estoque.`);
     }catch(error){setBusy(false);showStatus(error.message,true);el('orderReload').hidden=error.status!==409;}
   });
@@ -185,7 +185,7 @@
     }
   },true);
   el('generateOrderBtn').onclick=()=>open();
-  el('detailTimeline').addEventListener('click',event=>{const button=event.target.closest('[data-open-order]');if(button)open(button.dataset.openOrder);});
+  el('detailClientOrdersList').addEventListener('click',event=>{const button=event.target.closest('[data-open-order]');if(button)open(button.dataset.openOrder);});
   function events(list){const names={awaiting_setup:'Pendente no Estoque',awaiting_goods:'Aguardando mercadoria',maintenance:'Aguardando Manutenção',maintenance_in_progress:'Em Manutenção',dispatch_pending:'Disponível para Expedição',dispatch_preparing:'Em preparo',dispatched:'Enviado',completed:'Concluído',cancelled:'Cancelado'};return list.map(order=>({date:order.createdAt,html:`<article class="history-entry history-order"><span class="history-symbol" aria-hidden="true">▣</span><div class="history-card"><header><b>Pedido ${escape(order.number)}</b><time>${escape(date(order.createdAt))}</time></header><p><b>${escape(order.snapshot.project)}</b></p><p class="order-history-meta">Movimentação: <b>${escape(order.movement || 'Não informada')}</b> · Valor do pedido: <b>${order.orderValue!=null?escape(money(order.orderValue)):'Não informado'}</b>${order.rental?`<br>Locação: ${order.rental.months} meses · ${escape(money(order.rental.monthlyValue))} por mês`:''}${order.workflow?.warrantyMonths!=null||order.warrantyMonths!=null?`<br>Garantia: ${order.workflow?.warrantyMonths??order.warrantyMonths} meses`:''}</p>${window.BorealOrderCoverage.html(order)}<ul class="order-history-items">${order.items.map(item=>`<li>${item.quantity.toLocaleString('pt-BR')} × ${escape([item.brand,item.description].filter(Boolean).join(' '))}${item.kind==='accessory'?' <span>· acessório</span>':''}</li>`).join('')}</ul><p class="order-history-meta">Entrega: ${escape(order.delivery.city)} / ${escape(order.delivery.state)} · ${escape(order.snapshot.consultant)}<br>Software: ${escape(order.snapshot.software || 'Não cadastrado')}${order.workflow?.technicians?.length?`<br>Técnicos: ${escape(order.workflow.technicians.join(', '))}`:''}</p>${order.workflow?.cancellation?`<p class="order-history-cancelled"><b>Cancelado no setor ${escape(order.workflow.cancellation.sector)}</b><br>${escape(order.workflow.cancellation.byName||order.workflow.cancellation.by)} · ${escape(date(order.workflow.cancellation.at))}<br>Motivo: ${escape(order.workflow.cancellation.reason)}</p>`:''}<div class="order-history-footer"><span class="order-pending-label">${escape(names[order.status]||'Pendente no Estoque')}</span><button type="button" data-open-order="${escape(order.id)}">${order.status==='cancelled'?'Ver pedido cancelado':'Ver / editar pedido'}</button></div>${order.revision>1?`<small>Atualizado em ${escape(date(order.updatedAt))}</small>`:''}</div></article>`}));}
   window.BorealOrders={events};
 })();
