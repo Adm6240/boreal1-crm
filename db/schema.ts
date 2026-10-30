@@ -248,3 +248,7 @@ export const clientNotes = sqliteTable('client_notes', {
 },t=>[uniqueIndex('idx_client_notes_source').on(t.sourceKey),index('idx_client_notes_client_date').on(t.clientId,t.addedAt)]);
 
 export const executiveGoals = sqliteTable('executive_goals', {year:integer('year').primaryKey(),ceo:integer('ceo').notNull(),director:integer('director').notNull(),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull()});
+
+export const rentalContracts = sqliteTable('rental_contracts', {
+ orderId:text('order_id').primaryKey().references(()=>clientOrders.id),payload:text('payload').notNull(),revision:integer('revision').notNull().default(0),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
+});
