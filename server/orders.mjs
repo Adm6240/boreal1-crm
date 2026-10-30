@@ -48,12 +48,12 @@ export async function listOrders(env,client){
   const rows=await env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? ORDER BY created_at DESC, id DESC').bind(client.id).all();
   return (rows.results||[]).map(orderData);
 }
-export async function listGoalActuals(env,year){
+export async function listGoalActuals(env,year,owners=null){
   // Include UTC boundary days; assign the sale to its calendar month in Brazil.
   const start=new Date(Date.UTC(year-1,11,31)).toISOString();
   const end=new Date(Date.UTC(year+1,0,2)).toISOString();
   const rows=await env.DB.prepare("SELECT payload, created_at FROM client_orders WHERE created_at >= ? AND created_at < ? AND status!='cancelled'").bind(start,end).all();
-  const eligibleNames=new Map((await goalOwnersForYear(env,year)).map(name=>[salesNameKey(name),name]));
+  const eligibleNames=new Map((owners??await goalOwnersForYear(env,year)).map(name=>[salesNameKey(name),name]));
   const centsByConsultant=Object.create(null);
   const historical=(await env.DB.prepare('SELECT consultant,month,amount_cents FROM sales_history WHERE year=?').bind(year).all()).results||[];
   const covered=new Set(),canonicalNames=new Map();

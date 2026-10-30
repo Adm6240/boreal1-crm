@@ -27,3 +27,14 @@ test('Validates amounts, preserves decimals, keeps years separate and commercial
  assert.equal((await (await worker.fetch(request('/api/goals/executive?year=2026'),env)).json()).ceo,100.55);
  assert.equal((await (await worker.fetch(request('/api/goals/executive?year=2027'),env)).json()).ceo,0);
 });
+
+test('Executive actuals count their linked sales and general revenue deduplicates commercial overlap',async()=>{
+ const env=environment();await worker.fetch(put(),env);
+ env.sqlite.prepare('INSERT INTO app_users (id,email,name,role,consultant_name,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?,?)').run('ceo-user','ceo@example.test','CEO','ceo','Danielle','fixture','2026','2026');
+ env.sqlite.prepare('INSERT INTO app_users (id,email,name,role,consultant_name,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?,?)').run('director-user','director@example.test','Diretora','executive-director','Diretora Teste','fixture','2026','2026');
+ env.sqlite.prepare('INSERT INTO goal_settings VALUES (2026,?,?,?)').run(JSON.stringify({year:2026,annual:{Danielle:1000,Nicholas:2000}}),'fixture','2026');
+ for(const [name,amount] of [['Danielle',10000],['Nicholas',20000],['Diretora Teste',30000],['Nao elegivel',90000]])env.sqlite.prepare('INSERT INTO sales_history VALUES (2026,?,?,1,?,?,?,?)').run(name.toLowerCase(),name,amount,'fixture','fixture','2026');
+ const result=await (await worker.fetch(request('/api/goals/executive?year=2026'),env)).json();
+ assert.equal(result.monthly.CEO[0],100);assert.equal(result.monthly['Diretora executiva'][0],300);assert.equal(result.executiveMonthly[0],400);assert.equal(result.generalMonthly[0],600);assert.deepEqual(result.linked,{ceo:true,director:true});
+ const commercial=await (await worker.fetch(request('/api/goals/actuals?year=2026'),env)).json();assert.equal(commercial.companyMonthly[0],300);assert.equal(commercial.monthly['Diretora Teste'],undefined);
+});

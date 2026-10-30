@@ -66,8 +66,8 @@
     </article>
     <article class="panel goals-panel" aria-labelledby="goalsTitle">
       <div class="panel-head goals-head">
-        <div><p class="eyebrow">METAS COMERCIAIS</p><h2 id="goalsTitle">Desempenho da equipe em 2026</h2><p id="goalViewDescription">Supermeta anual, ritmo acumulado e resultado por vendedor</p><div class="goal-target-switch" role="group" aria-label="Meta usada nos indicadores"><button type="button" data-goal-target="general" aria-pressed="false">Meta</button><button type="button" data-goal-target="super" class="active" aria-pressed="true">Super Meta</button></div></div>
-        <div class="goals-period"><span id="goalsPeriodLabel">Acompanhamento mensal</span><b id="goalUpdatedAt">Referência: setembro de 2026</b><small id="goalDataStatus" role="status" aria-live="polite">Carregando pedidos gerados…</small><button type="button" id="retryGoalActuals" class="filter-btn" hidden>Atualizar valores</button></div>
+        <div><p class="eyebrow">METAS COMERCIAIS</p><h2 id="goalsTitle">Desempenho da equipe em 2026</h2><p id="goalViewDescription">Supermeta anual, ritmo acumulado e resultado por vendedor</p><div class="goal-target-switch" role="group" aria-label="Meta usada nos indicadores"><button type="button" data-goal-target="general" aria-pressed="false">Meta</button><button type="button" data-goal-target="super" class="active" aria-pressed="true">Super Meta</button><button type="button" id="executiveGoalsTab" data-goal-target="executive" aria-pressed="false" hidden disabled>Diretoria</button></div></div>
+        <div id="executiveGoalSelector" hidden><div class="goal-target-switch" role="group" aria-label="Visão da Diretoria"><button type="button" data-executive-view="target" class="active" aria-pressed="true">Meta</button><button type="button" data-executive-view="general" aria-pressed="false">Faturamento Geral</button></div><label id="executiveOwnerLabel">Acompanhar<select id="executiveGoalOwner"><option value="all">Toda a Diretoria</option><option value="ceo">CEO</option><option value="director">Diretora executiva</option></select></label></div><div class="goals-period"><span id="goalsPeriodLabel">Acompanhamento mensal</span><b id="goalUpdatedAt">Referência: setembro de 2026</b><small id="goalDataStatus" role="status" aria-live="polite">Carregando pedidos gerados…</small><button type="button" id="retryGoalActuals" class="filter-btn" hidden>Atualizar valores</button></div>
       </div>
       <div class="goals-overview">
         <section class="annual-score" id="goalAnnualScore" aria-label="Supermeta anual">
@@ -96,7 +96,7 @@
         <div class="bonus-scale"><div class="bonus-line"><i id="bonusProgress"></i><span class="bonus-marker general" id="generalMarker"><b>100%</b><small>1 salário</small></span><span class="bonus-marker super" id="superMarker"><b>130%</b><small>2 salários</small></span></div></div>
         <div class="bonus-values"><div><span>Meta geral</span><b id="bonusGeneralValue">R$ 0</b><small id="bonusGeneralRule">100% do salário-base</small></div><div><span>Supermeta</span><b id="bonusSuperValue">R$ 0</b><small id="bonusSuperRule">200% do salário-base</small></div></div>
       </section>
-      <section id="executiveGoalsPanel" class="executive-goals" hidden aria-labelledby="executiveGoalsTitle"><p class="eyebrow">ACESSO RESTRITO · DIRETORIA E ADMINISTRADORES</p><h3 id="executiveGoalsTitle">Metas executivas de faturamento</h3><p id="executiveGoalContext"></p><div id="executiveGoalCards" class="executive-goal-grid"></div><form id="executiveGoalForm" hidden><label>Meta anual do CEO (R$)<input name="ceo" type="number" min="0" max="1000000000000" step="0.01" required></label><label>Meta anual da diretora executiva (R$)<input name="director" type="number" min="0" max="1000000000000" step="0.01" required></label><button class="primary" type="submit">Salvar metas executivas</button></form><p id="executiveGoalStatus" role="status"></p></section>
+
       <div class="goals-detail">
         <section class="seller-section">
           <div class="goals-subhead"><div><h3>Meta por vendedor</h3><p id="sellerContext">Acumulado do ano</p></div><span id="sellerCount">2 vendedores</span></div>
@@ -255,6 +255,11 @@
               <div class="allocation-summary" id="allocationSummary"><div><span>Soma das metas individuais</span><b id="individualGoalTotal">R$ 0</b></div><div><span>Meta geral da empresa</span><b id="companyGoalTotal">R$ 0</b></div><strong id="allocationStatus">Valores conciliados</strong></div>
             </div>
             <div class="settings-actions"><div><b>Última configuração</b><span id="goalSettingsUpdated">Valores demonstrativos de 2026</span></div><button type="submit" class="primary">Salvar metas</button></div>
+          </form>
+          <form id="executiveGoalForm" class="settings-card" hidden>
+            <div class="card-title"><div><h3>Metas da Diretoria</h3><p>Metas anuais de faturamento do CEO e da diretora executiva. Acesso restrito à Diretoria e aos administradores. O realizado usa o campo “Consultor nas metas e pedidos” dos usuários ativos com perfil CEO ou Diretora executiva.</p></div><span>Somente administrador altera</span></div>
+            <p id="executiveSettingsYear"></p><div class="goal-form-grid"><label>Meta anual do CEO (R$)<input name="ceo" type="number" min="0" max="1000000000000" step="0.01" required></label><label>Meta anual da diretora executiva (R$)<input name="director" type="number" min="0" max="1000000000000" step="0.01" required></label></div>
+            <div class="settings-actions"><button class="primary" type="submit">Salvar metas da Diretoria</button></div><p id="executiveGoalStatus" role="status" aria-live="polite"></p>
           </form>
           <div class="access-denied" id="goalsAccessDenied" hidden><b>Acesso restrito</b><span>Somente Administradores e Coordenadores comerciais podem alterar as metas.</span></div>
         </section>
