@@ -1,7 +1,7 @@
 (() => {
  'use strict';
  const el=id=>document.getElementById(id),gate=el('authGate'),message=el('authMessage'),originalFetch=window.fetch.bind(window);let ready;
- const auth={user:null,ready:new Promise(resolve=>ready=resolve),canWorkflow:area=>auth.user?.role==='admin'||auth.user?.role===area,canView:view=>{const role=auth.user?.role;return ['admin','coordinator'].includes(role)||(role==='commercial'&&['overview','market-analysis','pipeline','clients','activities','stock','settings'].includes(view))||(!!role&&role!=='commercial'&&[role,role+'-aftersales'].includes(view));}};window.BorealAuth=auth;
+ const auth={user:null,ready:new Promise(resolve=>ready=resolve),canWorkflow:area=>auth.user?.role==='admin'||auth.user?.role===area,canView:view=>{const role=auth.user?.role;return (['ceo','executive-director'].includes(role)&&['overview','settings'].includes(view))||['admin','coordinator'].includes(role)||(role==='commercial'&&['overview','market-analysis','pipeline','clients','activities','stock','settings'].includes(view))||(!!role&&role!=='commercial'&&[role,role+'-aftersales'].includes(view));}};window.BorealAuth=auth;
  // Hold application requests until login and the initial password change are complete.
  window.fetch=async(input,options)=>{const url=typeof input==='string'?input:input.url;if(url?.startsWith('/api/')&&!url.startsWith('/api/auth/')&&url!=='/api/me')await auth.ready;const response=await originalFetch(input,options);if(response.status===401&&url?.startsWith('/api/')){auth.expired=true;document.body.dataset.auth='locked';loginScreen('Sua sessão terminou. Entre novamente para continuar.');}return response;};
  async function call(path,data){const response=await originalFetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data||{}),credentials:'same-origin'}),body=await response.json();if(!response.ok)throw new Error(body.error||'Não foi possível entrar.');return body;}
@@ -15,7 +15,7 @@
   document.querySelectorAll('[data-sector]').forEach(group=>group.hidden=!auth.canView(group.dataset.sector));
   document.querySelectorAll('.sidebar [data-view]').forEach(node=>node.hidden=!auth.canView(node.dataset.view));
   el('globalSearch').closest('label').hidden=!['admin','coordinator','commercial'].includes(user.role);
-  if(!auth.canView(document.querySelector('.view.active')?.id))document.querySelector(`.sidebar [data-view="${['admin','coordinator','commercial'].includes(user.role)?'overview':user.role}"]`)?.click();
+  if(!auth.canView(document.querySelector('.view.active')?.id))document.querySelector(`.sidebar [data-view="${['admin','coordinator','commercial','ceo','executive-director'].includes(user.role)?'overview':user.role}"]`)?.click();
   if(user.role==='commercial'){const owner=el('activityOwner');owner.replaceChildren(new Option(user.consultantName,user.consultantName));owner.value=user.consultantName;owner.disabled=true;}
   if(auth.expired){location.reload();return;}delete document.body.dataset.auth;gate.hidden=true;ready(user);window.dispatchEvent(new CustomEvent('boreal:authenticated',{detail:user}));
  }

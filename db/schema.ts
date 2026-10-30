@@ -246,3 +246,5 @@ export const clientNotes = sqliteTable('client_notes', {
  pinned:integer('pinned',{mode:'boolean'}).notNull().default(false),sourceHash:text('source_hash').notNull(),
  sourcePayload:text('source_payload').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
 },t=>[uniqueIndex('idx_client_notes_source').on(t.sourceKey),index('idx_client_notes_client_date').on(t.clientId,t.addedAt)]);
+
+export const executiveGoals = sqliteTable('executive_goals', {year:integer('year').primaryKey(),ceo:integer('ceo').notNull(),director:integer('director').notNull(),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull()});

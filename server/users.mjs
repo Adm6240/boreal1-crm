@@ -1,8 +1,8 @@
 import bcrypt from 'bcryptjs';
 import {UserError,limitedBody,digest} from './email.mjs';
 import {audit} from './security.mjs';
-const roles=new Set(['admin','coordinator','commercial','stock','maintenance','dispatch','accounting']);
-const roleNames={admin:'Administrador',coordinator:'Coordenação comercial',commercial:'Consultor',stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
+const roles=new Set(['ceo','executive-director','admin','coordinator','commercial','stock','maintenance','dispatch','accounting']);
+const roleNames={ceo:'CEO','executive-director':'Diretora executiva',admin:'Administrador',coordinator:'Coordenação comercial',commercial:'Consultor',stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
 const ownerEmail='danielle.faria@borealtech.com.br';
 const normalizeEmail=value=>String(value||'').trim().toLowerCase();
 const hashToken=value=>digest(new TextEncoder().encode(value));

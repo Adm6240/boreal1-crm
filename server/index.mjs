@@ -22,6 +22,7 @@ import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
 import {listProfiles,saveProfile,savePreRegistration,deleteProfile,classifyProfile,assignConsultant} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
 import {deleteImportedConsultant,currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword,userAvatar} from './users.mjs';
+import {executiveGoals} from './executive-goals.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
 import {readActivitySettings,saveActivitySettings} from './activity-settings.mjs';
 import {listProjectStages,saveProjectStage} from './project-stages.mjs';
@@ -132,6 +133,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/sales-history' && request.method==='GET')return json(await salesHistory(env,auth));
   if(url.pathname==='/api/sales-history/preview' && request.method==='POST')return json(await previewSalesHistory(request,env,auth));
   if(url.pathname==='/api/sales-history/apply' && request.method==='POST')return json(await applySalesHistory(request,env,auth));
+  if(url.pathname==='/api/goals/executive')return json(await executiveGoals(request,env,auth));
   if(url.pathname==='/api/goals/config' && request.method==='GET')return json(await readGoalSettings(env,auth));
   if(url.pathname==='/api/goals/config' && request.method==='PUT')return json(await saveGoalSettings(request,env,auth));
   if(url.pathname==='/api/activities/config' && request.method==='GET')return json(await readActivitySettings(env,auth));
@@ -161,7 +163,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env,auth)});}
   if(url.pathname==='/api/coverage' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listCoverage(env));}
   if(url.pathname==='/api/goals/actuals' && request.method==='GET'){
-    requireRole(auth,'admin','coordinator','commercial');
+    requireRole(auth,'admin','coordinator','commercial','ceo','executive-director');
     const year=Number(url.searchParams.get('year'));
     if(!Number.isSafeInteger(year) || year<2000 || year>2100)throw new UserError('Informe um ano válido para a meta.');
     const result=await listGoalActuals(env,year);

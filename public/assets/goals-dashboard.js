@@ -68,12 +68,12 @@ function renderGoals(){
   document.getElementById('monthlyGoalDescription').textContent='Realizado x '+selectedLabel+' mensal';
   document.getElementById('monthlyGoalLegend').textContent=goalTargetMode==='super'?'Super Meta '+salesGoals.superPercent+'%':'Meta 100%';
   document.getElementById('monthlyGoals').innerHTML=goalMonths.map((month,index)=>{const actual=monthlyTotals[index],future=index>goalCurrentMonth,focus=index===goalCurrentMonth;return `<div class="month-column${focus?' focus':''}"><div class="month-bars"><i class="month-target" style="--target:${monthlyTarget/chartMax*100}%"></i><div class="month-actual${actual>=monthlyTarget?' met':''}${future?' future':''}" style="--actual:${future?1:actual/chartMax*100}%"><span>${future?'Sem resultado lançado':goalMoney(actual)}</span></div></div><span>${month}</span></div>`}).join('');
-  renderBonus(companyActual)
+  renderBonus(companyActual); window.dispatchEvent(new Event('boreal-goals-rendered'));
 }
 window.getSalesGoals=()=>structuredClone(salesGoals);
 window.applySalesGoals=async next=>{const response=await fetch('/api/goals/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)}),data=await response.json();if(!response.ok)throw new Error(data.error||'Não foi possível salvar as metas.');Object.assign(salesGoals,data.settings);localStorage.removeItem('boreal-goals-settings-v1');renderGoals();await refreshGoalActuals();};
 window.BorealGoalsReady=window.BorealAuth.ready.then(async user=>{
- if(!['admin','coordinator','commercial'].includes(user.role))return;
+ if(!['admin','coordinator','commercial','ceo','executive-director'].includes(user.role))return;
  try{const response=await fetch('/api/goals/config');const data=await response.json();if(!response.ok)throw new Error(data.error);
  if(!data.stored&&user.role==='admin'&&localStorage.getItem('boreal-goals-settings-v1'))await window.applySalesGoals(readSalesGoals());
  else Object.assign(salesGoals,data.settings,{monthly:{},companyMonthly:null});

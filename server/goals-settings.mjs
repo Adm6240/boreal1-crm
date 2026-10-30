@@ -11,7 +11,7 @@ export async function goalOwnersForYear(env,year){
 }
 const number=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
 export async function readGoalSettings(env,user){
-  requireRole(user,'admin','coordinator','commercial');
+  requireRole(user,'admin','coordinator','commercial','ceo','executive-director');
   const row=await env.DB.prepare('SELECT payload,updated_at FROM goal_settings ORDER BY year DESC LIMIT 1').first();
   const original=row?JSON.parse(row.payload):defaults,settings=cleanGoalSettings(original);
   // Remove the explicitly retired test goal when an administrator opens settings.
