@@ -259,3 +259,7 @@ export const inventoryEditCodes = sqliteTable('inventory_edit_codes', {
 export const inventoryMovementCorrections = sqliteTable('inventory_movement_corrections', {
  id:text('id').primaryKey(),movementId:text('movement_id').notNull(),before:text('before').notNull(),after:text('after').notNull(),reason:text('reason').notNull(),authorId:text('author_id').notNull(),approvalId:text('approval_id').notNull(),createdAt:text('created_at').notNull(),
 });
+
+export const inventoryEditRequests = sqliteTable('inventory_edit_requests', {
+ id:text('id').primaryKey(),target:text('target').notNull(),method:text('method').notNull(),path:text('path').notNull(),payload:text('payload').notNull(),payloadHash:text('payload_hash').notNull(),snapshot:text('snapshot').notNull(),reason:text('reason').notNull(),requester:text('requester').notNull(),status:text('status').notNull().default('pending'),requestedAt:text('requested_at').notNull(),approvedBy:text('approved_by'),approvedAt:text('approved_at'),expiresAt:integer('expires_at'),secret:text('secret'),approvalId:text('approval_id'),rejectionReason:text('rejection_reason'),executedAt:text('executed_at'),revision:integer('revision').notNull().default(1),
+},t=>[index('idx_inventory_requests_status').on(t.status,t.requestedAt),index('idx_inventory_requests_owner').on(t.requester)]);

@@ -2,10 +2,11 @@ import {UserError,limitedBody} from './email.mjs';
 import {allReservationsGuard} from './inventory-reservations.mjs';
 const norm=v=>String(v||'').normalize('NFKC').replace(/\s+/g,'').toUpperCase();
 const text=(v,max=200)=>{if(typeof v!=='string'||v.length>max)throw new UserError('Confira os campos da correção.');return v.trim();};
-export async function movementEdit(request,env,id,actor){
+export async function movementEdit(request,env,id,actor,{deleting=false}={}){
  const row=await env.DB.prepare('SELECT * FROM inventory_movements WHERE id=?').bind(id).first();
  if(!row||!['entry','dispatch'].includes(row.kind))throw new UserError('Esta opção corrige entradas e saídas efetivas do estoque.',409);
- const context=JSON.parse(row.context);if(context.cancelled)throw new UserError('A entrada já foi cancelada.',409);
+ const context=JSON.parse(row.context);if(context.cancelled||context.deleted&&request.method!=='GET')throw new UserError('A entrada já foi cancelada ou excluída.',409);
+ if(deleting&&row.kind!=='entry')throw new UserError('Somente entradas podem ser excluídas por esta opção.',409);
  const receipt=await env.DB.prepare('SELECT id FROM inventory_serial_receipts WHERE id||\':\'||?=?').bind(row.item_id,row.id).first();
  const tracked=await env.DB.prepare('SELECT * FROM inventory_serial_units WHERE item_id=? LIMIT 1').bind(row.item_id).first();
  if(request.method==='GET'){
@@ -15,8 +16,10 @@ export async function movementEdit(request,env,id,actor){
  }
  const b=JSON.parse(new TextDecoder().decode(await limitedBody(request,65536)));
  if(typeof b.id!=='string'||!/^[a-f0-9-]{36}$/i.test(b.id)||!Number.isSafeInteger(b.quantity)||b.quantity<0||b.quantity>1000000||b.confirmed!==true)throw new UserError('Confira a quantidade e confirme a correção física.');
+ if(!deleting&&b.quantity===0)throw new UserError('Para retirar toda a entrada, use Excluir entrada. Informe uma quantidade maior que zero para corrigir.');
  const reason=text(b.reason,1000);if(!reason)throw new UserError('Informe o motivo da correção.');
  const after={quantity:b.quantity,date:text(b.date,10),note:text(b.note,3000),context:{...context}};
+ if(deleting){if(b.quantity!==0)throw new UserError('A exclusão deve estornar toda a quantidade desta entrada.');Object.assign(after.context,{deleted:true,deletedQuantity:row.delta,deletedAt:new Date().toISOString(),deletionReason:reason,deletionRequestId:b.authorizationRequestId||null});}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(after.date)||!Number.isFinite(Date.parse(after.date+'T12:00:00Z'))||new Date(after.date+'T12:00:00Z').toISOString().slice(0,10)!==after.date)throw new UserError('Informe uma data válida.');
  for(const field of ['reference','client','model','number','project','contact','consultant'])if(b.context?.[field]!==undefined)after.context[field]=text(b.context[field]);
  const prior=await env.DB.prepare('SELECT * FROM inventory_movement_corrections WHERE id=?').bind(b.id).first();
@@ -47,8 +50,10 @@ export async function movementEdit(request,env,id,actor){
   }
  }else if(serials.length)throw new UserError('Seriais só devem ser informados quando a quantidade de um item controlado mudar.');
  statements.unshift(env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_movements WHERE id=? AND revision=?) THEN 1 ELSE json('movement_changed') END").bind(id,row.revision));
- if(difference)statements.push(env.DB.prepare('UPDATE inventory_items SET balance=balance+? WHERE id=?').bind(difference,row.item_id));
- statements.push(...serialStatements,env.DB.prepare('UPDATE inventory_movements SET delta=?,date=?,context=?,note=?,revision=revision+1 WHERE id=?').bind(delta,after.date,JSON.stringify(after.context),after.note,id),env.DB.prepare('INSERT INTO inventory_movement_corrections (id,movement_id,before,after,reason,author_id,approval_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(b.id,id,JSON.stringify(row),JSON.stringify(after),reason,actor.id,env.approvalId,now));
+ if(difference&&!deleting)statements.push(env.DB.prepare('UPDATE inventory_items SET balance=balance+? WHERE id=?').bind(difference,row.item_id));
+ statements.push(...serialStatements,env.DB.prepare('UPDATE inventory_movements SET delta=?,date=?,context=?,note=?,revision=revision+1 WHERE id=?').bind(deleting?row.delta:delta,after.date,JSON.stringify(after.context),after.note,id));
+ if(deleting)statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry_cancel',?,?,1,?,?)").bind('delete:'+id,row.item_id,-row.delta,now.slice(0,10),JSON.stringify({originalEntry:id,reference:context.reference,model:'Exclusão de entrada',deleted:true,deletionRequestId:b.authorizationRequestId}),reason,actor.id,now));
+ statements.push(env.DB.prepare('INSERT INTO inventory_movement_corrections (id,movement_id,before,after,reason,author_id,approval_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(b.id,id,JSON.stringify(row),JSON.stringify(after),reason,actor.id,env.approvalId,now));
  if(row.order_id)statements.push(env.DB.prepare("UPDATE client_orders SET workflow=json_insert(workflow,'$.events[#]',json(?)),revision=revision+1,updated_by=?,updated_at=? WHERE id=?").bind(JSON.stringify({action:'authorized_stock_correction',label:'Correção autorizada de movimentação: '+reason,at:now,by:actor.id,movementId:id,correctionId:b.id}),actor.id,now,row.order_id));
  statements.push(allReservationsGuard(env));
  try{await env.DB.batch(statements);}catch(error){if(/serial|inventory_nonnegative|stock_reservation|movement_changed|malformed JSON|UNIQUE/.test(String(error)))throw new UserError('Saldo, reserva ou seriais incompatíveis com a correção. Nenhuma alteração foi aplicada; confira os dados.',409);throw error;}

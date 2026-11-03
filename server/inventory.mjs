@@ -1,5 +1,6 @@
 import {issueEditCode,approvedInventoryEnv} from './inventory-edit-approval.mjs';
 import {movementEdit} from './inventory-movement-edit.mjs';
+import {editRequestsApi} from './inventory-edit-requests.mjs';
 import {defineKit,entryKitParts} from './kit-composition.mjs';
 import {stockLocation,itemAtLocation,linesAtLocation} from './inventory-locations.mjs';
 import {outboundCorrection} from './inventory-outbound-corrections.mjs';
@@ -28,11 +29,14 @@ export async function inventoryApi(request,env,url,auth,user){
  const path=url.pathname,now=new Date().toISOString();
  const commercialRead=auth.role==='commercial'&&request.method==='GET'&&['/api/inventory','/api/inventory/movements'].includes(path);
  if(!commercialRead)role(auth,'stock','dispatch','coordinator');
+ if(path.startsWith('/api/inventory/edit-requests'))return editRequestsApi(request,env,auth,next=>inventoryApi(next,env,new URL(next.url),auth,user));
  if(path==='/api/inventory/edit-codes'&&request.method==='POST')return issueEditCode(request,env,auth);
  const generic=path.match(/^\/api\/inventory\/movements\/([^/]+)\/authorized-edit$/);
- const correction=path.match(/^\/api\/inventory\/(entries|movements)\/([^/]+)(?:\/(cancel|outbound-correction|authorized-edit))?$/);
+ const correction=path.match(/^\/api\/inventory\/(entries|movements)\/([^/]+)(?:\/(cancel|outbound-correction|authorized-edit|authorized-delete))?$/);
  if(correction&&['POST','PATCH'].includes(request.method)){role(auth,'stock');env=await approvedInventoryEnv(request,env,decodeURIComponent(correction[2]),auth);}
  if(generic&&['GET','PATCH'].includes(request.method))return movementEdit(request,env,decodeURIComponent(generic[1]),auth);
+ const deletion=path.match(/^\/api\/inventory\/movements\/([^/]+)\/authorized-delete$/);
+ if(deletion&&request.method==='POST')return movementEdit(request,env,decodeURIComponent(deletion[1]),auth,{deleting:true});
 
  const companyMatch=path.match(/^\/api\/inventory\/order-company\/([^/]+)$/);
  if(companyMatch&&request.method==='GET'){const row=await env.DB.prepare("SELECT id FROM inventory_movements WHERE order_id=? ORDER BY id LIMIT 1").bind(decodeURIComponent(companyMatch[1])).first();return {target:row?.id||null};}
