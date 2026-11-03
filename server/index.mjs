@@ -1,3 +1,4 @@
+import {lookupClient} from './client-identity.mjs';
 import {downloadOrderDocument} from './order-deliveries.mjs';
 import {contractsApi} from './contracts.mjs';
 import {updateSharedActivity} from './shared-activities.mjs';
@@ -31,9 +32,8 @@ import {listProjectStages,saveProjectStage} from './project-stages.mjs';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function requireOrigin(request){const origin=request.headers.get('origin');if(origin && origin!==new URL(request.url).origin)throw new UserError('Origem não autorizada.',403);}
-function context(url){const name=(url.searchParams.get('client') || '').trim(),state=(url.searchParams.get('state') || '').trim().toUpperCase();if(!name || name.length>180 || !/^[A-Z]{2}$/.test(state))throw new UserError('Selecione um cliente com estado definido.');return {name,state,key:clientKey(name,state)};}
+function context(url){const name=(url.searchParams.get('client') || '').trim(),state=(url.searchParams.get('state') || '').trim().toUpperCase();if(!name || name.length>180 || !/^[A-Z]{2}$/.test(state))throw new UserError('Selecione um cliente com estado definido.');const clientId=url.searchParams.get('clientId')||null;if(clientId&&!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(clientId))throw new UserError('Identificação do cliente inválida.');return {name,state,key:clientKey(name,state),clientId};}
 function bindings(env){if(!env.DB || !env.BUCKET)throw new UserError('O armazenamento está temporariamente indisponível. Tente novamente.',503);}
-async function lookupClient(env,c){return env.DB.prepare('SELECT * FROM history_clients WHERE legacy_key = ?').bind(c.key).first();}
 async function ensureClient(env,c,actor=null){
  const existing=await lookupClient(env,c);if(existing){if(actor)await requireClient(env,actor,existing.id);return existing;}
  const row={id:crypto.randomUUID(),route_token:crypto.randomUUID().replaceAll('-','')};
@@ -205,7 +205,7 @@ async function api(request,env,url){
   }
   if(url.pathname==='/api/client-orders' && request.method==='POST'){
     requireRole(auth,'admin','coordinator','commercial');
-    const result=await saveOrder(request,env,context(url),ensureForUser,user,auth);return json(result,result.created?201:200);
+    const selected=context(url),linked=await lookupClient(env,selected),orderContext=linked?{name:linked.name,state:linked.state,key:linked.legacy_key,clientId:linked.id}:selected;const result=await saveOrder(request,env,orderContext,ensureForUser,user,auth);return json(result,result.created?201:200);
   }
   if(url.pathname==='/api/client-history' && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial');

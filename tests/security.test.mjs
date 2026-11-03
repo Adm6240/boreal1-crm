@@ -52,3 +52,9 @@ test('Fixed dependencies and bundled spreadsheet reader use corrected versions',
  const reader=await worker.fetch(new Request('https://boreal.test/assets/xlsx.min.js'),environment());assert.match(await reader.text(),/0\.20\.3/);
  assert.ok(Number(lock.packages['node_modules/drizzle-orm'].version.split('.')[1])>=45);
 });
+
+test('Stable client ID and legacy spacing cannot bypass commercial wallet permissions',async()=>{
+ const env=environment(),call=consultant(env),id=crypto.randomUUID();
+ env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(id,'MG|57.475.324 thiago','57.475.324 THIAGO','MG',id,'2026-01-01');
+ for(const suffix of ['', '&clientId='+id])assert.equal((await worker.fetch(call('/api/client-orders?client=57.475.324THIAGO&state=MG'+suffix),env)).status,403);
+});

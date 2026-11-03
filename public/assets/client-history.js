@@ -3,7 +3,7 @@
   const escape=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const sameClient=(a,b)=>window.BorealActivityIdentity.same(a,b);
   const key=r=>`${r.state}|${r.client}`;
-  const query=r=>new URLSearchParams({client:r.client,state:r.state}).toString();
+  const query=r=>new URLSearchParams({client:r.client,state:r.state,...((r.clientProfileId||window.BorealClients?.get?.(r.client,r.state)?.id)?{clientId:r.clientProfileId||window.BorealClients.get(r.client,r.state).id}:{})}).toString();
   const bytes=value=>value<1048576?`${(value/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB`:`${(value/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})} MB`;
   const formatDate=value=>value?new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Data de envio não informada';
   const localDate=value=>{const parts=String(value).split('/');return parts.length===3?`${parts[2]}-${parts[1]}-${parts[0]}T12:00:00`:value;};

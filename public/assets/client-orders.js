@@ -3,7 +3,7 @@
   const escape=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const normalize=value=>String(value||'').normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
   const sameClient=(a,b)=>normalize(a.client)===normalize(b.client) && a.state===b.state;
-  const query=r=>new URLSearchParams({client:r.client,state:r.state}).toString();
+  const query=r=>new URLSearchParams({client:r.client,state:r.state,...((r.clientProfileId||window.BorealClients?.get?.(r.client,r.state)?.id)?{clientId:r.clientProfileId||window.BorealClients.get(r.client,r.state).id}:{})}).toString();
   const date=value=>new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   function parseOrderValue(raw){

@@ -1401,3 +1401,18 @@ test('Accounting tabs release pending billing to Dispatch, retain the red warnin
   assert.deepEqual(page.errors,[]);
  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
+
+test('Client Orders tab displays cancelled legacy orders despite spacing and after renaming by stable ID',async()=>{
+ const env=environment(),id=crypto.randomUUID(),name='57.475.324 THIAGO EVANGELISTA DE CASTRO';
+ const payload={id,revision:0,snapshot:{project:'Projeto CT-48',consultant:'Danielle',value:0},company:'Boreal',movement:'Venda',orderValue:100,hasSla:false,delivery:{recipient:'Thiago',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',description:'CT-48',quantity:1}],notes:''};
+ assert.equal((await worker.fetch(request('/api/client-orders?'+new URLSearchParams({client:name,state:'MG'}),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),env)).status,201);
+ const client=env.sqlite.prepare('SELECT * FROM history_clients').get();
+ env.sqlite.prepare("UPDATE client_orders SET status='cancelled',order_ref='5945' WHERE id=?").run(id);
+ const page=await createPage(env),{doc,window}=page;
+ try{
+  const record=window.eval('activityRecords.find(r=>r.id===1)');record.client=name.replace('324 ','324');record.state='MG';record.clientProfileId=client.id;
+  env.sqlite.prepare('UPDATE history_clients SET name=?,legacy_key=? WHERE id=?').run('Razão social atualizada','MG|razão social atualizada',client.id);
+  window.openActivityDetail(1);await until(()=>doc.getElementById('detailOrderCount').textContent==='1');
+  doc.getElementById('detailOrdersContentTab').click();assert.match(doc.getElementById('detailClientOrdersList').textContent,/5945/);assert.match(doc.getElementById('detailClientOrdersList').textContent,/Cancelado/);assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});

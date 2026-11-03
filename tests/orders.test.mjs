@@ -122,3 +122,28 @@ test('Multiple purchases sum project value and a completed delivery does not clo
  const env=environment(),a=payload(),b={...payload(),snapshot:{...a.snapshot},orderValue:500};await save(env,a);await save(env,b);env.sqlite.prepare("UPDATE client_orders SET status='completed' WHERE id=?").run(a.id);
  const read=async()=> (await (await worker.fetch(request('/api/project-stages?client=Cliente%20de%20teste&state=MG'),env)).json()).stages[0];let p=await read();assert.equal(p.stage,'Aprovado');assert.equal(p.value,12450.75);env.sqlite.prepare("UPDATE client_orders SET status='completed' WHERE id=?").run(b.id);assert.equal((await read()).stage,'Concluído');const c={...payload(),snapshot:{...a.snapshot},orderValue:300};await save(env,c);p=await read();assert.equal(p.stage,'Aprovado');assert.equal(p.value,12750.75);
 });
+
+test('Client orders survive spacing differences, renames and cancellation using stable client ID',async()=>{
+ const env=environment(),body=payload(),name='57.475.324 THIAGO EVANGELISTA DE CASTRO';
+ const url='/api/client-orders?'+new URLSearchParams({client:name,state:'MG'});
+ assert.equal((await save(env,body,url)).status,201);
+ const client=env.sqlite.prepare('SELECT * FROM history_clients').get();
+ env.sqlite.prepare("UPDATE client_orders SET status='cancelled' WHERE id=?").run(body.id);
+ const legacy='/api/client-orders?'+new URLSearchParams({client:name.replace('324 ','324'),state:'MG'});
+ const result=await worker.fetch(request(legacy),env);assert.equal(result.status,200);assert.equal((await result.json()).orders[0].id,body.id);
+ const byId=legacy+'&clientId='+client.id;
+ env.sqlite.prepare('UPDATE history_clients SET name=?,legacy_key=? WHERE id=?').run('Nome alterado','MG|nome alterado',client.id);
+ assert.equal((await (await worker.fetch(request(byId),env)).json()).orders[0].status,'cancelled');
+ assert.equal((await worker.fetch(request(legacy+'&clientId='+crypto.randomUUID()),env)).status,404);
+ assert.equal((await worker.fetch(request(legacy+'&clientId=invalid'),env)).status,400);
+ assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM history_clients').get().n,1);
+});
+
+test('Legacy client fallback refuses ambiguous names and keeps states isolated',async()=>{
+ const env=environment();
+ assert.equal((await save(env,payload(),'/api/client-orders?'+new URLSearchParams({client:'57.475.324 THIAGO',state:'MG'}))).status,201);
+ const id=crypto.randomUUID();env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(id,'MG|57.475.324thiago','57.475.324THIAGO','MG',id,'2026-01-01');
+ const query='/api/client-orders?'+new URLSearchParams({client:'57.475.324  THIAGO',state:'MG'});
+ assert.equal((await worker.fetch(request(query),env)).status,409);
+ assert.deepEqual((await (await worker.fetch(request(query.replace('state=MG','state=SP')),env)).json()).orders,[]);
+});
