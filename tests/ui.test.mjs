@@ -1417,3 +1417,17 @@ test('Client Orders tab displays cancelled legacy orders despite spacing and aft
   doc.getElementById('detailOrdersContentTab').click();assert.match(doc.getElementById('detailClientOrdersList').textContent,/5945/);assert.match(doc.getElementById('detailClientOrdersList').textContent,/Cancelado/);assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
+
+test('Proposal PDF stays on one order after a failed upload retry and is available in client and sector views',async()=>{
+ const env=environment(),id=crypto.randomUUID(),payload={id,revision:0,snapshot:{project:'Locação 02 DT-40',consultant:'Danielle',value:100},company:'Boreal',movement:'Venda',orderValue:100,hasSla:false,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'BH',state:'MG'},items:[{kind:'equipment',description:'CT-48',quantity:1}],notes:''};
+ assert.equal((await worker.fetch(request('/api/client-orders?client=Arte%20de%20Limpar%20Ltda&state=MG',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),env)).status,201);
+ const page=await createPage(env),{doc,window}=page;
+ try{
+  doc.querySelector('[data-view="activities"]').click();doc.querySelector('[data-open-activity="1"]').click();await until(()=>doc.querySelector('#detailClientOrdersList [data-open-order]'));doc.getElementById('detailOrdersContentTab').click();doc.querySelector('#detailClientOrdersList [data-open-order]').click();await until(()=>!doc.getElementById('orderFields').disabled);
+  const file=new File([Buffer.from('%PDF-1.4\nProposta UI\n%%EOF')],'Proposta comercial.pdf',{type:'application/pdf'});Object.defineProperty(doc.getElementById('orderProposalFile'),'files',{configurable:true,value:[file]});
+  const fetch=window.fetch;let fail=true;window.fetch=async(input,options)=>{if(String(input).endsWith('/proposal')&&options?.method==='PUT'&&fail){fail=false;return Response.json({error:'Falha temporária de teste'},{status:503});}return fetch(input,options);};
+  doc.getElementById('saveClientOrder').click();await until(()=>doc.getElementById('orderFormStatus').textContent.includes('anexo não foi confirmado'));assert.equal(doc.getElementById('clientOrderModal').hidden,false);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM client_orders').get().n,1);assert.equal(env.objects.size,0);
+  doc.getElementById('saveClientOrder').click();await until(()=>doc.getElementById('clientOrderModal').hidden);assert.equal(env.objects.size,1);await until(()=>doc.querySelector('#detailClientOrdersList a[href$="/proposal"]'));assert.equal(doc.querySelector('#detailClientOrdersList a[href$="/proposal"]').getAttribute('href'),'/api/orders/'+id+'/proposal');
+  doc.getElementById('closeActivityDetail').click();doc.querySelector('[data-view="stock"]').click();await until(()=>doc.querySelector('#stockBoard [data-workflow-order]'));doc.querySelector('#stockBoard [data-workflow-order]').click();assert.ok(doc.querySelector('#workflowBody a[href$="/proposal"]'));assert.equal(doc.querySelector('#workflowBody [data-proposal-upload]'),null);assert.match(doc.getElementById('workflowBody').textContent,/Proposta comercial.pdf/);await until(()=>doc.querySelector('#reservationLines [data-stock-item]'));assert.deepEqual(page.errors,[]);
+ }finally{page.dom.window.close();}
+});
