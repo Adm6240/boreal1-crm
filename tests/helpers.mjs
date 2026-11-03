@@ -46,3 +46,16 @@ export function environment({emptyUsers=false}={}){
 }
 export function request(path,options={}){const headers=new Headers(options.headers || {});headers.set('cookie','__Host-boreal-session=fixture-admin-session');headers.set('oai-authenticated-user-id','authorized-test-user');headers.set('oai-authenticated-user-email','danielle.faria@borealtech.com.br');return new Request('https://boreal.test'+path,{...options,headers});}
 export function upload(file,filename='mensagem.eml',client='Cliente de teste',state='MG'){const body=new FormData();body.append('email',new Blob([file]),filename);body.append('project','Projeto de teste');return request('/api/client-history/import?'+new URLSearchParams({client,state}),{method:'POST',body});}
+
+// Existing correction fixtures now include an explicit administrative grant.
+// Authorization denial, expiry and reuse are tested separately without this helper.
+export async function authorizedInventoryRequest(env,path,body,method=body?'POST':'GET'){
+ let next=body;
+ const match=path.match(/^\/api\/inventory\/(entries|movements)\/([^/?]+)(?:\/(cancel|outbound-correction|authorized-edit))?$/),company=path.match(/^\/api\/inventory\/order-company\/([^/]+)$/);
+ if(body&&['POST','PATCH'].includes(method)&&(match||company)){
+  let target=match?decodeURIComponent(match[2]):body.movementId;
+  if(company&&!target)target=env.sqlite.prepare('SELECT id FROM inventory_movements WHERE order_id=? ORDER BY id LIMIT 1').get(decodeURIComponent(company[1]))?.id;
+  if(target){const code=crypto.randomUUID().replaceAll('-','').slice(0,16).toUpperCase();env.sqlite.prepare('INSERT INTO inventory_edit_codes (id,code_hash,target,created_by,created_at,expires_at) VALUES (?,?,?,?,?,?)').run(crypto.randomUUID(),createHash('sha256').update(code).digest('hex'),target,'fixture-adm',new Date().toISOString(),Date.now()+900000);next={...body,authorizationCode:code,...(company?{movementId:target}:{})};}
+ }
+ return request(path,next?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(next)}:{});
+}

@@ -267,6 +267,13 @@
       "when": 1793382567456,
       "tag": "0037_yellow_blink",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1793723539913,
+      "tag": "0038_shiny_leech",
+      "breakpoints": true
     }
   ]
 }

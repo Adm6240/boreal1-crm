@@ -1,3 +1,5 @@
+import {issueEditCode,approvedInventoryEnv} from './inventory-edit-approval.mjs';
+import {movementEdit} from './inventory-movement-edit.mjs';
 import {defineKit,entryKitParts} from './kit-composition.mjs';
 import {stockLocation,itemAtLocation,linesAtLocation} from './inventory-locations.mjs';
 import {outboundCorrection} from './inventory-outbound-corrections.mjs';
@@ -26,8 +28,16 @@ export async function inventoryApi(request,env,url,auth,user){
  const path=url.pathname,now=new Date().toISOString();
  const commercialRead=auth.role==='commercial'&&request.method==='GET'&&['/api/inventory','/api/inventory/movements'].includes(path);
  if(!commercialRead)role(auth,'stock','dispatch','coordinator');
+ if(path==='/api/inventory/edit-codes'&&request.method==='POST')return issueEditCode(request,env,auth);
+ const generic=path.match(/^\/api\/inventory\/movements\/([^/]+)\/authorized-edit$/);
+ const correction=path.match(/^\/api\/inventory\/(entries|movements)\/([^/]+)(?:\/(cancel|outbound-correction|authorized-edit))?$/);
+ if(correction&&['POST','PATCH'].includes(request.method)){role(auth,'stock');env=await approvedInventoryEnv(request,env,decodeURIComponent(correction[2]),auth);}
+ if(generic&&['GET','PATCH'].includes(request.method))return movementEdit(request,env,decodeURIComponent(generic[1]),auth);
+
  const companyMatch=path.match(/^\/api\/inventory\/order-company\/([^/]+)$/);
+ if(companyMatch&&request.method==='GET'){const row=await env.DB.prepare("SELECT id FROM inventory_movements WHERE order_id=? ORDER BY id LIMIT 1").bind(decodeURIComponent(companyMatch[1])).first();return {target:row?.id||null};}
  if(companyMatch&&request.method==='POST'){
+  const selected=await request.clone().json().catch(()=>({}));const target=await env.DB.prepare('SELECT id FROM inventory_movements WHERE order_id=? AND id=?').bind(decodeURIComponent(companyMatch[1]),selected.movementId||'').first();const recorded=await env.DB.prepare('SELECT id FROM inventory_movements WHERE order_id=? LIMIT 1').bind(decodeURIComponent(companyMatch[1])).first();if(recorded){if(!target)throw new UserError('Abra a alteração a partir da movimentação de estoque.',409);env=await approvedInventoryEnv(request,env,target.id,auth);}
   role(auth,'stock');const id=decodeURIComponent(companyMatch[1]),b=await body(request);if(!['Boreal','Aurora'].includes(b.company)||!Number.isSafeInteger(b.revision))throw new UserError('Confira a empresa e atualize o pedido.');
   const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();if(!row)throw new UserError('Pedido não encontrado.',404);if(row.revision!==b.revision)throw new UserError('O pedido mudou. Atualize as movimentações.',409);const wf=JSON.parse(row.workflow||'{}'),old=wf.company||'Boreal';if(old===b.company)return {saved:true};wf.company=b.company;wf.events=[...(wf.events||[]),{action:'company_label',label:'Empresa identificada: '+b.company,status:row.status,at:now,by:user}];const result=await env.DB.prepare('UPDATE client_orders SET workflow=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=? RETURNING id').bind(JSON.stringify(wf),user,now,id,b.revision).first();if(!result)throw new UserError('O pedido mudou. Atualize as movimentações.',409);return {saved:true};
  }

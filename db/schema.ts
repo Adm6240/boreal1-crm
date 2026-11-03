@@ -252,3 +252,10 @@ export const executiveGoals = sqliteTable('executive_goals', {year:integer('year
 export const rentalContracts = sqliteTable('rental_contracts', {
  orderId:text('order_id').primaryKey().references(()=>clientOrders.id),payload:text('payload').notNull(),revision:integer('revision').notNull().default(0),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
 });
+
+export const inventoryEditCodes = sqliteTable('inventory_edit_codes', {
+ id:text('id').primaryKey(),codeHash:text('code_hash').notNull(),target:text('target').notNull(),createdBy:text('created_by').notNull(),createdAt:text('created_at').notNull(),expiresAt:integer('expires_at').notNull(),usedAt:text('used_at'),usedBy:text('used_by'),operationId:text('operation_id'),payloadHash:text('payload_hash'),
+},t=>[uniqueIndex('idx_inventory_edit_code_hash').on(t.codeHash)]);
+export const inventoryMovementCorrections = sqliteTable('inventory_movement_corrections', {
+ id:text('id').primaryKey(),movementId:text('movement_id').notNull(),before:text('before').notNull(),after:text('after').notNull(),reason:text('reason').notNull(),authorId:text('author_id').notNull(),approvalId:text('approval_id').notNull(),createdAt:text('created_at').notNull(),
+});

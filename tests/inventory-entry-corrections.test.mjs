@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../server/index.mjs';
-import {environment,request} from './helpers.mjs';
-const call=(env,path,data,method=data?'POST':'GET')=>worker.fetch(request('/api/inventory'+path,data?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),env);
+import {environment,request,authorizedInventoryRequest} from './helpers.mjs';
+const call=async(env,path,data,method=data?'POST':'GET')=>worker.fetch(await authorizedInventoryRequest(env,'/api/inventory'+path,data,method),env);
 async function seed(env){for(const id of ['printer','battery','other'])env.sqlite.prepare('INSERT INTO inventory_items (id,sku,name,kind,created_at) VALUES (?,?,?,?,?)').run(id,id,id,id==='printer'?'equipment':'accessory','2026-10-21');await call(env,'/entries',{id:'receipt',itemId:'battery',quantity:10,date:'2026-10-20',reference:'NF errada',note:'Original'});}
 const balance=(env,id)=>env.sqlite.prepare('SELECT balance FROM inventory_items WHERE id=?').get(id).balance;
 async function correction(env,id,values={}){const entry=await (await call(env,'/entries/'+id)).json();return {id:crypto.randomUUID(),revisions:entry.revisions,itemId:entry.itemId,quantity:entry.quantity,date:entry.date,reference:entry.reference,note:entry.note,reason:'Conferência da nota fiscal',condition:entry.condition,...values};}

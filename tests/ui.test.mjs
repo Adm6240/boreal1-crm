@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {createHash,webcrypto} from 'node:crypto';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import worker from '../server/index.mjs';
-import {environment,eml,upload,request} from './helpers.mjs';
+import {environment,eml,upload,request,authorizedInventoryRequest} from './helpers.mjs';
 import {kitHistory} from './inventory-movement-fixtures.mjs';
 import {applyClientActivities as seedContactActivities} from '../server/activity-file-import.mjs';
 import {applyContactImport} from '../server/contact-file-import.mjs';
@@ -76,6 +76,7 @@ async function createPage(env,savedStorage={},sessionToken="fixture-admin-sessio
   for(const scriptPath of scriptPaths){const script=window.document.createElement('script');let source=fs.readFileSync('public/'+scriptPath,'utf8');if(hostname==='boreal.test'){const fixtures=JSON.parse(fs.readFileSync('tests/fixtures/ui-data.json','utf8'));for(const [name,data] of Object.entries(fixtures))source=source.replace('const '+name+'=[];','const '+name+'='+data+';').replace('let '+name+'=[];','let '+name+'='+data+';');}script.textContent=source+'\n//# sourceURL='+scriptPath;window.document.body.appendChild(script);}
   window.eval('window.dashboardRenderCount=0;const originalDashboardRender=renderDashboard;renderDashboard=function(){window.dashboardRenderCount++;return originalDashboardRender(...arguments)}');
   await window.BorealAuth.ready;await window.BorealGoalsReady;await window.BorealImportsReady;await window.BorealActivitiesReady;
+  if(window.BorealInventoryApproval)window.BorealInventoryApproval.ask=async target=>(await (await authorizedInventoryRequest(env,'/api/inventory/movements/'+encodeURIComponent(target),{note:'fixture',revision:1},'PATCH')).json()).authorizationCode;
   return {dom,window,errors,doc:window.document};
 }
 
@@ -1451,4 +1452,10 @@ test('Saved lost project reaches dashboard and Kanban after reload with renamed 
  env.sqlite.prepare("UPDATE client_profiles SET payload=json_set(payload,'$.legalName','Cliente Perdido Renomeado') WHERE id=(SELECT client_id FROM project_stages WHERE stage='Perdido')").run();
  const page=await createPage(env,{},'fixture-admin-session','boreal.example'),{doc,window}=page;
  try{assert.equal(doc.getElementById('kpiLost').textContent,'1');assert.equal(window.eval("deals.filter(d=>d.project==='Projeto perdido').length"),1);doc.querySelector('[data-opportunity-list="lost"]').click();assert.match(doc.getElementById('opportunityBreakdownRows').textContent,/Projeto perdido/);doc.querySelector('[data-view="pipeline"]').click();const stage=doc.getElementById('pipelineStageFilter');stage.value='Perdido';stage.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#kanban .column').length,1);assert.match(doc.querySelector('#kanban .column').textContent,/Projeto perdido/);assert.match(doc.getElementById('pipelineTotal').textContent,/1 oportunidade/);doc.getElementById('pipelineOwnerFilter').value='Danielle';doc.getElementById('pipelineOwnerFilter').dispatchEvent(new window.Event('change'));assert.match(doc.getElementById('pipelineTotal').textContent,/1 oportunidade/);assert.deepEqual(page.errors,[]);}finally{page.dom.window.close();}
+});
+
+test('ADM generates a one-use movement code in the correction dialog and serialized entries expose the correction action',async()=>{
+ const env=environment();env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at) VALUES ('auth-item','AUTH','ZQ-521','equipment',0,0,'2026-11-03')").run();env.sqlite.prepare("INSERT INTO inventory_serial_receipts VALUES ('auth-receipt','NF','2026-11-03','entry','{}','fixture','2026-11-03')").run();env.sqlite.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES ('auth-receipt:auth-item','auth-item',2,'2026-11-03','entry','{}','Entrada por seriais',1,'fixture','2026-11-03')").run();
+ const page=await createPage(env),{doc,window}=page;window.alert=()=>{};
+ try{doc.querySelector('[data-view="stock"]').click();doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelector('[data-authorized-edit]'));assert.ok(doc.querySelector('[data-issue-edit-code]'));doc.querySelector('[data-authorized-edit]').click();await until(()=>doc.querySelector('form [name="authorizationCode"]'));const form=doc.querySelector('form [name="authorizationCode"]').form;form.elements.note.value='Documento conferido';form.elements.reason.value='Correção da observação';form.elements.confirmed.checked=true;form.querySelector('[data-generate]').click();await until(()=>form.elements.authorizationCode.value.length>10);form.querySelector('[type="submit"]').click();await until(()=>!form.isConnected);assert.equal(env.sqlite.prepare('SELECT note FROM inventory_movements').get().note,'Documento conferido');assert.ok(env.sqlite.prepare('SELECT used_at FROM inventory_edit_codes').get().used_at);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_movement_corrections').get().n,1);assert.deepEqual(page.errors,[]);}finally{page.dom.window.close();}
 });
