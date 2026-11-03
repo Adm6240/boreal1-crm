@@ -44,3 +44,31 @@ test('Historical observations persist across reads, preserve source notes and re
  assert.equal(env.sqlite.prepare('SELECT payload FROM inventory_import_lines WHERE id=?').get(id).payload,original);assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
  env.sqlite.prepare("UPDATE app_users SET role='dispatch'").run();assert.equal((await save('Não permitido',3)).status,403);
 });
+
+test('Movement modality filter recognizes live labels and spreadsheet aliases before grouping and pagination',async()=>{
+ const env=environment();
+ const cases={sale:['Venda','VENDA'],cl100:['CL100','Locação CL100','Locação simples (CL100)'],cl200:['CL200','Locação CL200','Locação com compras (CL200)'],loan:['EMPRESTIMO','Empréstimo'],donation:['DOACAO','Doação'],replacement:['SUBSTITUICAO','Substituição']};
+ for(const [key,labels] of Object.entries(cases))for(const [i,label] of labels.entries()){
+  const number=key+'-'+i;kitHistory(env,{number});
+  env.sqlite.prepare("UPDATE inventory_import_lines SET payload=json_set(payload,'$.movement',?) WHERE json_extract(payload,'$.reference')=?").run(label,number);
+ }
+ for(const [key,labels] of Object.entries(cases)){
+  const result=await read(env,{movement:key});assert.equal(result.movements.length,labels.length);assert.ok(result.movements.every(m=>m.context.number.startsWith(key+'-')&&m.children.length===4));
+  const flat=await read(env,{movement:key,grouped:'0'});assert.equal(flat.movements.length,labels.length*5);
+ }
+ assert.equal((await read(env,{movement:'sale',direction:'entry'})).movements.length,0);
+ assert.equal((await read(env,{movement:'cl100',number:'cl100-1',condition:'used',q:'Cabo tipo C'})).movements.length,1);
+ assert.equal((await read(env,{movement:'loan',location:'Aurora'})).movements.length,0);
+ assert.equal((await read(env,{movement:'sale',offset:'50'})).movements.length,0);
+ assert.equal((await worker.fetch(request('/api/inventory/movements?movement=invalid'),env)).status,400);
+ assert.equal((await worker.fetch(request('/api/inventory/movements?movement=__proto__'),env)).status,400);
+});
+
+test('Modality filter uses the linked live order when an older stock movement has no modality in context',async()=>{
+ const env=environment();historyLine(env,{number:'history'});const client=crypto.randomUUID(),order=crypto.randomUUID();
+ env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run(client,'MG|cliente','Cliente','MG',client,'2026-01-01');
+ env.sqlite.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?,?,?)').run(order,client,'projeto',JSON.stringify({movement:'Locação simples (CL100)',snapshot:{contact:'Contato'}}),'dispatched','fixture','fixture','2026-10-20','2026-10-20');
+ env.sqlite.prepare("UPDATE inventory_items SET balance=1 WHERE id='Impressora-used-XM7-40'").run();
+ env.sqlite.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,order_id,context,note,revision,author_id,created_at) VALUES (?,?, -1,'2026-10-20','dispatch',?,'{}','',1,'fixture','2026-10-20')").run('live','Impressora-used-XM7-40',order);
+ assert.equal((await read(env,{movement:'cl100'})).movements[0].id,'live');assert.equal((await read(env,{movement:'sale'})).movements.length,0);
+});

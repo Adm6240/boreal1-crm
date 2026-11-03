@@ -1,5 +1,12 @@
 import {UserError} from './email.mjs';
 
+// Imported spreadsheets use labels such as EMPRESTIMO and CL100; live orders
+// store the complete Portuguese name. Compare their canonical modality.
+const modalities={sale:['VENDA'],cl100:['CL100','LOCACAOCL100','LOCACAOSIMPLESCL100'],cl200:['CL200','LOCACAOCL200','LOCACAOCOMCOMPRASCL200','LOCACAOCOMCOMPRACL200'],loan:['EMPRESTIMO'],donation:['DOACAO'],replacement:['SUBSTITUICAO']};
+let modalitySql="COALESCE(NULLIF(json_extract(context,'$.model'),''),orderMovement,'')";
+for(const [from,to] of [['ç','c'],['Ç','C'],['ã','a'],['Ã','A'],['é','e'],['É','E'],['í','i'],['Í','I'],[' ',''],['(',''],[')',''],['-','']])modalitySql=`replace(${modalitySql},'${from}','${to}')`;
+modalitySql=`upper(${modalitySql})`;
+
 // Both imported history and live dispatches retain their own stock semantics.
 const archive=`SELECT l.id,l.item_id,COALESCE(json_extract(l.payload,'$.entry'),0)-COALESCE(json_extract(l.payload,'$.exit'),0) delta,l.date,'historical' kind,NULL order_id,
  json_object('client',json_extract(l.payload,'$.client'),'reference',b.filename||' · '||json_extract(l.payload,'$.sheet')||' · linha '||json_extract(l.payload,'$.line'),
@@ -15,6 +22,10 @@ export async function listInventoryMovements(env,url,validateDate){
  const q=bounded(url.searchParams.get('q')||''),number=bounded(url.searchParams.get('number')||'',80),condition=url.searchParams.get('condition')||'',itemId=bounded(url.searchParams.get('itemId')||'',200),direction=url.searchParams.get('direction')||'';
  if(condition&&!['new','used','refurbished','unknown'].includes(condition))throw new UserError('Condição de estoque inválida.');
  if(direction&&!['entry','exit'].includes(direction))throw new UserError('Tipo de movimentação inválido.');
+ const movement=url.searchParams.get('movement')||'';
+ if(movement&&!Object.hasOwn(modalities,movement))throw new UserError('Modelo de pedido inválido.');
+ const movementWhere=movement?`${modalitySql} IN (${modalities[movement].map(()=>'?').join(',')})`:'';
+ if(movement){where.push(movementWhere);params.push(...modalities[movement]);}
  if(q){where.push('(name LIKE ? OR sku LIKE ? OR manufacturer LIKE ? OR context LIKE ? OR contact LIKE ?)');params.push(...Array(5).fill('%'+q+'%'));}
  if(number){where.push("lower(trim(CAST(json_extract(context,'$.number') AS TEXT)))=lower(?)");params.push(number);}
  if(itemId){where.push('item_id=?');params.push(itemId);}
@@ -24,7 +35,7 @@ export async function listInventoryMovements(env,url,validateDate){
  const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)throw new UserError('Página inválida.');
  const source=`WITH raw AS (SELECT * FROM inventory_movements UNION ALL ${archive}), enriched AS (
  SELECT m.*,COALESCE(json_extract(o.workflow,'$.company'),'Boreal') orderCompany,o.revision orderRevision,CASE WHEN m.kind='entry' AND COALESCE(json_extract(m.context,'$.cancelled'),0)=0 AND NOT EXISTS(SELECT 1 FROM inventory_serial_receipts r WHERE r.id||':'||m.item_id=m.id) THEN 1 ELSE 0 END correctable,i.location,i.name,i.sku,i.manufacturer,i.kind itemKind,COALESCE(json_extract(m.context,'$.condition'),json_extract(c.payload,'$.condition'),i.condition,'unknown') itemCondition,
- COALESCE(NULLIF(json_extract(m.context,'$.contact'),''),json_extract(o.payload,'$.snapshot.contact'),'') contact,
+ COALESCE(NULLIF(json_extract(m.context,'$.contact'),''),json_extract(o.payload,'$.snapshot.contact'),'') contact,json_extract(o.payload,'$.movement') orderMovement,
  CASE WHEN m.order_id IS NOT NULL THEN json_array('order',m.order_id)
  WHEN ${url.searchParams.get('grouped')==='1'?'1':'0'}=1 AND m.kind='entry' AND json_extract(m.context,'$.kitId') IS NOT NULL THEN json_array('kit-entry',COALESCE(json_extract(m.context,'$.entryId'),substr(m.id,1,length(m.id)-length(m.item_id)-1)))
  WHEN m.kind='historical' AND trim(COALESCE(CAST(json_extract(m.context,'$.number') AS TEXT),''))!='' THEN
@@ -32,8 +43,9 @@ export async function listInventoryMovements(env,url,validateDate){
  ELSE json_array('row',m.id) END movementKey
  FROM raw m JOIN inventory_items i ON i.id=m.item_id LEFT JOIN inventory_import_items c ON c.item_id=i.id LEFT JOIN client_orders o ON o.id=m.order_id),
  matched AS (SELECT DISTINCT movementKey FROM enriched ${where.length?'WHERE '+where.join(' AND '):''}),
- eligible AS (SELECT * FROM enriched WHERE movementKey IN (SELECT movementKey FROM matched) ${condition?'AND itemCondition=?':''} ${itemId?'AND item_id=?':''} ${direction?(direction==='entry'?'AND delta>0':'AND delta<0'):''} ${location?'AND location=?':''})`;
+ eligible AS (SELECT * FROM enriched WHERE movementKey IN (SELECT movementKey FROM matched) ${condition?'AND itemCondition=?':''} ${itemId?'AND item_id=?':''} ${direction?(direction==='entry'?'AND delta>0':'AND delta<0'):''} ${location?'AND location=?':''} ${movement?'AND '+movementWhere:''})`;
  if(condition)params.push(condition);if(itemId)params.push(itemId);if(location)params.push(location);
+ if(movement)params.push(...modalities[movement]);
  const decode=r=>{const {movementKey,viewKey,...rest}=r;return {...rest,context:{...JSON.parse(r.context),contact:r.contact}};};
  if(url.searchParams.get('grouped')!=='1'){
   // Keep the existing per-item API contract for other inventory consumers.
