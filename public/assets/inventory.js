@@ -6,7 +6,7 @@
  const date=v=>v?v.slice(0,10).split('-').reverse().join('/'):'—';
  const conditionOptions='<option value="">Todas as condições</option><option value="new">Equipamento novo</option><option value="used">Equipamento usado</option><option value="refurbished">Recondicionado</option><option value="unknown">Condição não informada</option>';
  const conditionLabel=v=>({new:'Novo',used:'Usado',refurbished:'Recondicionado',unknown:'Condição não informada'}[v]||'Condição não informada');
- let data={items:[],kits:[]},tab='orders',dashboardFilters={model:'',condition:'',manufacturer:'',location:'Boreal'},movements=[],offset=0,hasMore=false,load=0,busy=false,dispatchOrder=null;
+ let data={items:[],kits:[]},tab='orders',dashboardFilters={model:'',condition:'',manufacturer:'',location:'all'},movements=[],offset=0,hasMore=false,load=0,busy=false,dispatchOrder=null;
  const canWrite=()=>['admin','stock'].includes(window.BorealAuth?.user?.role);
  const canOpenSection=section=>window.BorealAuth?.user?.role!=='commercial'||['orders','cancelled','dashboard','movements'].includes(section);
  async function api(path,body,method='POST'){const protectedPath=path.match(/^\/(?:entries|movements)\/([^/?]+)(?:\/(?:cancel|outbound-correction))?$/);if(body&&(protectedPath||path.startsWith('/order-company/'))&&['POST','PATCH'].includes(method)&&!body.authorizationCode)return window.BorealInventoryApproval.submit(path,body,method);const response=await fetch('/api/inventory'+path,{credentials:'same-origin',...(body?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível acessar o estoque.');return result;}
@@ -22,8 +22,8 @@
   const content=el('inventoryContent');
   if(tab==='serials'){window.BorealSerialStock.renderStock(content,false);return;}
   if(tab==='dashboard'){
-   const location=dashboardFilters.location||'Boreal',items=[...new Map(data.items.map(i=>[i.sku,{...i,id:'empty:'+i.id,location,balance:0,physicalBalance:0,reserved:0,verificationStatus:null}])).values()].map(i=>data.items.find(x=>x.sku===i.sku&&x.location===location)||i),kits=data.kits.map(k=>({...k,components:k.components.map(c=>{const source=data.items.find(i=>i.id===c.itemId),target=items.find(i=>i.sku===source?.sku);return {...c,itemId:target?.id||'missing:'+c.itemId};})}));
-   content.innerHTML='<section class="inv-card"><label>Consultar estoque<select id="inventoryLocation"><option value="Boreal">Boreal</option><option value="Aurora">Filial Aurora</option></select></label><p>Equipamentos e acessórios com saldos separados por unidade.</p></section><div id="inventoryLocationDashboard"></div>';
+   const location=dashboardFilters.location||'all',items=location==='all'?data.items:[...new Map(data.items.map(i=>[i.sku,{...i,id:'empty:'+i.id,location,balance:0,physicalBalance:0,reserved:0,verificationStatus:null}])).values()].map(i=>data.items.find(x=>x.sku===i.sku&&x.location===location)||i),kits=data.kits.map(k=>({...k,components:k.components.map(c=>{const source=data.items.find(i=>i.id===c.itemId),target=items.find(i=>i.sku===source?.sku);return {...c,itemId:target?.id||'missing:'+c.itemId};})}));
+   content.innerHTML='<section class="inv-card"><label>Consultar estoque<select id="inventoryLocation"><option value="all">Todas as unidades</option><option value="Boreal">Boreal</option><option value="Aurora">Filial Aurora</option></select></label><p>Consulte o saldo geral ou selecione uma unidade para conferir seu estoque. Kits utilizam componentes da mesma unidade.</p></section><div id="inventoryLocationDashboard"></div>';
    el('inventoryLocation').value=location;el('inventoryLocation').onchange=e=>{dashboardFilters.location=e.target.value;render();};
    window.BorealStockDashboard.render(el('inventoryLocationDashboard'),{...data,items,kits,serialSummary:null},dashboardFilters);return;
   }

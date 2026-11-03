@@ -24,3 +24,18 @@ test('Pending components cannot produce an available kit count and names differi
  const data=fixture();data.items.find(i=>i.id==='cu').verificationStatus='pending';const result=dashboard.select(data,{model:'equipment|xm7-40',condition:'used',manufacturer:'bixolon'});assert.equal(result.kits[0].complete,null);assert.equal(result.kits[0].incomplete,null);
  data.items.find(i=>i.id==='en').name='XM7-40 Nova';assert.equal(dashboard.families(data.items).filter(f=>f.key==='equipment|xm7-40').length,1);
 });
+
+test('CT-48 includes standalone CAP-CT48 covers from CLEMAL by SKU, with exact model boundaries and explicit filters',()=>{
+ const data={items:[row('ct','CT-48','equipment','new',5,'UROVO'),{...row('cover','CAPA PROTETORA','accessory','new',5,'CLEMAL'),sku:'CAP-CT48',location:'Aurora',physicalBalance:5,reserved:0},{...row('wrong','CAPA PROTETORA','accessory','new',99,'CLEMAL'),sku:'CAP-CT480'},{...row('zq','CAPA PROTETORA','accessory','new',100,'CLEMAL'),sku:'CAP-ZQ521'}],kits:[]};
+ const before=JSON.stringify(data),state={model:'equipment|ct-48',condition:'',manufacturer:''};assert.deepEqual(ids(dashboard.select(data,state)),['cover','ct']);assert.equal(dashboard.select(data,state).items.find(i=>i.id==='cover').balance,5);assert.deepEqual(ids(dashboard.select(data,{...state,manufacturer:'clemal'})),['cover']);assert.deepEqual(ids(dashboard.select(data,{...state,condition:'used'})),[]);assert.equal(JSON.stringify(data),before);
+ data.items[1].sku='CAP-CT-48';assert.deepEqual(ids(dashboard.select(data,state)),['cover','ct']);data.items[1].sku='CAP-CT 48';assert.deepEqual(ids(dashboard.select(data,state)),['cover','ct']);
+});
+
+test('An explicit generic kit cover does not include another model that shares its display name',()=>{
+ const data={items:[row('ct','CT-48','equipment','new',5,'UROVO'),{...row('a','CAPA PROTETORA','accessory','new',5,'CLEMAL'),sku:'CASE-A'},{...row('b','CAPA PROTETORA','accessory','new',50,'CLEMAL'),sku:'CASE-B'}],kits:[{id:'ct-kit',components:[{itemId:'ct',quantity:1},{itemId:'a',quantity:1}]}]};
+ const selected=dashboard.select(data,{model:'equipment|ct-48',condition:'',manufacturer:''});assert.deepEqual(ids(selected),['a','ct']);assert.equal(selected.kits[0].complete,5);
+});
+test('The consolidated view never assembles a kit from components held in different branches',()=>{
+ const data={items:[{...row('ct','CT-48','equipment','new',5,'UROVO'),location:'Boreal'},{...row('boreal-cover','CAPA PROTETORA','accessory','new',0,'CLEMAL'),sku:'CAP-CT48',location:'Boreal'},{...row('aurora-cover','CAPA PROTETORA','accessory','new',5,'CLEMAL'),sku:'CAP-CT48',location:'Aurora'}],kits:[{id:'boreal-kit',components:[{itemId:'ct',quantity:1},{itemId:'boreal-cover',quantity:1}]}]};
+ const selected=dashboard.select(data,{model:'equipment|ct-48',condition:'',manufacturer:'',location:'all'});assert.equal(selected.items.filter(i=>i.kind==='accessory').reduce((n,i)=>n+i.balance,0),5);assert.equal(selected.kits[0].complete,0);
+});

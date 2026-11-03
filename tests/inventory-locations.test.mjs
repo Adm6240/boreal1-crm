@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {JSDOM} from 'jsdom';
 import worker from '../server/index.mjs';
-import {environment,request} from './helpers.mjs';
-const post=(env,path,body,method='POST')=>worker.fetch(request('/api/inventory'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+import {environment,request,authorizedInventoryRequest} from './helpers.mjs';
+const post=async(env,path,body,method='POST')=>worker.fetch(await authorizedInventoryRequest(env,'/api/inventory'+path,body,method),env);
 async function ok(response){assert.equal(response.status,200,await response.clone().text());return response.json();}
 async function catalog(env){for(const [id,name,kind] of [['eq','Impressora','equipment'],['bat','Bateria','accessory']])await ok(await post(env,'/items',{id,sku:id,name,kind,minimum:0,condition:'new'}));}
 const entry=(itemId,quantity,location='Boreal')=>({id:crypto.randomUUID(),itemId,quantity,location,date:'2026-10-28',reference:'NF teste'});
