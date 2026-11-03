@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const sandbox={window:{}};vm.runInNewContext(fs.readFileSync('public/assets/inventory-dashboard.js','utf8'),sandbox);const dashboard=sandbox.window.BorealStockDashboard;
+const sandbox={};sandbox.window=sandbox;vm.runInNewContext(fs.readFileSync('public/assets/kit-composition.js','utf8'),sandbox);vm.runInNewContext(fs.readFileSync('public/assets/inventory-dashboard.js','utf8'),sandbox);const dashboard=sandbox.window.BorealStockDashboard;
 const row=(id,name,kind,condition,balance,manufacturer='Bixolon')=>({id,sku:id,name,kind,condition,balance,manufacturer});
 function fixture(){return {items:[row('eu','XM7-40','equipment','used',232),row('en','XM7-40','equipment','new',12),row('bu','Bateria XM7-40','accessory','used',281),row('bn','Bateria XM7-40','accessory','new',14),row('cu','Carregador XM7-40','accessory','used',65),row('cn','Carregador XM7-40','accessory','new',8),row('pu','Capa XM7-40','accessory','used',5),row('pn','Capa XM7-40','accessory','new',7),row('cable','Cabo tipo C','accessory','used',8),row('other','Bateria XM7-400','accessory','used',999),row('zebra','Bateria XM7-40','accessory','used',100,'Zebra'),row('unknown','Bateria XM7-40','accessory','used',10,''),row('other-printer','ZQ-521','equipment','used',500,'Zebra')],kits:[{id:'ku',name:'XM7-40 Usada',components:[{itemId:'eu',quantity:1},{itemId:'bu',quantity:1},{itemId:'cu',quantity:1},{itemId:'cable',quantity:1}]}]};}
 const ids=result=>Array.from(result.items,i=>i.id).sort();

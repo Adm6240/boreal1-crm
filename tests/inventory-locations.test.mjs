@@ -39,7 +39,7 @@ test('Dashboard switches branches, shows zero stock for the other branch, and en
  const dom=new JSDOM('<div id="stockOrdersPanel"></div><div id="inventoryApp"></div>',{url:'https://boreal.test',runScripts:'outside-only'}),w=dom.window;
  try{
   w.BorealAuth={user:{role:'admin'},ready:Promise.resolve()};w.fetch=(url,options)=>worker.fetch(request(url,options),env);w.BorealOrderFlow={setListMode(){}};
-  w.eval(fs.readFileSync('public/assets/inventory-dashboard.js','utf8'));w.eval(fs.readFileSync('public/assets/inventory.js','utf8'));await w.BorealInventory.refresh();
+  w.eval(fs.readFileSync('public/assets/kit-composition.js','utf8'));w.eval(fs.readFileSync('public/assets/inventory-dashboard.js','utf8'));w.eval(fs.readFileSync('public/assets/inventory.js','utf8'));await w.BorealInventory.refresh();
   w.document.querySelector('[data-inv-tab="dashboard"]').click();assert.equal(w.document.querySelector('[data-stock-category="equipment"] strong').textContent,'7');
   const select=w.document.getElementById('inventoryLocation');select.value='Aurora';select.dispatchEvent(new w.Event('change'));assert.equal(w.document.querySelector('[data-stock-category="equipment"] strong').textContent,'0');
   w.document.querySelector('[data-inv-tab="entry"]').click();for(const id of ['inventoryEntry','inventoryKitEntry']){const field=w.document.getElementById(id).elements.location;assert.equal(field.required,true);assert.equal(field.value,'');}

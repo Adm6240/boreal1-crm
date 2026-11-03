@@ -1,0 +1,24 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import worker from '../server/index.mjs';import {environment,request} from './helpers.mjs';
+const post=(env,path,body)=>worker.fetch(request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+const read=async env=>(await worker.fetch(request('/api/inventory'),env)).json();
+async function fixture(){const env=environment();for(const [id,name,kind]of [['eq','ZQ-521','equipment'],['bat','Bateria ZQ-521','accessory'],['chg','Carregador ZQ-521','accessory'],['cap','Capa ZQ-521','accessory']])env.sqlite.prepare('INSERT INTO inventory_items (id,sku,name,kind,condition,balance,minimum,created_at) VALUES (?,?,?,?,\'new\',0,0,\'2026-11-03\')').run(id,id,name,kind);
+const components=['eq','bat','chg','cap'].map(itemId=>({itemId,quantity:1}));assert.equal((await post(env,'/api/inventory/kits',{id:'zq',name:'Kit ZQ-521 para venda',components})).status,200);
+assert.equal((await post(env,'/api/inventory/entries',{id:'covers',itemId:'cap',quantity:100,date:'2026-11-03',reference:'Compra de capas',location:'Boreal'})).status,200);
+const entry={id:'factory',kitId:'zq',quantity:40,condition:'new',date:'2026-11-03',reference:'NF fornecedor',location:'Boreal'};assert.equal((await post(env,'/api/inventory/kit-entries',entry)).status,200);return {env,entry};}
+const scope={};scope.window=scope;for(const file of ['kit-composition','inventory-dashboard'])vm.runInNewContext(fs.readFileSync('public/assets/'+file+'.js','utf8'),scope);const select=data=>scope.BorealStockDashboard.select(data,{model:'',condition:'',manufacturer:''}).kits[0];
+test('40 factory kits plus 100 compatible covers yield 40 sale kits and 60 excess covers, without a fictitious cover receipt',async()=>{
+const {env,entry}=await fixture();const data=await read(env),k=select(data);assert.equal(k.entryCapacity,40);assert.equal(k.complete,40);assert.equal(k.looseCovers,60);assert.equal(data.items.find(i=>i.id==='cap').physicalBalance,100);assert.equal(env.sqlite.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE json_extract(context,'$.entryId')='factory'").get().n,3);
+assert.equal((await post(env,'/api/inventory/kit-entries',entry)).status,200);assert.equal((await read(env)).items.find(i=>i.id==='eq').physicalBalance,40);
+env.sqlite.prepare("UPDATE inventory_items SET balance=10 WHERE id='cap'").run();const low=select(await read(env));assert.equal(low.entryCapacity,40);assert.equal(low.complete,10);assert.equal(low.incomplete,30);assert.equal(low.looseCovers,0);
+});
+test('Full kit reservations require the cover, consume available capacity and cancellation restores all components',async()=>{
+const {env}=await fixture(),id=crypto.randomUUID();const body={id,revision:0,snapshot:{project:'Venda ZQ',consultant:'Danielle',value:4000},movement:'Venda',orderValue:4000,items:[{kind:'equipment',supplyMode:'kit',description:'ZQ-521',quantity:40}],delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'BH',state:'MG'},notes:''};assert.equal((await post(env,'/api/client-orders?client=Cliente&state=MG',body)).status,201);
+const action={action:'stock_intake',module:'stock',revision:1,available:true,orderRef:'KIT-40',warrantyMonths:0,saleAt:'2026-11-03',stockLines:['eq','bat','chg'].map(itemId=>({itemId,quantity:40}))};assert.equal((await post(env,'/api/orders/workflow/'+id,action)).status,409);action.stockLines.push({itemId:'cap',quantity:40});const r=await post(env,'/api/orders/workflow/'+id,action);assert.equal(r.status,200,await r.clone().text());const saved=(await r.json()).order;const reserved=await read(env);assert.equal(select(reserved).complete,0);assert.equal(reserved.items.find(i=>i.id==='cap').balance,60);assert.equal(reserved.items.find(i=>i.id==='cap').physicalBalance,100);
+const cancelled=await post(env,'/api/orders/workflow/'+id,{action:'cancel',module:'maintenance',revision:saved.revision,reason:'Teste',confirmed:true,returned:true});assert.equal(cancelled.status,200,await cancelled.clone().text());assert.equal(select(await read(env)).complete,40);
+});
+test('Entry composition can be configured explicitly and rejects excluding its equipment',async()=>{
+const {env}=await fixture();const api='/api/inventory/kits/zq';const patch=components=>worker.fetch(request(api,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Kit ZQ',components})}),env);
+assert.equal((await patch([{itemId:'eq',quantity:1,entryIncluded:false},{itemId:'cap',quantity:1,entryIncluded:true}])).status,400);
+assert.equal((await patch(['eq','bat','chg','cap'].map(itemId=>({itemId,quantity:1,entryIncluded:itemId!=='cap'})))).status,200);
+assert.equal((await read(env)).kits[0].components.find(p=>p.itemId==='cap').entryIncluded,false);
+});

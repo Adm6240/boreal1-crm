@@ -1,3 +1,4 @@
+import {defineKit,entryKitParts} from './kit-composition.mjs';
 import {stockLocation,itemAtLocation,linesAtLocation} from './inventory-locations.mjs';
 import {outboundCorrection} from './inventory-outbound-corrections.mjs';
 import {reservedForItem} from './inventory-reservations.mjs';
@@ -91,14 +92,14 @@ export async function inventoryApi(request,env,url,auth,user){
   await env.DB.prepare('INSERT INTO inventory_items (id,sku,name,manufacturer,kind,balance,minimum,created_at,condition,location) VALUES (?,?,?,?,?,0,?,?,?,?)').bind(id,sku,name,manufacturer,b.kind,minimum,now,condition,location).run();return {created:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/kits'){
-  role(auth,'stock');const b=await body(request),id=key(b.id),name=txt(b.name,'nome do kit'),components=await validateStockLines(env,b.components);
+  role(auth,'stock');const b=await body(request),id=key(b.id),name=txt(b.name,'nome do kit'),components=await defineKit(env,await validateStockLines(env,b.components),b.components);
   const duplicate=((await env.DB.prepare('SELECT id,name,components FROM inventory_kits').all()).results||[]).find(kit=>kitSignature(JSON.parse(kit.components))===kitSignature(components));
   if(duplicate)throw new UserError('Já existe um kit com esta mesma composição: '+duplicate.name+'. Edite o cadastro existente.',409);
   await env.DB.prepare('INSERT INTO inventory_kits (id,name,components,created_at) VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(id,name,JSON.stringify(components),now).run();return {created:true};
  }
  const kitMatch=path.match(/^\/api\/inventory\/kits\/([^/]+)$/);
  if(kitMatch&&request.method==='PATCH'){
-  role(auth,'stock');const id=key(decodeURIComponent(kitMatch[1])),b=await body(request),name=txt(b.name,'nome do kit'),components=await validateStockLines(env,b.components);
+  role(auth,'stock');const id=key(decodeURIComponent(kitMatch[1])),b=await body(request),name=txt(b.name,'nome do kit'),components=await defineKit(env,await validateStockLines(env,b.components),b.components);
   const kits=(await env.DB.prepare('SELECT id,name,components FROM inventory_kits').all()).results||[],duplicate=kits.find(kit=>kit.id!==id&&kitSignature(JSON.parse(kit.components))===kitSignature(components));
   if(duplicate)throw new UserError('Esta composição já pertence ao kit '+duplicate.name+'. Exclua o cadastro duplicado ou edite o outro kit.',409);
   const updated=await env.DB.prepare('UPDATE inventory_kits SET name=?,components=? WHERE id=? RETURNING id').bind(name,JSON.stringify(components),id).first();if(!updated)throw new UserError('Kit não encontrado.',404);return {updated:true};
@@ -120,7 +121,7 @@ export async function inventoryApi(request,env,url,auth,user){
   if(existingEntry&&existingEntry.location!==location)throw new UserError('Esta entrada já foi registrada em outra unidade.',409);
   if(!['new','used','refurbished'].includes(condition))throw new UserError('Informe se o kit recebido é novo, usado ou recondicionado.');
   const kit=await env.DB.prepare('SELECT * FROM inventory_kits WHERE id=?').bind(kitId).first();if(!kit)throw new UserError('Kit não encontrado.',404);
-  const components=await validateStockLines(env,await linesAtLocation(env,JSON.parse(kit.components),b.location)),lines=components.map(component=>({...component,quantity:qty(component.quantity*kitQuantity)}));
+  const components=await validateStockLines(env,await linesAtLocation(env,await entryKitParts(env,JSON.parse(kit.components)),b.location)),lines=components.map(component=>({...component,quantity:qty(component.quantity*kitQuantity)}));
   const context=JSON.stringify({reference,model:'Entrada por kit · '+kit.name,kitId,kitName:kit.name,kitQuantity,condition,entryId:id}),statements=[];
   for(const line of lines){const movementId=id+':'+line.itemId,prior=await env.DB.prepare('SELECT * FROM inventory_movements WHERE id=?').bind(movementId).first();if(prior){if(prior.item_id!==line.itemId||prior.delta!==line.quantity||prior.date!==date||prior.context!==context)throw new UserError('Identificador de entrada por kit já utilizado.',409);continue;}statements.push(env.DB.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES (?,?,?,?,'entry',?,?,1,?,?)").bind(movementId,line.itemId,line.quantity,date,context,note,user,now));}
   if(statements.length)await env.DB.batch(statements);return {created:!!statements.length,components:lines.map(line=>({itemId:line.itemId,name:line.name,quantity:line.quantity}))};

@@ -1,3 +1,4 @@
+import {entryKitParts} from './kit-composition.mjs';
 import {itemAtLocation,linesAtLocation,stockLocation} from './inventory-locations.mjs';
 import {UserError,limitedBody} from './email.mjs';
 import {inventoryDate,validateStockLines} from './inventory.mjs';
@@ -63,7 +64,7 @@ async function integratedPlan(env,b){
   const selected=await validateStockLines(env,[{itemId:await itemAtLocation(env,text(b.itemId,'item',80),b.location),quantity:b.quantity}]);lines=selected;const item=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(selected[0].itemId).first();const kind=classify(item);if(!kind)throw new UserError('Para este acessório, a tabela de seriais aceita baterias e carregadores/fontes. Registre os demais itens pela entrada por item.');mapping[kind]=item.id;name=item.name;
  }else{
   const id=text(b.kitId,'kit',80),condition=b.condition;if(!['new','used','refurbished'].includes(condition))throw new UserError('Selecione a condição do kit.');
-  const kit=await env.DB.prepare('SELECT * FROM inventory_kits WHERE id=?').bind(id).first();if(!kit)throw new UserError('Kit não encontrado.',404);const components=await validateStockLines(env,await linesAtLocation(env,JSON.parse(kit.components),b.location));lines=components.map(c=>({...c,quantity:c.quantity*b.quantity}));if(lines.some(l=>!Number.isSafeInteger(l.quantity)||l.quantity>1000000))throw new UserError('Quantidade inválida na composição do kit.');
+  const kit=await env.DB.prepare('SELECT * FROM inventory_kits WHERE id=?').bind(id).first();if(!kit)throw new UserError('Kit não encontrado.',404);const components=await validateStockLines(env,await linesAtLocation(env,await entryKitParts(env,JSON.parse(kit.components)),b.location));lines=components.map(c=>({...c,quantity:c.quantity*b.quantity}));if(lines.some(l=>!Number.isSafeInteger(l.quantity)||l.quantity>1000000))throw new UserError('Quantidade inválida na composição do kit.');
   for(const c of components){const item=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(c.itemId).first(),kind=classify(item);if(!kind)continue;if(mapping[kind]||c.quantity!==1)throw new UserError('A tabela aceita um equipamento, uma bateria e uma fonte por kit. Confira a composição selecionada.');mapping[kind]=item.id;}
   if(!mapping.equipment)throw new UserError('A composição do kit precisa conter um equipamento para usar a tabela de seriais.');
   name=kit.name;kitSnapshot={id:kit.id,name:kit.name,components:kit.components};context={reference,model:'Entrada por kit · '+kit.name,kitId:id,kitName:kit.name,kitQuantity:b.quantity,condition};

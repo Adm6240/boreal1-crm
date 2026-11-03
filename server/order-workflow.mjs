@@ -1,3 +1,4 @@
+import {validateKitOutbound} from './kit-composition.mjs';
 import {remainingItems,shipmentItems,selectShipment,accountingDocument} from './order-deliveries.mjs';
 import {reservationGuard,sameReservedLines} from './inventory-reservations.mjs';
 import {cancelOrder} from './order-cancellation.mjs';
@@ -67,7 +68,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   if(body.action==='stock_reserve'||body.action==='stock_arrived'||body.action==='stock_next_delivery'||body.action==='stock_intake'&&body.available===true){
     if(body.action==='stock_next_delivery'){delete workflow.shipping;delete workflow.stockReservation;delete workflow.dispatchAt;delete workflow.technicians;delete workflow.configurationNotes;}
     workflow.batchItems=selectShipment(payload,workflow,body.quantities);if(body.action!=='stock_reserve')workflow.flowVersion=2;
-    reserveLines=await validateStockLines(env,body.stockLines);
+    reserveLines=await validateStockLines(env,body.stockLines);await validateKitOutbound(env,shipmentItems(payload,workflow),reserveLines);
     const expectedEquipment=shipmentItems(payload,workflow).filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0);
     let actualEquipment=0;for(const line of reserveLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item.kind==='equipment')actualEquipment+=line.quantity;}
     if(actualEquipment!==expectedEquipment)throw new UserError('A quantidade de equipamentos reservada deve corresponder à quantidade do pedido.',409);
@@ -123,7 +124,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
     const items=shipmentItems(payload,workflow),equipmentSerials=validateSerials(body.equipmentSerials,items),serialRows=validateSerialRows(body.serialRows,items,equipmentSerials);
     for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
-    const stockLines=await validateStockLines(env,body.stockLines);
+    const stockLines=await validateStockLines(env,body.stockLines);await validateKitOutbound(env,shipmentItems(payload,workflow),stockLines);
     if(!workflow.stockReservation){
       if(!row.created_at||row.created_at>='2026-10-27T20:15:17.442Z')throw new UserError('O Estoque precisa registrar a reserva deste pedido antes da expedição.',409);
       if(body.legacyReservationConfirmed!==true)throw new UserError('Confirme a reserva dos itens para este pedido anterior.',400);
@@ -144,7 +145,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     validateSerials(workflow.shipping.equipmentSerials,shipmentItems(payload,workflow));
     if(workflow.flowVersion===2&&!(workflow.billings||[]).some(b=>b.batch===(workflow.deliveries||[]).length+1))throw new UserError('Aguarde a liberação do Contábil.',409);
     if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
-    workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines);
+    workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines);await validateKitOutbound(env,shipmentItems(payload,workflow),workflow.shipping.stockLines);
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,workflow.shipping.stockLines))throw new UserError('Os itens não correspondem à reserva deste pedido.',409);
     serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
