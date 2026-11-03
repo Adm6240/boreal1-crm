@@ -5,7 +5,7 @@ test('Warranty starts on delivery, stays pending without delivery and preserves 
  const pending=warrantyState({saleAt:'2026-10-13',warrantyMonths:12},[],'2026-10-30');assert.equal(pending.sale,null);assert.equal(pending.classification,'pending');assert.equal(warrantyState({deliveredAt:'2028-02-29',warrantyMonths:12},[],'2029-02-28').saleActive,true);
 });
 test('Confirmed customer receipt sets the warranty start for previously shipped equipment',async()=>{
- const env=environment(),id=crypto.randomUUID(),body={id,revision:0,snapshot:{project:'Entrega',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',description:'XM7',quantity:1}],notes:''};
+ const env=environment(),id=crypto.randomUUID(),body={id,revision:0,snapshot:{project:'Entrega',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',supplyMode:'single',description:'XM7',quantity:1}],notes:''};
  const post=(url,b)=>worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),env);
  assert.equal((await post('/api/client-orders?client=Cliente&state=MG',body)).status,201);
  env.sqlite.prepare("UPDATE client_orders SET status='dispatched',workflow=? WHERE id=?").run(JSON.stringify({saleAt:'2026-10-13',dispatchAt:'2026-10-20',warrantyMonths:12,events:[]}),id);

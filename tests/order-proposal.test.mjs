@@ -4,7 +4,7 @@ import worker from '../server/index.mjs';
 import {environment,request,pdf} from './helpers.mjs';
 const path='/api/client-orders?client=Cliente%20Proposta&state=MG';
 const json=(body)=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-async function fixture(){const env=environment(),body={id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto PDF',consultant:'Danielle',value:100},company:'Boreal',movement:'Venda',orderValue:100,hasSla:false,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'BH',state:'MG'},items:[{kind:'equipment',description:'CT-48',quantity:1}],notes:''};const r=await worker.fetch(request(path,json(body)),env);assert.equal(r.status,201);return {env,body,order:(await r.json()).order};}
+async function fixture(){const env=environment(),body={id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto PDF',consultant:'Danielle',value:100},company:'Boreal',movement:'Venda',orderValue:100,hasSla:false,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'BH',state:'MG'},items:[{kind:'equipment',supplyMode:'single',description:'CT-48',quantity:1}],notes:''};const r=await worker.fetch(request(path,json(body)),env);assert.equal(r.status,201);return {env,body,order:(await r.json()).order};}
 const url=id=>'/api/orders/'+id+'/proposal';
 const upload=(env,order,bytes=pdf,headers={})=>worker.fetch(request(url(order.id),{method:'PUT',headers:{'Content-Type':'application/pdf','X-File-Name':encodeURIComponent('Proposta São Paulo.pdf'),'X-Order-Revision':String(order.revision),...headers},body:bytes}),env);
 const download=(env,id)=>worker.fetch(request(url(id)),env);

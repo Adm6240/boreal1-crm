@@ -30,7 +30,7 @@ test('Pagination counts complete movements rather than splitting the kit across 
 });
 test('Flat history preserves individual quantities and condition is recorded for manually registered items',async()=>{
  const env=environment();kitHistory(env);const flat=await read(env,{grouped:'0'});assert.equal(flat.movements.length,5);assert.equal(flat.movements.reduce((s,m)=>s+m.delta,0),-5);
- const r=await worker.fetch(request('/api/inventory/items',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'manual',sku:'manual',name:'Manual',kind:'equipment',minimum:0,condition:'new'})}),env);assert.equal(r.status,200);
+ const r=await worker.fetch(request('/api/inventory/items',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'manual',sku:'manual',name:'Manual',kind:'equipment',supplyMode:'single',minimum:0,condition:'new'})}),env);assert.equal(r.status,200);
  const inventory=await (await worker.fetch(request('/api/inventory'),env)).json();assert.equal(inventory.items.find(i=>i.id==='manual').condition,'new');
 });
 

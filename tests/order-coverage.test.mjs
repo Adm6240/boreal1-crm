@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import worker from '../server/index.mjs';import {environment,request} from './helpers.mjs';import {equipmentStatements} from '../server/maintenance.mjs';
 const path='/api/client-orders?client=Cliente&state=MG';
 const delivery={recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'Belo Horizonte',state:'MG'};
-const base=()=>({id:crypto.randomUUID(),revision:0,snapshot:{project:'Garantia',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery,items:[{kind:'equipment',description:'XM7',quantity:1}],notes:'',slaPeriod:'24 meses',slaResponseTime:{value:48,unit:'hours'},slaNotes:'Troca em caso de indisponibilidade.',misuseSla:true,misuseSlaPeriod:'12 meses',pickupReturn:true});
+const base=()=>({id:crypto.randomUUID(),revision:0,snapshot:{project:'Garantia',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery,items:[{kind:'equipment',supplyMode:'single',description:'XM7',quantity:1}],notes:'',slaPeriod:'24 meses',slaResponseTime:{value:48,unit:'hours'},slaNotes:'Troca em caso de indisponibilidade.',misuseSla:true,misuseSlaPeriod:'12 meses',pickupReturn:true});
 const post=(env,url,body)=>worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
 test('Order coverage saves, reopens, preserves legacy edits and clears the period when SLA is disabled',async()=>{
  const env=environment(),b=base();let r=await post(env,path,b);assert.equal(r.status,201);let o=(await r.json()).order;assert.equal(o.misuseSla,true);assert.equal(o.misuseSlaPeriod,'12 meses');assert.equal(o.pickupReturn,true);

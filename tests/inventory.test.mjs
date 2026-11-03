@@ -27,7 +27,7 @@ test('Entries are idempotent, kits share individual balances and notes use revis
  assert.equal((await worker.fetch(new Request('https://boreal.test/api/inventory'),env)).status,401);
 });
 test('Inventory keeps item name and manufacturer in separate fields',async()=>{
- const env=environment(),id=crypto.randomUUID(),response=await post(env,'/api/inventory/items',{id,sku:'XM7-40',name:'Impressora XM7-40',manufacturer:'Bixolon',kind:'equipment',condition:'new',minimum:0});assert.equal(response.status,200,await response.clone().text());const result=await (await worker.fetch(request('/api/inventory'),env)).json();assert.equal(result.items[0].name,'Impressora XM7-40');assert.equal(result.items[0].manufacturer,'Bixolon');assert.doesNotMatch(result.items[0].name,/Bixolon|Novo/);
+ const env=environment(),id=crypto.randomUUID(),response=await post(env,'/api/inventory/items',{id,sku:'XM7-40',name:'Impressora XM7-40',manufacturer:'Bixolon',kind:'equipment',supplyMode:'single',condition:'new',minimum:0});assert.equal(response.status,200,await response.clone().text());const result=await (await worker.fetch(request('/api/inventory'),env)).json();assert.equal(result.items[0].name,'Impressora XM7-40');assert.equal(result.items[0].manufacturer,'Bixolon');assert.doesNotMatch(result.items[0].name,/Bixolon|Novo/);
 });
 test('Accessory-only order goes straight to dispatch; insufficient stock rolls back the whole dispatch and retry cannot debit twice',async()=>{
  const env=environment(),battery=await item(env,'Bateria',3),cable=await item(env,'Cabo',1),o=await order(env);

@@ -4,7 +4,7 @@ import worker from '../server/index.mjs';
 import {environment,request} from './helpers.mjs';
 
 const path='/api/client-orders?client=Cliente%20de%20teste&state=MG';
-function payload(){return {id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto de teste',consultant:'Consultora de teste',contact:'Contato de teste',email:'test@example.test',phone:'3130000000',value:12000,software:null},movement:'Venda',orderValue:11950.75,delivery:{recipient:'Cliente de teste',postalCode:'30100-000',street:'Rua de teste',number:'S/N',complement:'Sala 2',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Marca de teste',description:'Modelo A',quantity:2},{kind:'accessory',brand:'',description:'Cabo',quantity:4}],notes:'Aguardar configuração do fluxo.'};}
+function payload(){return {id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto de teste',consultant:'Consultora de teste',contact:'Contato de teste',email:'test@example.test',phone:'3130000000',value:12000,software:null},movement:'Venda',orderValue:11950.75,delivery:{recipient:'Cliente de teste',postalCode:'30100-000',street:'Rua de teste',number:'S/N',complement:'Sala 2',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',supplyMode:'single',brand:'Marca de teste',description:'Modelo A',quantity:2},{kind:'accessory',brand:'',description:'Cabo',quantity:4}],notes:'Aguardar configuração do fluxo.'};}
 const save=(env,body,url=path)=>worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
 test('Orders persist with delivery/items, retry safely, allow independent orders on the same project and isolate clients',async()=>{
   const env=environment(),body=payload();const response=await save(env,body);assert.equal(response.status,201,await response.clone().text());
@@ -25,7 +25,7 @@ test('Updating a saved order retains its identity and rejects stale overwrites',
   const current=await (await worker.fetch(request(path),env)).json();assert.equal(current.orders[0].notes,'Entrega pela manhã.');assert.equal(current.orders[0].movement,'Locação simples (CL100)');assert.equal(current.orders[0].orderValue,12500);assert.equal(current.orders[0].revision,2);
 });
 test('Coverage counts dispatched equipment by delivery city once, including completed orders',async()=>{
-  const env=environment(),body={...payload(),items:[{kind:'equipment',brand:'Bixolon',description:'XM7-40',quantity:150},{kind:'accessory',brand:'',description:'Cabo',quantity:10}]};
+  const env=environment(),body={...payload(),items:[{kind:'equipment',supplyMode:'single',brand:'Bixolon',description:'XM7-40',quantity:150},{kind:'accessory',brand:'',description:'Cabo',quantity:10}]};
   await save(env,body);
   const coverage=async()=>(await (await worker.fetch(request('/api/coverage'),env)).json()).entries;
   assert.deepEqual(await coverage(),[]);
@@ -34,7 +34,7 @@ test('Coverage counts dispatched equipment by delivery city once, including comp
   assert.deepEqual(await coverage(),[{state:'MG',city:'Belo Horizonte',brand:'Bixolon',category:'Impressora móvel',quantity:150}]);
   env.sqlite.prepare("UPDATE client_orders SET status = 'completed' WHERE id = ?").run(body.id);
   assert.equal((await coverage())[0].quantity,150);
-  const second={...payload(),id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'Outro projeto'},delivery:{...body.delivery,city:'Uberlândia'},items:[{kind:'equipment',brand:'Zebra',description:'TC-22',category:'Coletor de dados',quantity:7}]};
+  const second={...payload(),id:crypto.randomUUID(),snapshot:{...body.snapshot,project:'Outro projeto'},delivery:{...body.delivery,city:'Uberlândia'},items:[{kind:'equipment',supplyMode:'single',brand:'Zebra',description:'TC-22',category:'Coletor de dados',quantity:7}]};
   await save(env,second);env.sqlite.prepare("UPDATE client_orders SET status = 'dispatched' WHERE id = ?").run(second.id);
   assert.deepEqual(await coverage(),[{state:'MG',city:'Belo Horizonte',brand:'Bixolon',category:'Impressora móvel',quantity:150},{state:'MG',city:'Uberlândia',brand:'Zebra',category:'Coletor de dados',quantity:7}]);
 });
@@ -146,4 +146,22 @@ test('Legacy client fallback refuses ambiguous names and keeps states isolated',
  const query='/api/client-orders?'+new URLSearchParams({client:'57.475.324  THIAGO',state:'MG'});
  assert.equal((await worker.fetch(request(query),env)).status,409);
  assert.deepEqual((await (await worker.fetch(request(query.replace('state=MG','state=SP')),env)).json()).orders,[]);
+});
+
+test('New equipment requires kit or single; choice persists through edits and stock intake',async()=>{
+ const env=environment(),body=payload();
+ for(const mode of [undefined,'','full',null,{},true]){const bad={...body,id:crypto.randomUUID(),items:[{...body.items[0],supplyMode:mode}]};const r=await save(env,bad);assert.equal(r.status,400);assert.match((await r.json()).error,/fornecimento/);}
+ assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM client_orders').get().n,0);
+ const mixed={...body,items:[{...body.items[0],supplyMode:'kit'},{...body.items[0],supplyMode:'single',description:'Outro equipamento'},{...body.items[1]}]};
+ assert.equal((await save(env,mixed)).status,201);let current=(await (await worker.fetch(request(path),env)).json()).orders[0];assert.deepEqual(current.items.map(i=>i.supplyMode),['kit','single',undefined]);
+ const oldClient={...mixed,revision:1,notes:'Manter a definição'};oldClient.items=oldClient.items.map(({supplyMode,...i})=>i);assert.equal((await save(env,oldClient)).status,200);current=(await (await worker.fetch(request(path),env)).json()).orders[0];assert.equal(current.items[0].supplyMode,'kit');
+ const stock=await worker.fetch(request('/api/orders/workflow/'+body.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stock_intake',module:'stock',revision:current.revision,available:false,orderRef:'KIT-100',warrantyMonths:0,saleAt:'2026-11-03'})}),env);assert.equal(stock.status,200);assert.equal((await stock.json()).order.items[0].supplyMode,'kit');
+ const accessory={...payload(),id:crypto.randomUUID(),items:[{...body.items[1],supplyMode:'kit'}]};assert.equal((await save(env,accessory)).status,400);
+});
+
+test('Legacy equipment stays unclassified without inventing a kit, and newly added equipment still requires a choice',async()=>{
+ const env=environment(),body=payload();await save(env,body);const legacy=JSON.parse(env.sqlite.prepare('SELECT payload FROM client_orders').get().payload);delete legacy.items[0].supplyMode;env.sqlite.prepare('UPDATE client_orders SET payload=?').run(JSON.stringify(legacy));
+ const old={...body,revision:1,notes:'Edição antiga',items:legacy.items};assert.equal((await save(env,old)).status,200);const list=(await (await worker.fetch(request(path),env)).json()).orders;assert.equal(list[0].items[0].supplyMode,undefined);
+ assert.equal((await save(env,{...old,revision:2,items:[...old.items,{...old.items[0],description:'Novo modelo'}]})).status,400);
+ const corrected={...old,revision:2,items:old.items.map(i=>i.kind==='equipment'?{...i,supplyMode:'kit'}:i)};assert.equal((await save(env,corrected)).status,200);assert.equal(JSON.parse(env.sqlite.prepare('SELECT payload FROM client_orders').get().payload).items[0].supplyMode,'kit');
 });

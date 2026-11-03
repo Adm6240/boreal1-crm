@@ -18,7 +18,7 @@ test('Warranty calendar handles sale example, inclusive expiry, leap years and t
  assert.equal(warrantyState({deliveredAt:'2026-10-14',warrantyMonths:36},[],'2029-10-15').saleActive,false);
  assert.equal(warrantyState({deliveredAt:'2026-10-14',warrantyMonths:0},[],'2026-10-14').classification,'budget');
 });
-test('Shipping serials enforce exact quantities and normalized uniqueness',()=>{const items=[{kind:'equipment',quantity:2,description:'XM7-40'}];assert.throws(()=>validateSerials([{itemIndex:0,serial:'X'}],items));assert.throws(()=>validateSerials([{itemIndex:0,serial:' X'},{itemIndex:0,serial:'x'}],items));assert.equal(validateSerials([{itemIndex:0,serial:'X'},{itemIndex:0,serial:'Y'}],items).length,2);});
+test('Shipping serials enforce exact quantities and normalized uniqueness',()=>{const items=[{kind:'equipment',supplyMode:'single',quantity:2,description:'XM7-40'}];assert.throws(()=>validateSerials([{itemIndex:0,serial:'X'}],items));assert.throws(()=>validateSerials([{itemIndex:0,serial:' X'},{itemIndex:0,serial:'x'}],items));assert.equal(validateSerials([{itemIndex:0,serial:'X'},{itemIndex:0,serial:'Y'}],items).length,2);});
 test('Reception is idempotent, blocks another active OS and preserves addresses/accessories through warranty repair',async()=>{
  const env=environment();equipment(env);const b=input();let o=await create(env,b);assert.equal(o.payload.classification,'sale_warranty');assert.equal((await create(env,b)).id,o.id);assert.equal((await post(env,'/api/maintenance',input())).status,409);
  assert.equal((await post(env,'/api/maintenance/'+o.id,{revision:o.revision,action:'start'})).status,400);

@@ -5,7 +5,7 @@ import {environment,request} from './helpers.mjs';
 const url='/api/client-orders?client=Cancelamento%20teste&state=MG';
 const post=(env,path,body)=>worker.fetch(request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
 async function order(env,stage='awaiting_setup',project='Projeto XM7-40'){
- const p={id:crypto.randomUUID(),revision:0,snapshot:{project,consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua A',number:'1',complement:'',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',brand:'Bixolon',description:'XM7-40',quantity:1}],notes:'Preservar'};
+ const p={id:crypto.randomUUID(),revision:0,snapshot:{project,consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua A',number:'1',complement:'',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',supplyMode:'single',brand:'Bixolon',description:'XM7-40',quantity:1}],notes:'Preservar'};
  assert.equal((await post(env,url,p)).status,201);if(stage!=='awaiting_setup')env.sqlite.prepare('UPDATE client_orders SET status=? WHERE id=?').run(stage,p.id);return p;
 }
 const cancel=(env,p,module,overrides={})=>post(env,'/api/orders/workflow/'+p.id,{action:'cancel',module,reason:'Cliente desistiu do projeto',confirmed:true,revision:1,...overrides});
