@@ -57,6 +57,7 @@ export async function editRequestsApi(request,env,actor,execute){
  if(action==='execute'&&request.method==='POST'){
   if(row.requester!==actor.id)throw new UserError('Somente quem solicitou pode concluir a operação.',403);
   if(row.status==='executed')return result({saved:true,alreadySaved:true});
+  if(row.status==='pending')throw new UserError('A solicitação ainda aguarda análise do ADM em Configurações → Autorizações de estoque. O código só autoriza após a aprovação.',409);
   const b=await body(request),payload={...JSON.parse(row.payload),authorizationRequestId:id,authorizationCode:b.code};
   return execute(new Request(new URL(row.path,request.url),{method:row.method,headers:request.headers,body:JSON.stringify(payload)}));
  }
