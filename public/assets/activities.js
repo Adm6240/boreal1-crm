@@ -80,11 +80,12 @@ function renderProjectStages(record,busy=false){
 }
 function renderEditorProjectStages(){const container=document.getElementById('activityEditorStages'),select=document.getElementById('activityProjectStage');if(!container||!select)return;container.innerHTML=projectStageButtons(select.value,savingActivityEditor,true);container.querySelectorAll('[data-editor-project-stage]').forEach(button=>button.onclick=()=>{if(savingActivityEditor)return;select.value=button.dataset.editorProjectStage;renderEditorProjectStages();});}
 
-function applyProjectStage(client,state,project,stage,value=null){
+function applyProjectStage(client,state,project,stage,value=null,updatedAt=null){
+  const stageUpdatedAt=updatedAt||new Date().toISOString();
   if(!projectStageValues.includes(stage)||!project)return;
   const hasClosedValue=typeof value==='number'&&Number.isFinite(value)&&value>=0;
-  for(const record of activityRecords)if(sameActivityProject(record,client,state,project)){record.stage=stage;if(hasClosedValue)record.value=value;}
-  if(typeof deals!=='undefined')for(const deal of deals)if(normalizeOwnerValue(deal.client)===normalizeOwnerValue(client)&&deal.state===state&&normalizeOwnerValue(deal.project)===normalizeOwnerValue(project)){deal.stage=stage;if(hasClosedValue)deal.value=value;}
+  for(const record of activityRecords)if(sameActivityProject(record,client,state,project)){record.stage=stage;record.stageUpdatedAt=stageUpdatedAt;if(hasClosedValue)record.value=value;}
+  if(typeof deals!=='undefined')for(const deal of deals)if(normalizeOwnerValue(deal.client)===normalizeOwnerValue(client)&&deal.state===state&&normalizeOwnerValue(deal.project)===normalizeOwnerValue(project)){deal.stage=stage;deal.stageUpdatedAt=stageUpdatedAt;if(hasClosedValue)deal.value=value;}
   persistActivities();renderActivities();window.BorealSyncPipeline?.(activityRecords);if(typeof renderKanban==='function')renderKanban();if(typeof renderDashboard==='function')renderDashboard();
   const current=activityRecords.find(item=>item.id===selectedDetailId)||window.currentClientHistoryRecord;if(current&&sameActivityClient(current,{client,state})){window.currentClientHistoryRecord=current;document.getElementById('detailValue').textContent=money(current.value);renderClientFocus();}
 }
@@ -94,12 +95,12 @@ async function changeProjectStage(record,stage){
   try{
     const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,stage})});
     const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Não foi possível atualizar a fase.');
-    applyProjectStage(record.client,record.state,project,data.project.stage,record.value);toast(`Projeto movido para ${projectStageLabel(data.project.stage)}`);if(stage==='Aprovado'){openActivityDetail(record.id??record);document.getElementById('generateOrderBtn').click();}
+    applyProjectStage(record.client,record.state,project,data.project.stage,record.value,data.project.updatedAt);toast(`Projeto movido para ${projectStageLabel(data.project.stage)}`);if(stage==='Aprovado'){openActivityDetail(record.id??record);document.getElementById('generateOrderBtn').click();}
   }catch(error){renderProjectStages(record);toast(error.message||'Não foi possível atualizar a fase.');}
 }
 async function loadProjectStage(record){
   const token=++projectStageRequest,project=activityProjectName(record);if(!project)return;
-  try{const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`);if(!response.ok)return;const data=await response.json();if(token!==projectStageRequest||!globalThis.document?.getElementById('activityDetail'))return;const saved=data.stages?.find(item=>normalizeOwnerValue(item.project)===normalizeOwnerValue(project));if(saved)applyProjectStage(record.client,record.state,project,saved.stage,saved.value);}catch{}
+  try{const response=await fetch(`/api/project-stages?${new URLSearchParams({client:record.client,state:record.state})}`);if(!response.ok)return;const data=await response.json();if(token!==projectStageRequest||!globalThis.document?.getElementById('activityDetail'))return;const saved=data.stages?.find(item=>normalizeOwnerValue(item.project)===normalizeOwnerValue(project));if(saved)applyProjectStage(record.client,record.state,project,saved.stage,saved.value,saved.updatedAt);}catch{}
 }
 window.BorealProjectStages={apply:applyProjectStage,refresh:loadProjectStage};
 

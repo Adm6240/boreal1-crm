@@ -107,7 +107,16 @@ export async function importedData(env,auth){
  for(const total of orderTotals.values())Object.assign(total.latest,{value:total.value,stage:total.allComplete?'Concluído':'Aprovado',purchases:total.purchases});
  const combined=activities.concat((await sharedActivities(env,auth)).map(resolveClient));
  const stages=(await env.DB.prepare('SELECT s.*,h.name AS client,h.state FROM project_stages s JOIN history_clients h ON h.id=s.client_id').all()).results||[];
- for(const record of [...combined,...projects]){const project=record.projectFromSubject?record.subject:record.project||record.subject;const saved=stages.find(stage=>(record.clientProfileId?stage.client_id===record.clientProfileId:norm(stage.client)===norm(record.client)&&stage.state===record.state)&&stage.project_key===norm(project));if(saved&&!String(record.id).startsWith('order-'))record.stage=saved.stage;}
+ const matchesStage=(record,stage)=>(record.clientProfileId?stage.client_id===record.clientProfileId:norm(stage.client)===norm(record.client)&&stage.state===record.state)&&stage.project_key===norm(record.projectFromSubject?record.subject:record.project||record.subject);
+ for(const record of [...combined,...projects]){const saved=stages.find(stage=>matchesStage(record,stage));if(saved&&!String(record.id).startsWith('order-')){record.stage=saved.stage;record.stageUpdatedAt=saved.updated_at;}}
+ // Keep saved losses visible independently of an imported business or activity.
+ for(const stage of stages.filter(item=>item.stage==='Perdido')){
+  if(projects.some(record=>matchesStage(record,stage)))continue;
+  const profile=profiles.find(item=>item.id===stage.client_id),activity=combined.find(record=>matchesStage(record,stage));
+  const ownerName=activity?.ownerName||activity?.owner||profile?.consultant||'';
+  if(auth.role==='commercial'&&norm(ownerName)!==norm(auth.consultantName))continue;
+  projects.push({...activity,id:'stage-'+stage.client_id+'-'+stage.project_key,client:profile?.legalName||stage.client,state:profile?.state||stage.state,clientProfileId:stage.client_id,project:stage.project_name,stage:'Perdido',stageUpdatedAt:stage.updated_at,sourceDate:stage.updated_at.slice(0,10),date:stage.updated_at.slice(0,10),segment:profile?.segment||activity?.segment||'Não informado',value:Number(activity?.value)||0,ownerName,owner:ownerName.split(/\s+/).map(value=>value[0]).slice(0,2).join(''),note:activity?.description||'Projeto marcado como perdido no sistema.'});
+ }
  return {activities:combined,projects:projects.map(resolveClient)};
 }
 export async function updateImported(env,id,body,auth){

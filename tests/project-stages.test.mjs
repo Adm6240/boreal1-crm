@@ -11,3 +11,8 @@ test('Project with a noncancelled order cannot be marked lost and invalid phases
  const env=environment(),body={id:crypto.randomUUID(),revision:0,snapshot:{project:'Projeto A',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua',number:'1',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',supplyMode:'single',description:'XM7',quantity:1}],notes:''};const r=await worker.fetch(request('/api/client-orders?client=Cliente&state=MG',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);assert.equal(r.status,201);
  const path='/api/project-stages?client=Cliente&state=MG';assert.equal((await call(env,path,{project:'Projeto A',stage:'Perdido'})).status,409);assert.equal((await call(env,path,{project:'Projeto A',stage:'Inválido'})).status,400);assert.equal((await (await call(env,path)).json()).stages[0].stage,'Aprovado');
 });
+
+test('Saved loss is returned once as a project with its loss date even without activities or an imported deal',async()=>{
+ const env=environment(),path='/api/project-stages?client=Cliente%20Sem%20Atividade&state=MG';assert.equal((await call(env,path,{project:'Projeto perdido sem atividade',stage:'Perdido'})).status,200);
+ const data=await (await call(env,'/api/imports/data')).json(),lost=data.projects.filter(p=>p.stage==='Perdido');assert.equal(lost.length,1);assert.equal(lost[0].project,'Projeto perdido sem atividade');assert.match(lost[0].stageUpdatedAt,/^\d{4}-/);assert.equal(lost[0].sourceDate,lost[0].stageUpdatedAt.slice(0,10));assert.equal(lost[0].value,0);
+});

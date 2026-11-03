@@ -62,3 +62,4 @@
   .pipeline-pagination .secondary { padding: 8px; font-size: 12px; }
   .pipeline-pagination label { font-size: 12px; }
 }
+#kanban{grid-template-columns:repeat(6,minmax(230px,1fr));overflow-x:auto}#pipeline .filters.compact{flex-wrap:wrap}
