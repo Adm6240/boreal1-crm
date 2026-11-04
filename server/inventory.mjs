@@ -1,4 +1,5 @@
 import {issueEditCode,approvedInventoryEnv} from './inventory-edit-approval.mjs';
+import {deleteInventoryItem} from './inventory-item-deletion.mjs';
 import {movementEdit} from './inventory-movement-edit.mjs';
 import {editRequestsApi} from './inventory-edit-requests.mjs';
 import {defineKit,entryKitParts} from './kit-composition.mjs';
@@ -90,6 +91,9 @@ export async function inventoryApi(request,env,url,auth,user){
  if(/^\/api\/inventory\/entries\/[^/]+$/.test(path)&&['GET','PATCH'].includes(request.method)){if(request.method==='PATCH')role(auth,'stock');return inventoryEntryCorrection(request,env,decodeURIComponent(path.split('/').at(-1)),user,{body,txt,qty,key,inventoryDate,now});}
  if(path==='/api/inventory/movements'&&request.method==='GET')return listInventoryMovements(env,url,inventoryDate);
  const itemMatch=path.match(/^\/api\/inventory\/items\/([^/]+)$/);
+ if(itemMatch&&request.method==='DELETE'){
+  role(auth,'stock');return deleteInventoryItem(env,key(decodeURIComponent(itemMatch[1])),await body(request),user);
+ }
  if(itemMatch&&request.method==='PATCH'){
   role(auth,'stock');const id=key(decodeURIComponent(itemMatch[1])),b=await body(request),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),manufacturer=txt(b.manufacturer??'','fabricante',100,false),minimum=qty(b.minimum,0);
   const current=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(!current)throw new UserError('Item não encontrado.',404);
