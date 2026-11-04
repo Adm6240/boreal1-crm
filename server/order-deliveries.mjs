@@ -24,7 +24,7 @@ export async function downloadOrderDocument(env,id,documentId,auth){
  const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();if(!row)throw new UserError('Pedido não encontrado.',404);
  const payload=JSON.parse(row.payload),workflow=JSON.parse(row.workflow||'{}');
  if(!['admin','executive-director','coordinator','stock','maintenance','accounting','dispatch','commercial'].includes(auth.role)||auth.role==='commercial'&&payload.snapshot.consultant.toLocaleLowerCase('pt-BR')!==auth.consultantName.toLocaleLowerCase('pt-BR'))throw new UserError('Seu perfil não permite acessar este documento.',403);
- const doc=(workflow.billings||[]).flatMap(b=>[b.invoiceFile,b.contractFile]).find(d=>d?.id===documentId);if(!doc)throw new UserError('Documento não encontrado.',404);
+ const doc=[...(workflow.billings||[]),...(workflow.amendments||[]).flatMap(a=>a.billings||[])].flatMap(b=>[b.invoiceFile,b.contractFile]).find(d=>d?.id===documentId);if(!doc)throw new UserError('Documento não encontrado.',404);
  const object=await env.BUCKET.get(doc.key);if(!object)throw new UserError('Documento indisponível.',404);
  return new Response(object.body,{headers:{'Content-Type':doc.type,'Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(doc.name)}`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }

@@ -22,7 +22,7 @@
     <form id="clientOrderForm">
       <div class="order-scroll">
         <div class="order-pending"><b>Fluxo de atendimento</b><p>Ao salvar, o pedido aparece em Pedidos pendentes no Estoque para receber o número do pedido e seguir entre os setores.</p></div>
-        <p id="orderFormStatus" class="order-status" role="status" aria-live="polite"></p>
+        <p id="orderFormStatus" class="order-status" role="status" aria-live="polite"></p><p class="order-help">Antes do despacho, alterações nos itens, valores ou empresa enviam o pedido ao Estoque para nova reserva e conferência. O faturamento anterior será preservado no histórico.</p>
         <div id="orderReload" hidden><p>Carregar o pedido salvo substitui as alterações deste formulário.</p><button type="button" class="secondary" id="reloadClientOrder">Carregar pedido salvo</button></div>
         <fieldset id="orderFields" class="order-fields">
           <section class="order-section"><h3>Dados do projeto</h3><p class="order-help">Informações disponíveis no cadastro, preenchidas automaticamente.</p>
@@ -119,7 +119,7 @@
     for(const name of deliveryNames)form.elements.namedItem(name).value=delivery[name] || '';
     el('orderCompany').value=saved?(saved.workflow?.company||'Boreal'):'';
     el('orderMovement').value=saved?.movement || '';el('orderValue').value=saved?.orderValue!=null?money(saved.orderValue):'';el('orderValue').setCustomValidity('');
-    el('orderLoanMonths').value=saved?.contractMonths??'';el('orderRentalMonths').value=saved?.rental?.months??'';el('orderRentalMonthly').value=saved?.rental?.unitMonthlyValue!=null?money(saved.rental.unitMonthlyValue):'';el('orderWarranty').value=saved?.workflow?.warrantyMonths??saved?.warrantyMonths??'';el('orderWarranty').disabled=saved?.workflow?.warrantyMonths!=null;el('orderMisuseSla').value=typeof saved?.misuseSla==='boolean'?(saved.misuseSla?'yes':'no'):'';el('orderSlaPeriod').value=saved?.slaPeriod||'';el('orderSlaResponseValue').value=saved?.slaResponseTime?.value??'';el('orderSlaResponseUnit').value=saved?.slaResponseTime?.unit||'hours';el('orderSlaNotes').value=saved?.slaNotes||'';el('orderSlaLegacyPeriod').hidden=!saved?.misuseSlaPeriod;el('orderSlaLegacyPeriod').textContent=saved?.misuseSlaPeriod?'Registro anterior de período de mau uso: '+saved.misuseSlaPeriod:'';el('orderPickupReturn').value=typeof saved?.pickupReturn==='boolean'?(saved.pickupReturn?'yes':'no'):'';const hasSla=window.BorealOrderCoverage.hasSla(saved||{});el('orderHasSla').value=hasSla===true?'yes':hasSla===false?'no':'';updateSlaFields();updateRentalFields();
+    el('orderLoanMonths').value=saved?.contractMonths??'';el('orderRentalMonths').value=saved?.rental?.months??'';el('orderRentalMonthly').value=saved?.rental?.unitMonthlyValue!=null?money(saved.rental.unitMonthlyValue):'';el('orderWarranty').value=saved?.workflow?.warrantyMonths??saved?.warrantyMonths??'';el('orderWarranty').disabled=false;el('orderMisuseSla').value=typeof saved?.misuseSla==='boolean'?(saved.misuseSla?'yes':'no'):'';el('orderSlaPeriod').value=saved?.slaPeriod||'';el('orderSlaResponseValue').value=saved?.slaResponseTime?.value??'';el('orderSlaResponseUnit').value=saved?.slaResponseTime?.unit||'hours';el('orderSlaNotes').value=saved?.slaNotes||'';el('orderSlaLegacyPeriod').hidden=!saved?.misuseSlaPeriod;el('orderSlaLegacyPeriod').textContent=saved?.misuseSlaPeriod?'Registro anterior de período de mau uso: '+saved.misuseSlaPeriod:'';el('orderPickupReturn').value=typeof saved?.pickupReturn==='boolean'?(saved.pickupReturn?'yes':'no'):'';const hasSla=window.BorealOrderCoverage.hasSla(saved||{});el('orderHasSla').value=hasSla===true?'yes':hasSla===false?'no':'';updateSlaFields();updateRentalFields();
     el('orderEquipmentList').replaceChildren();el('orderAccessoryList').replaceChildren();
     for(const item of saved?.items || [{kind:'equipment',quantity:1}])addItem(item.kind,item);
     updateItems();calculateRental();el('orderNotes').value=saved?.notes || '';dirty=false;el('orderDiscard').hidden=true;el('orderReload').hidden=true;
@@ -176,7 +176,7 @@
       window.BorealGeo?.refresh();
       window.BorealProjectStages?.apply(context.client,context.state,result.order.snapshot.project,'Aprovado',result.projectValue??result.order.orderValue);
       if(window.currentClientHistoryRecord && sameClient(context,window.currentClientHistoryRecord)){window.BorealHistory.render(window.currentClientHistoryRecord);window.BorealHistory.showOrders();}
-      toast(`${result.order.number} salvo. Pedido enviado ao Estoque.`);
+      toast(result.requiresStockReview?`${result.order.number} alterado e enviado ao Estoque para nova reserva e conferência.`:`${result.order.number} salvo.`);
     }catch(error){setBusy(false);showStatus((orderSaved?'O pedido foi salvo, mas o anexo não foi confirmado. ':'')+error.message,true);el('orderReload').hidden=error.status!==409;}
   });
   el('reloadClientOrder').onclick=()=>load(current?.revision?current.id:null,snapshot?.project);

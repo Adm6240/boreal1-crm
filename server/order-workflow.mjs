@@ -67,7 +67,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   if(body.action==='stock_reserve'&&(!['maintenance','maintenance_in_progress','accounting','dispatch_pending','dispatch_preparing'].includes(row.status)||workflow.stockReservation))throw new UserError('Esta reserva não está disponível para o pedido.',409);
   if(body.action==='stock_reserve'||body.action==='stock_arrived'||body.action==='stock_next_delivery'||body.action==='stock_intake'&&body.available===true){
     if(body.action==='stock_next_delivery'){delete workflow.shipping;delete workflow.stockReservation;delete workflow.dispatchAt;delete workflow.technicians;delete workflow.configurationNotes;}
-    workflow.batchItems=selectShipment(payload,workflow,body.quantities);if(body.action!=='stock_reserve')workflow.flowVersion=2;
+    workflow.batchItems=selectShipment(payload,workflow,body.quantities);if(body.action!=='stock_reserve')workflow.flowVersion=2;delete workflow.stockReviewRequired;
     reserveLines=await validateStockLines(env,body.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),reserveLines,workflow.company||'Boreal');
     const expectedEquipment=shipmentItems(payload,workflow).filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0);
     let actualEquipment=0;for(const line of reserveLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item.kind==='equipment')actualEquipment+=line.quantity;}

@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../server/index.mjs';
+import {environment,request} from './helpers.mjs';
+const send=(env,path,body)=>worker.fetch(request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+test('Changing an order before shipment releases the reservation, preserves prior billing and returns it for stock review',async()=>{
+ const env=environment(),id=crypto.randomUUID(),path='/api/client-orders?client=Tecnico&state=MG';
+ const body={id,revision:0,company:'Boreal',snapshot:{project:'Carregador',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,delivery:{},items:[{kind:'accessory',description:'Carregador',quantity:1}]};
+ const created=await send(env,path,body);assert.equal(created.status,201);
+ env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,created_at) VALUES ('charger','CH','Carregador','accessory','2026-10-01')").run();
+ env.sqlite.prepare("INSERT INTO inventory_movements (id,item_id,delta,date,kind,context,note,revision,author_id,created_at) VALUES ('entry','charger',5,'2026-10-01','entry','{}','',1,'fixture','2026-10-01')").run();
+ let r=await send(env,'/api/orders/workflow/'+id,{module:'stock',action:'stock_intake',revision:1,available:true,orderRef:'5970',warrantyMonths:3,saleAt:'2026-10-01',stockLines:[{itemId:'charger',quantity:1}]});
+ assert.equal(r.status,200,await r.clone().text());let order=(await r.json()).order;assert.equal(order.status,'accounting');
+ const doc={name:'nf.pdf',data:Buffer.from('%PDF-1.4\nfixture').toString('base64')};
+ r=await send(env,'/api/orders/workflow/'+id,{module:'accounting',action:'accounting_save',revision:order.revision,pendingBilling:false,invoiceNumber:'NF-1',invoiceFile:doc});assert.equal(r.status,200,await r.clone().text());order=(await r.json()).order;
+ const oldDoc=order.workflow.billings[0].invoiceFile;
+ const amendment={...body,revision:order.revision,items:[{kind:'accessory',description:'Carregador',quantity:3}],warrantyMonths:3};
+ r=await send(env,path,amendment);assert.equal(r.status,200,await r.clone().text());const data=await r.json();order=data.order;
+ assert.equal(data.requiresStockReview,true);assert.equal(order.status,'awaiting_goods');assert.equal(order.workflow.stockReservation,undefined);assert.equal(order.workflow.batchItems,undefined);assert.equal(order.workflow.billings,undefined);assert.equal(order.workflow.amendments[0].billings[0].invoiceNumber,'NF-1');
+ assert.equal((await worker.fetch(request('/api/orders/documents/'+id+'/'+oldDoc.id),env)).status,200);
+ assert.equal((await send(env,path,{...amendment,notes:'alteração antiga'})).status,409);
+ r=await send(env,'/api/orders/workflow/'+id,{module:'stock',action:'stock_arrived',revision:order.revision,stockLines:[{itemId:'charger',quantity:3}]});assert.equal(r.status,200,await r.clone().text());order=(await r.json()).order;
+ assert.equal(order.status,'accounting');assert.equal(order.workflow.stockReservation.lines[0].quantity,3);assert.equal(order.workflow.stockReviewRequired,undefined);
+ r=await send(env,path,{...amendment,revision:order.revision,company:'Aurora'});assert.equal(r.status,200,await r.clone().text());order=(await r.json()).order;assert.equal(order.status,'awaiting_goods');assert.equal(order.workflow.stockReservation,undefined);assert.equal(order.workflow.company,'Aurora');
+ env.sqlite.prepare("UPDATE client_orders SET status='dispatched' WHERE id=?").run(id);
+ assert.equal((await send(env,path,{...amendment,revision:order.revision,items:[{kind:'accessory',description:'Carregador',quantity:4}]})).status,409);
+});
