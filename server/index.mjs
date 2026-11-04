@@ -8,7 +8,6 @@ import {contactImportMaintenance} from './contact-file-import.mjs';
 import {existingActivityMaintenance} from './activity-update-import.mjs';
 import {selectiveActivityMaintenance} from './selective-activity-update.mjs';
 import {removeRequestedInventoryEntry} from './inventory-entry-removal-20261021.mjs';
-import {mergeRequestedUroCap} from './uro-cap-merge-20261103.mjs';
 import {importConsultants,fileImportMaintenance} from './activity-file-import.mjs';
 import {maintenanceReset,resetApi} from './crm-reset.mjs';
 import {serialApi} from './inventory-serials.mjs';
@@ -84,7 +83,6 @@ async function api(request,env,url){
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
   if(url.pathname==='/api/maintenance/entry-removal-20261021')return json(await removeRequestedInventoryEntry(request,env));
-  if(url.pathname==='/api/maintenance/uro-cap-merge-20261103')return json(await mergeRequestedUroCap(request,env));
   if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
   if(url.pathname==='/api/maintenance/activity-update-20261023')return json(await existingActivityMaintenance(request,env));
   if(url.pathname==='/api/maintenance/selective-activity-update-20261029')return json(await selectiveActivityMaintenance(request,env));
