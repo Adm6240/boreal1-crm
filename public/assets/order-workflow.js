@@ -41,8 +41,20 @@
     const board=el(area+'Board'),panel=document.createElement('section');panel.id=area+'CancelledOrders';panel.className='panel order-cancelled-panel';panel.hidden=true;panel.innerHTML=`<h2>Pedidos cancelados</h2><p>Histórico dos pedidos cancelados no Estoque, na Manutenção ou na Expedição.</p><label class="order-cancelled-search">Buscar pedido cancelado<input type="search" data-cancelled-search="${area}" placeholder="Número, cliente ou projeto"></label><p data-cancelled-count role="status"></p><div class="order-queue" data-cancelled-list></div>`;board.after(panel);panel.querySelector('input').oninput=()=>renderCancelled(area);
     if(area!=='stock'){const nav=document.createElement('nav');nav.className='order-list-tabs';nav.setAttribute('aria-label','Listas de pedidos da '+sectorNames[area]);nav.innerHTML=`<button type="button" data-order-list="active" data-order-area="${area}" aria-pressed="true">Pedidos em andamento</button><button type="button" data-order-list="cancelled" data-order-area="${area}" aria-pressed="false">Pedidos cancelados</button>`;el(area+'Status').before(nav);nav.querySelectorAll('button').forEach(button=>button.onclick=()=>setListMode(area,button.dataset.orderList));}
   }
+  const stockScroller=el('stockBoardScroller'),stockBoard=el('stockBoard');
+  function syncStockScroller(){
+    if(!stockScroller)return;
+    stockScroller.firstElementChild.style.width=stockBoard.scrollWidth+'px';
+    stockScroller.hidden=stockBoard.hidden||stockBoard.scrollWidth<=stockBoard.clientWidth+1;
+    stockScroller.scrollLeft=stockBoard.scrollLeft;
+  }
+  if(stockScroller){
+    stockScroller.addEventListener('scroll',()=>{stockBoard.scrollLeft=stockScroller.scrollLeft;});
+    stockBoard.addEventListener('scroll',()=>{stockScroller.scrollLeft=stockBoard.scrollLeft;});
+    window.addEventListener('resize',syncStockScroller);
+  }
   function renderCancelled(area){const panel=el(area+'CancelledOrders'),term=panel.querySelector('input').value.trim().toLocaleLowerCase('pt-BR'),list=orders.filter(o=>o.status==='cancelled'&&(!term||[o.number,o.snapshot.client,o.snapshot.project].join(' ').toLocaleLowerCase('pt-BR').includes(term))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));panel.querySelector('[data-cancelled-count]').textContent=list.length+' pedido(s) cancelado(s)';panel.querySelector('[data-cancelled-list]').innerHTML=list.length?list.map(ticket).join(''):'<p class="workflow-empty">Nenhum pedido cancelado encontrado.</p>';}
-  function setListMode(area,mode){if(!areas.has(area)||area==='accounting')return;listMode[area]=mode==='cancelled'?'cancelled':'active';el(area+'Board').hidden=listMode[area]==='cancelled';el(area+'CancelledOrders').hidden=listMode[area]!=='cancelled';document.querySelectorAll(`[data-order-area="${area}"]`).forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.orderList===listMode[area])));renderCancelled(area);}
+  function setListMode(area,mode){if(!areas.has(area)||area==='accounting')return;listMode[area]=mode==='cancelled'?'cancelled':'active';el(area+'Board').hidden=listMode[area]==='cancelled';el(area+'CancelledOrders').hidden=listMode[area]!=='cancelled';document.querySelectorAll(`[data-order-area="${area}"]`).forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.orderList===listMode[area])));renderCancelled(area);if(area==='stock')syncStockScroller();}
   function canCancel(order,area){return !order.workflow.deliveries?.length&&!!window.BorealAuth?.canWorkflow(area)&&!!cancelStages[area]?.includes(order.status);}
   function render(){
     el('stockBoard').innerHTML=stages.map(([status,label])=>{
