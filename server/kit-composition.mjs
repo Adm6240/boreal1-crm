@@ -13,10 +13,11 @@ export async function defineKit(env,parts,raw=parts){
 }
 export async function entryKitParts(env,parts){return (await defineKit(env,parts)).filter(p=>p.entryIncluded);}
 
-export async function validateKitOutbound(env,items,lines){
+export async function validateKitOutbound(env,items,lines,location='Boreal'){
  const requested=items.filter(item=>item.kind==='equipment'&&item.supplyMode==='kit'&&item.quantity>0);if(!requested.length)return;
  const catalog=(await env.DB.prepare('SELECT * FROM inventory_items').all()).results||[],kits=(await env.DB.prepare('SELECT components FROM inventory_kits').all()).results||[];
  const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const mappedKits=kits.map(k=>JSON.parse(k.components).map(part=>{const source=catalog.find(i=>i.id===part.itemId),target=globalThis.BorealKitComposition.resolveAtLocation(source,catalog,location);return target?{...part,itemId:target.id}:null;})).filter(parts=>parts.every(Boolean)&&new Set(parts.map(p=>p.itemId)).size===parts.length);
  const allocated=new Map(),required=new Map();
  const equipment=lines.filter(line=>catalog.find(i=>i.id===line.itemId)?.kind==='equipment');
  for(const request of requested){
@@ -24,7 +25,7 @@ export async function validateKitOutbound(env,items,lines){
   if(!chosen.length&&items.filter(i=>i.kind==='equipment'&&i.quantity>0).length===1)chosen=equipment;
   if(!chosen.length)throw new UserError('Identifique o kit completo deste modelo na separação de estoque.',409);
   let remaining=request.quantity;
-  for(const selected of chosen){const amount=Math.min(remaining,selected.quantity-(allocated.get(selected.itemId)||0));if(amount<=0)continue;remaining-=amount;allocated.set(selected.itemId,(allocated.get(selected.itemId)||0)+amount);const options=kits.map(k=>JSON.parse(k.components)).filter(parts=>parts.some(p=>p.itemId===selected.itemId));
+  for(const selected of chosen){const amount=Math.min(remaining,selected.quantity-(allocated.get(selected.itemId)||0));if(amount<=0)continue;remaining-=amount;allocated.set(selected.itemId,(allocated.get(selected.itemId)||0)+amount);const options=mappedKits.filter(parts=>parts.some(p=>p.itemId===selected.itemId));
    const valid=options.find(parts=>{const main=parts.find(p=>p.itemId===selected.itemId),count=amount/main.quantity;return Number.isInteger(count)&&parts.every(p=>(lines.find(line=>line.itemId===p.itemId)?.quantity||0)>=(required.get(p.itemId)||0)+p.quantity*count);});
    if(valid){const count=amount/valid.find(p=>p.itemId===selected.itemId).quantity;for(const part of valid)required.set(part.itemId,(required.get(part.itemId)||0)+part.quantity*count);}
    if(!valid)throw new UserError('Pedido de kit completo: selecione a composição de saída com todos os acessórios, incluindo a capa cadastrada para o modelo.',409);
