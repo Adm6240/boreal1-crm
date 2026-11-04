@@ -80,7 +80,7 @@
     const list=orders.filter(order=>order.status!=='cancelled'&&(accountingMode==='received'?order.status==='accounting':accountingMode==='pending'?pendingBillings(order).length:order.status!=='accounting'&&order.workflow.billings?.length&&order.workflow.billings.every(b=>b.status==='completed')));
     el('accountingBoard').innerHTML=list.length?list.map(ticket).join(''):'<p class="workflow-empty">Nenhum pedido nesta aba.</p>';
     el('accountingStatus').textContent=`${orders.filter(o=>o.status==='accounting').length} recebidos · ${orders.filter(o=>o.status!=='cancelled'&&pendingBillings(o).length).length} com faturamento pendente`;
-    document.querySelectorAll('[data-accounting-list]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.accountingList===accountingMode)));
+    if(el('finalizationPanel').hidden)document.querySelectorAll('[data-accounting-list]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.accountingList===accountingMode)));
   }
   document.querySelectorAll('[data-accounting-list]').forEach(button=>button.onclick=()=>{accountingMode=button.dataset.accountingList;renderAccounting();});
   async function refresh(){
@@ -245,8 +245,8 @@
   });
   async function refreshCancelledCommercial(data){if(!['admin','coordinator','commercial'].includes(window.BorealAuth?.user?.role))return;await Promise.allSettled([window.BorealGoals?.refresh(),window.BorealReloadImported?.()]);if(!window.document)return;const order=data.order;if(data.project)window.BorealProjectStages?.apply(order.snapshot.client,order.snapshot.state,order.snapshot.project,data.project.stage,data.project.value);if(window.currentClientHistoryRecord)window.BorealHistory?.render(window.currentClientHistoryRecord);}
   document.addEventListener('boreal:view',event=>{if(areas.has(event.detail))refresh();});
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&window.BorealAuth?.user&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||document.querySelector('.order-area.active')))refresh();});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&window.BorealAuth?.user&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||(window.BorealAuth.user.role!=='executive-director'&&document.querySelector('.order-area.active'))))refresh();});
   window.BorealAuth?.ready.then(user=>{if(['stock','maintenance','dispatch','accounting','admin'].includes(user?.role)){alertStarted=Date.now();refresh();}});
-  setInterval(()=>{if(window.document&&window.BorealAuth?.user&&!window.BorealAuth.expired&&document.visibilityState==='visible'&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||document.querySelector('.order-area.active')))refresh();},30000);
+  setInterval(()=>{if(window.document&&window.BorealAuth?.user&&!window.BorealAuth.expired&&document.visibilityState==='visible'&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||(window.BorealAuth.user.role!=='executive-director'&&document.querySelector('.order-area.active'))))refresh();},30000);
   window.BorealOrderFlow={refresh,setListMode};
 })();

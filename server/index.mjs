@@ -23,6 +23,7 @@ import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
 import {inventoryApi} from './inventory.mjs';
 import {inventoryImportApi} from './inventory-import.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
+import {listFinalization,closeFinalization} from './order-finalization.mjs';
 import {listProfiles,saveProfile,savePreRegistration,deleteProfile,classifyProfile,assignConsultant} from './clients.mjs';
 import {listCoverage} from './coverage.mjs';
 import {deleteImportedConsultant,currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword,userAvatar} from './users.mjs';
@@ -195,7 +196,10 @@ async function api(request,env,url){
   if(url.pathname.startsWith('/api/inventory/imports'))return json(await inventoryImportApi(request,env,url,auth,user));
   if(url.pathname.startsWith('/api/inventory/serial-stock'))return json(await serialApi(request,env,url,auth,user));
   if(url.pathname==='/api/inventory'||url.pathname.startsWith('/api/inventory/')){const result=await inventoryApi(request,env,url,auth,user);return result instanceof Response?result:json(result);}
-  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','accounting','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','accounting','partial_delivery','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status)||order.workflow.deliveries?.length);return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
+  if(url.pathname==='/api/orders/finalization'&&request.method==='GET')return json(await listFinalization(env,auth));
+  const finalizationMatch=url.pathname.match(/^\/api\/orders\/finalization\/([a-f0-9-]{36})$/);
+  if(finalizationMatch&&request.method==='POST')return json(await closeFinalization(request,env,finalizationMatch[1],auth));
+  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','accounting','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','accounting','partial_delivery','dispatch_pending','dispatched','completed','cancelled'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status)||order.workflow.deliveries?.length);return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>order.snapshot.consultant.toLocaleLowerCase('pt-BR')===auth.consultantName.toLocaleLowerCase('pt-BR')):result.orders});}
   const proposalMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/proposal$/);
   if(proposalMatch)return orderProposal(request,env,proposalMatch[1],auth);
   const orderDocumentMatch=url.pathname.match(/^\/api\/orders\/documents\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
