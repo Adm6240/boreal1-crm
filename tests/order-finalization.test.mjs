@@ -27,7 +27,7 @@ test('Executive close requires stock debit, fiscal documents, accounting stock c
   assert.equal((await post(env,'/api/orders/finalization/'+id,{...close,revision:1})).status,403);
   env.sqlite.prepare("UPDATE app_users SET role='executive-director'").run();
   assert.equal((await worker.fetch(request('/api/orders/finalization'),env)).status,200);
-  assert.equal((await worker.fetch(request('/api/orders/workflow'),env)).status,403);
+  assert.equal((await worker.fetch(request('/api/orders/workflow'),env)).status,200);
 });
 
 test('Historical completed order without remessas reads its actual stock movement and shipping NF',async()=>{

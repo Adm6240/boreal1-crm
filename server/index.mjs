@@ -92,10 +92,10 @@ async function api(request,env,url){
   if(url.pathname==='/api/maintenance/activity-import-20261021')return json(await fileImportMaintenance(request,env));
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
   if(url.pathname==='/api/auth/logout' && request.method==='POST')return logout(request,env);
-  const auth=await currentUser(request,env),user=auth.authId;
+  const principal=await currentUser(request,env),auth=principal.role==='executive-director'?{...principal,role:'admin',profileRole:principal.role}:principal,user=auth.authId;
   const ensureForUser=(e,c)=>ensureClient(e,c,auth);
   if(url.pathname==='/api/auth/password' && request.method==='POST')return changePassword(request,env,auth);
-  if(url.pathname==='/api/me' && request.method==='GET')return json({user:auth});
+  if(url.pathname==='/api/me' && request.method==='GET')return json({user:principal});
   const inventoryReset=url.pathname==='/api/inventory/reset'&&request.method==='POST';
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
   if(url.pathname==='/api/crm-reset')return json(await resetApi(request,env,auth));

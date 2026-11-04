@@ -4,13 +4,13 @@ import worker from '../server/index.mjs';
 import {environment,request} from './helpers.mjs';
 const setRole=(env,role)=>env.sqlite.prepare('UPDATE app_users SET role=?').run(role);
 const put=(ceo=8000000,director=7000000)=>request('/api/goals/executive',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({year:2026,ceo,director})});
-test('Only administrators save executive targets; executive roles see both and all commercial targets',async()=>{
+test('Administrators and the executive director save executive targets; CEO has read access',async()=>{
  const env=environment();assert.equal((await worker.fetch(put(),env)).status,200);
  for(const role of ['ceo','executive-director','admin']){
   setRole(env,role);const result=await worker.fetch(request('/api/goals/executive?year=2026'),env);assert.equal(result.status,200);const data=await result.json();assert.equal(data.ceo,8000000);assert.equal(data.director,7000000);
   assert.equal((await worker.fetch(request('/api/goals/config'),env)).status,200);
   assert.equal((await worker.fetch(request('/api/goals/actuals?year=2026'),env)).status,200);
-  if(role!=='admin')assert.equal((await worker.fetch(put(1,2),env)).status,403);
+  if(role==='ceo')assert.equal((await worker.fetch(put(1,2),env)).status,403);
  }
 });
 test('All other roles are denied executive reads and writes without leaking into commercial config',async()=>{
