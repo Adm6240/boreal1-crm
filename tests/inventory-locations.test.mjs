@@ -22,6 +22,19 @@ test('Destination isolates stock, allows the same SKU in both branches, and retr
  items=(await list(env)).items;assert.equal(items.find(i=>i.id==='eq').balance,10);assert.equal(items.find(i=>i.id===a.id).balance,0);
 });
 
+test('Boreal Filial ES has isolated entries, movement filters and serial search',async()=>{
+ const env=environment();await catalog(env);
+ await ok(await post(env,'/entries',entry('eq',7,'Boreal')));
+ await ok(await post(env,'/entries',entry('eq',3,'Boreal Filial ES')));
+ const {items}=await list(env),main=items.find(i=>i.id==='eq'),branch=items.find(i=>i.sku===main.sku&&i.location==='Boreal Filial ES');
+ assert.equal(main.balance,7);assert.equal(branch.balance,3);assert.notEqual(main.id,branch.id);
+ const movements=await ok(await worker.fetch(request('/api/inventory/movements?location='+encodeURIComponent('Boreal Filial ES')),env));
+ assert.ok(movements.movements.length);assert.ok(movements.movements.every(m=>m.location==='Boreal Filial ES'));
+ assert.equal((await worker.fetch(request('/api/inventory/serial-stock/entries?location='+encodeURIComponent('Boreal Filial ES')),env)).status,200);
+ const id=crypto.randomUUID(),created=await worker.fetch(request('/api/client-orders?client=Cliente&state=ES',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,revision:0,company:'Boreal Filial ES',snapshot:{project:'Teste ES',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,items:[{kind:'equipment',description:'Impressora',quantity:1,supplyMode:'single'}],delivery:{}})}),env);
+ assert.equal(created.status,201,await created.clone().text());assert.equal((await created.json()).order.workflow.company,'Boreal Filial ES');
+});
+
 test('Kit and serial entries route all components to Aurora and preserve Boreal balances',async()=>{
  const env=environment();await catalog(env);
  await ok(await post(env,'/kits',{id:'kit',name:'Kit teste',components:[{itemId:'eq',quantity:1},{itemId:'bat',quantity:1}]}));
@@ -42,6 +55,8 @@ test('Dashboard switches branches, shows zero stock for the other branch, and en
   w.eval(fs.readFileSync('public/assets/kit-composition.js','utf8'));w.eval(fs.readFileSync('public/assets/inventory-dashboard.js','utf8'));w.eval(fs.readFileSync('public/assets/inventory.js','utf8'));await w.BorealInventory.refresh();
   w.document.querySelector('[data-inv-tab="dashboard"]').click();assert.equal(w.document.querySelector('[data-stock-category="equipment"] strong').textContent,'7');
   const select=w.document.getElementById('inventoryLocation');select.value='Aurora';select.dispatchEvent(new w.Event('change'));assert.equal(w.document.querySelector('[data-stock-category="equipment"] strong').textContent,'0');
+  w.document.getElementById('inventoryLocation').value='Boreal Filial ES';w.document.getElementById('inventoryLocation').dispatchEvent(new w.Event('change'));assert.equal(w.document.querySelector('[data-stock-category="equipment"] strong').textContent,'0');assert.match(w.document.querySelector('.inv-dashboard-selection').textContent,/Boreal Filial ES/);
   w.document.querySelector('[data-inv-tab="entry"]').click();for(const id of ['inventoryEntry','inventoryKitEntry']){const field=w.document.getElementById(id).elements.location;assert.equal(field.required,true);assert.equal(field.value,'');}
+  assert.ok([...w.document.getElementById('inventoryEntry').elements.location.options].some(o=>o.value==='Boreal Filial ES'));
  }finally{w.close();}
 });

@@ -1,7 +1,7 @@
 import {UserError} from './email.mjs';
 
 export function stockLocation(value='Boreal') {
- if(!['Boreal','Aurora'].includes(value))throw new UserError('Selecione o estoque Boreal ou Filial Aurora.');
+ if(!['Boreal','Aurora','Boreal Filial ES'].includes(value))throw new UserError('Selecione o estoque Boreal, Filial Aurora ou Boreal Filial ES.');
  return value;
 }
 

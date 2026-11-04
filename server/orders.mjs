@@ -98,7 +98,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do pedido inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do pedido são inválidos.');}
   if(!object(body)||!uuid.test(body.id))throw new UserError('Reabra o pedido e tente novamente.');
-  if(body.company!==undefined&&!['Boreal','Aurora'].includes(body.company))throw new UserError('Selecione Boreal ou Aurora.');
+  if(body.company!==undefined&&!['Boreal','Aurora','Boreal Filial ES'].includes(body.company))throw new UserError('Selecione a empresa do pedido.');
   const previous=await env.DB.prepare('SELECT payload FROM client_orders WHERE id=? AND client_id IN (SELECT id FROM history_clients WHERE legacy_key=?)').bind(body.id,context.key).first();
   const payload=validate(body,context,previous?JSON.parse(previous.payload).items:[]);
   if(actor?.role==='commercial')payload.snapshot.consultant=actor.consultantName;

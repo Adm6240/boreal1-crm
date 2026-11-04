@@ -17,7 +17,7 @@ const archive=`SELECT l.id,l.item_id,COALESCE(json_extract(l.payload,'$.entry'),
  FROM inventory_import_lines l JOIN inventory_import_batches b ON b.id=l.batch_id LEFT JOIN inventory_movement_notes n ON n.movement_id=l.id WHERE l.status='accepted' AND l.item_id IS NOT NULL`;
 
 export async function listInventoryMovements(env,url,validateDate){
- const params=[],where=[];if(url.searchParams.get('includeDeleted')!=='1')where.push("COALESCE(json_extract(context,'$.deleted'),0)=0");const location=url.searchParams.get('location');if(location){if(!['Boreal','Aurora'].includes(location))throw new UserError('Unidade inválida.');where.push('location=?');params.push(location);}
+ const params=[],where=[];if(url.searchParams.get('includeDeleted')!=='1')where.push("COALESCE(json_extract(context,'$.deleted'),0)=0");const location=url.searchParams.get('location');if(location){if(!['Boreal','Aurora','Boreal Filial ES'].includes(location))throw new UserError('Unidade inválida.');where.push('location=?');params.push(location);}
  const bounded=(v,max=200)=>{if(v.length>max)throw new UserError('Filtro muito longo.');return v.trim();};
  const q=bounded(url.searchParams.get('q')||''),number=bounded(url.searchParams.get('number')||'',80),condition=url.searchParams.get('condition')||'',itemId=bounded(url.searchParams.get('itemId')||'',200),direction=url.searchParams.get('direction')||'';
  if(condition&&!['new','used','refurbished','unknown'].includes(condition))throw new UserError('Condição de estoque inválida.');
