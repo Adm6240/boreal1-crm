@@ -30,16 +30,16 @@
             <dl id="orderAutoFields" class="order-auto"></dl>
             <label class="order-label">Software <span class="order-auto-label">Automático</span><input id="orderSoftware" readonly aria-describedby="orderSoftwareHelp"></label><p id="orderSoftwareHelp" class="order-help"></p>
           </section>
-          <fieldset class="order-section"><legend>Endereço de entrega</legend><div class="order-address-grid">
-            <label class="order-label order-wide">Destinatário<input name="recipient" maxlength="180" required autocomplete="shipping organization"></label>
-            <label class="order-label">CEP<input name="postalCode" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000" required autocomplete="shipping postal-code" title="Informe os 8 dígitos do CEP."></label>
+          <fieldset class="order-section"><legend>Endereço de entrega <span class="order-optional">Pode informar depois</span></legend><p class="order-help">O pedido pode seguir até a Expedição sem endereço. O preenchimento completo será obrigatório antes do despacho.</p><div class="order-address-grid">
+            <label class="order-label order-wide">Destinatário<input name="recipient" maxlength="180" autocomplete="shipping organization"></label>
+            <label class="order-label">CEP<input name="postalCode" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000" autocomplete="shipping postal-code" title="Informe os 8 dígitos do CEP."></label>
             <p id="orderCepStatus" class="cep-status" role="status" aria-live="polite"></p>
-            <label class="order-label order-street">Logradouro<input name="street" maxlength="200" required autocomplete="shipping address-line1" placeholder="Rua, avenida…"></label>
-            <label class="order-label">Número<input name="number" maxlength="30" required placeholder="Número ou S/N"></label>
+            <label class="order-label order-street">Logradouro<input name="street" maxlength="200" autocomplete="shipping address-line1" placeholder="Rua, avenida…"></label>
+            <label class="order-label">Número<input name="number" maxlength="30" placeholder="Número ou S/N"></label>
             <label class="order-label order-half">Complemento <span class="order-optional">Opcional</span><input name="complement" maxlength="160" autocomplete="shipping address-line2"></label>
-            <label class="order-label order-half">Bairro<input name="district" maxlength="120" required></label>
-            <label class="order-label order-city">Município<input name="city" maxlength="120" required autocomplete="shipping address-level2"></label>
-            <label class="order-label">UF<select name="state" required autocomplete="shipping address-level1"><option value="">Selecione</option>${states.map(uf=>`<option>${uf}</option>`).join('')}</select></label>
+            <label class="order-label order-half">Bairro<input name="district" maxlength="120"></label>
+            <label class="order-label order-city">Município<input name="city" maxlength="120" autocomplete="shipping address-level2"></label>
+            <label class="order-label">UF<select name="state" autocomplete="shipping address-level1"><option value="">Selecione</option>${states.map(uf=>`<option>${uf}</option>`).join('')}</select></label>
           </div></fieldset>
           <section class="order-section"><div class="order-section-head"><h3>Equipamentos</h3><button type="button" class="order-add" id="orderAddEquipment">＋ Adicionar equipamento</button></div><p class="order-help">Defina o fornecimento de cada modelo. Para kit completo, informe os acessórios incluídos na seção Acessórios.</p><div id="orderEquipmentList"></div></section>
           <section class="order-section"><div class="order-section-head"><h3>Acessórios <span class="order-optional">Opcional</span></h3><button type="button" class="order-add" id="orderAddAccessory">＋ Adicionar acessório</button></div><p class="order-help" id="orderNoAccessories">Nenhum acessório adicionado.</p><div id="orderAccessoryList"></div></section>

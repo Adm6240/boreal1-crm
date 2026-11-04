@@ -16,6 +16,17 @@ function text(value,label,max=200,required=false){
   value=value.trim();if(required && !value)throw new UserError(`Preencha ${label.toLocaleLowerCase('pt-BR')}.`);return value;
 }
 function object(value){return value && typeof value==='object' && !Array.isArray(value);}
+export function normalizeDelivery(value,{required=false}={}){
+  if(!object(value)){if(required)throw new UserError('Informe o endereço completo de entrega antes de despachar o pedido.');throw new UserError('Preencha os dados do pedido.');}
+  const delivery={recipient:text(value.recipient,'Destinatário',180),postalCode:text(value.postalCode,'CEP',9).replace(/-/g,''),street:text(value.street,'Logradouro',200),number:text(value.number,'Número',30),complement:text(value.complement,'Complemento',160),district:text(value.district,'Bairro',120),city:text(value.city,'Município',120),state:text(value.state,'UF de entrega',2).toUpperCase()};
+  const fields=['recipient','postalCode','street','number','district','city','state'];
+  const started=fields.some(field=>delivery[field]);
+  if(!started){if(required)throw new UserError('Informe o endereço completo de entrega antes de despachar o pedido.');return delivery;}
+  if(fields.some(field=>!delivery[field]))throw new UserError('Complete o endereço de entrega antes de salvar.');
+  if(!/^\d{8}$/.test(delivery.postalCode))throw new UserError('Informe um CEP com 8 dígitos.');
+  if(!states.has(delivery.state))throw new UserError('Selecione a UF de entrega.');
+  return delivery;
+}
 function validate(body,client,previousItems=[]){
   if(!object(body) || !uuid.test(body.id) || !Number.isSafeInteger(body.revision) || body.revision<0)throw new UserError('Reabra o pedido e tente novamente.');
   if(!object(body.snapshot) || !object(body.delivery) || !Array.isArray(body.items))throw new UserError('Preencha os dados do pedido.');
@@ -30,9 +41,7 @@ function validate(body,client,previousItems=[]){
   if(body.rental!=null){if(!isRental||!object(body.rental)||!Number.isSafeInteger(body.rental.months)||body.rental.months<1||body.rental.months>1200||typeof body.rental.monthlyValue!=='number'||!Number.isFinite(body.rental.monthlyValue)||body.rental.monthlyValue<0||body.rental.monthlyValue>1e12||Math.abs(body.rental.monthlyValue*100-Math.round(body.rental.monthlyValue*100))>1e-6)throw new UserError('Confira o prazo e o valor mensal da locação.');rental={months:body.rental.months,monthlyValue:body.rental.monthlyValue};}
   const contractMonths=body.contractMonths;if(contractMonths!==undefined&&(movement!=='Empréstimo'||!Number.isSafeInteger(contractMonths)||contractMonths<1||contractMonths>1200))throw new UserError('Informe o prazo do empréstimo de 1 a 1.200 meses.');
   const warrantyMonths=body.warrantyMonths;if(warrantyMonths!=null&&(!Number.isSafeInteger(warrantyMonths)||warrantyMonths<0||warrantyMonths>120))throw new UserError('Informe a garantia em meses, de 0 a 120.');
-  const delivery={recipient:text(d.recipient,'Destinatário',180,true),postalCode:text(d.postalCode,'CEP',9,true).replace(/-/g,''),street:text(d.street,'Logradouro',200,true),number:text(d.number,'Número',30,true),complement:text(d.complement,'Complemento',160),district:text(d.district,'Bairro',120,true),city:text(d.city,'Município',120,true),state:text(d.state,'UF de entrega',2,true).toUpperCase()};
-  if(!/^\d{8}$/.test(delivery.postalCode))throw new UserError('Informe um CEP com 8 dígitos.');
-  if(!states.has(delivery.state))throw new UserError('Selecione a UF de entrega.');
+  const delivery=normalizeDelivery(d);
   if(!body.items.length || body.items.length>50)throw new UserError('Informe de 1 a 50 itens no pedido.');
   const items=body.items.map((item,index)=>{
     if(!object(item) || !['equipment','accessory'].includes(item.kind))throw new UserError('Tipo de item inválido.');

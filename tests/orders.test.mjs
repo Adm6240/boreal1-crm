@@ -38,18 +38,19 @@ test('Coverage counts dispatched equipment by delivery city once, including comp
   await save(env,second);env.sqlite.prepare("UPDATE client_orders SET status = 'dispatched' WHERE id = ?").run(second.id);
   assert.deepEqual(await coverage(),[{state:'MG',city:'Belo Horizonte',brand:'Bixolon',category:'Impressora móvel',quantity:150},{state:'MG',city:'Uberlândia',brand:'Zebra',category:'Coletor de dados',quantity:7}]);
 });
-test('Order validation rejects invalid quantities, missing delivery, forged status and unauthorized requests',async()=>{
+test('Order validation allows an empty delivery address, but rejects a partial one, forged status and unauthorized requests',async()=>{
   const env=environment(),body=payload();
   assert.equal((await worker.fetch(new Request('https://boreal.test'+path),env)).status,401);
   const foreign=request(path,{method:'POST',headers:{'Content-Type':'application/json',origin:'https://untrusted.invalid'},body:JSON.stringify(body)});assert.equal((await worker.fetch(foreign,env)).status,403);
   for(const quantity of [0,-1,1.5,100001,'2'])assert.equal((await save(env,{...body,items:[{...body.items[0],quantity}]})).status,400);
-  assert.equal((await save(env,{...body,delivery:{...body.delivery,street:''}})).status,400);
+  assert.equal((await save(env,{...body,delivery:{recipient:'',postalCode:'',street:'',number:'',complement:'',district:'',city:'',state:''}})).status,201);
+  assert.equal((await save(env,{...body,id:crypto.randomUUID(),delivery:{...body.delivery,street:''}})).status,400);
   assert.equal((await save(env,{...body,delivery:{...body.delivery,postalCode:'123'}})).status,400);
   assert.equal((await save(env,{...body,items:[]})).status,400);
   for(const movement of ['', 'Troca', 'CL300'])assert.equal((await save(env,{...body,movement})).status,400);
   for(const orderValue of [null,'12000',-1,1.234,1e13])assert.equal((await save(env,{...body,orderValue})).status,400);
-  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM history_clients').get().n,0);
-  const forged=await save(env,{...body,status:'sent_to_departments',authorId:'forged'});assert.equal((await forged.json()).order.status,'awaiting_setup');
+  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM history_clients').get().n,1);
+  const forged=await save(env,{...body,id:crypto.randomUUID(),status:'sent_to_departments',authorId:'forged'});assert.equal((await forged.json()).order.status,'awaiting_setup');
   assert.equal((await worker.fetch(request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:' '.repeat(70000)}),env)).status,413);
 });
 test('All movement types are accepted and free movements may have a zero order value',async()=>{
@@ -88,7 +89,7 @@ test('Goal actuals include generated paid orders once, grouped by consultant and
 });
 test('A generated order moves through Stock, Maintenance, Accounting and Dispatch with shared history',async()=>{
  const env=environment(),body=payload();await save(env,body);let revision=1;
- const move=async(data,expected=200)=>{const r=await worker.fetch(request(`/api/orders/workflow/${body.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,...data})}),env);assert.equal(r.status,expected,await r.clone().text());if(r.ok)revision=(await r.clone().json()).order.revision;return r;};
+ const move=async(data,expected=200)=>{const r=await worker.fetch(request(`/api/orders/workflow/${body.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,...data,...(data.action==='dispatch'&&data.delivery===undefined?{delivery:body.delivery}:{})})}),env);assert.equal(r.status,expected,await r.clone().text());if(r.ok)revision=(await r.clone().json()).order.revision;return r;};
  env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,balance,minimum,created_at) VALUES ('fixture-stock','FIXTURE','Modelo A','equipment',0,0,'2026-01-01')").run();
  env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('initial','fixture-stock',10,'2026-01-01','entry',NULL,'{}','',1,'fixture','2026-01-01')").run();
  await move({module:'stock',action:'stock_intake',orderRef:'PED 100/2026',available:false,warrantyMonths:36,saleAt:'2026-09-24'});
@@ -102,6 +103,7 @@ test('A generated order moves through Stock, Maintenance, Accounting and Dispatc
  await move({...base,carrierName:''},400);await move(base);
  await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-09-25'},400);
  const prepared=await move({...base,serialChecked:true});assert.equal((await prepared.json()).order.workflow.shipping.invoiceNumber,'NF-1234');
+ await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-09-25',delivery:null},400);
  await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-09-25'});
  await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-24'},400);
  const completed=await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-28'}),{order}=await completed.json();

@@ -9,7 +9,7 @@ async function setup(movement='Venda'){
  const response=await post(env,'/api/client-orders?client=Cliente&state=MG',payload);assert.equal(response.status,201,await response.clone().text());
  for(const [item,kind] of [['printer','equipment'],['cable','accessory']]){env.sqlite.prepare('INSERT INTO inventory_items (id,sku,name,kind,created_at) VALUES (?,?,?,?,?)').run(item,item,item,kind,'2026-10-01');env.sqlite.prepare("INSERT INTO inventory_movements VALUES (?,?,4,'2026-10-01','entry',NULL,'{}','',1,'fixture','2026-10-01')").run('initial-'+item,item);}
  let order=(await response.json()).order;
- const move=async(body,expected=200)=>{const r=await post(env,'/api/orders/workflow/'+id,{revision:order.revision,...body});assert.equal(r.status,expected,await r.clone().text());if(r.ok)order=(await r.json()).order;return r;};
+ const move=async(body,expected=200)=>{const r=await post(env,'/api/orders/workflow/'+id,{revision:order.revision,...body,...(body.action==='dispatch'&&!body.delivery?{delivery:payload.delivery}:{})});assert.equal(r.status,expected,await r.clone().text());if(r.ok)order=(await r.json()).order;return r;};
  return {env,id,payload,move,get order(){return order;}};
 }
 test('Two physical shipments keep pending billing visible, debit only each shipment, and close only after the full balance arrives',async()=>{

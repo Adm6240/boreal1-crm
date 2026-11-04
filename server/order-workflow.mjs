@@ -4,7 +4,7 @@ import {reservationGuard,sameReservedLines} from './inventory-reservations.mjs';
 import {cancelOrder} from './order-cancellation.mjs';
 import {validateSerialDispatch,serialDispatchStatements} from './inventory-serials.mjs';
 import {UserError,limitedBody} from './email.mjs';
-import {orderData} from './orders.mjs';
+import {orderData,normalizeDelivery} from './orders.mjs';
 import {normalizeSerial, validateSerials, equipmentStatements} from './maintenance.mjs';
 import {validateStockLines,stockDispatchStatements} from './inventory.mjs';
 import {setProjectStage} from './project-stages.mjs';
@@ -145,6 +145,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     validateSerials(workflow.shipping.equipmentSerials,shipmentItems(payload,workflow));
     if(workflow.flowVersion===2&&!(workflow.billings||[]).some(b=>b.batch===(workflow.deliveries||[]).length+1))throw new UserError('Aguarde a liberação do Contábil.',409);
     if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
+    payload.delivery=normalizeDelivery(body.delivery,{required:true});
     workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines);await validateKitOutbound(env,shipmentItems(payload,workflow),workflow.shipping.stockLines);
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,workflow.shipping.stockLines))throw new UserError('Os itens não correspondem à reserva deste pedido.',409);
     serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
@@ -164,7 +165,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   let status=statusOverride||(typeof step.to==='function'?step.to(body):(step.to||row.status));if(status==='maintenance'&&!shipmentItems(payload,workflow).some(item=>item.kind==='equipment'&&item.quantity>0)){status='accounting';workflow.flowVersion=2;}workflow.mutationKey=crypto.randomUUID();
   workflow.events=[...(workflow.events||[]),{action:body.action,label:body.action==='accounting_save'?(body.pendingBilling?'Liberado à Expedição · PENDENTE FATURAMENTO':'Faturamento concluído no Contábil'):status==='partial_delivery'?'Entrega parcial confirmada · saldo de mercadoria pendente':status==='accounting'&&step.module==='stock'?'Mercadoria disponível; enviado ao Contábil':step.label,status,at:now,by:user,...details}];
   let updated;
-  try{const update=env.DB.prepare('UPDATE client_orders SET status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
+  try{const update=env.DB.prepare('UPDATE client_orders SET payload = ?, status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(JSON.stringify(payload),status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
     if(body.action==='dispatch'){const results=await env.DB.batch([...reservationGuard(env,workflow.shipping.stockLines,row.id),update,...serialDispatchStatements(env,row,workflow,serialPlan,now),...stockDispatchStatements(env,row,workflow,now),...equipmentStatements(env,row,workflow,now)]);updated=results[workflow.shipping.stockLines.length].results?.[0];}else if(reserveLines){const results=await env.DB.batch([...reservationGuard(env,reserveLines,row.id),update]);updated=results[reserveLines.length].results?.[0];}else updated=await update.first();}
   catch(error){if(uploaded.length)await env.BUCKET.delete(uploaded);if(/stock_reservation_conflict|malformed JSON/.test(String(error)))throw new UserError('Saldo disponível insuficiente: parte dos itens já está reservada. Atualize o estoque e confira as quantidades.',409);if(/serial_revision|serial_balance|idx_serial_kit_slot|idx_serial_shortage/.test(String(error)))throw new UserError('O estoque por seriais mudou. Atualize a separação antes de despachar.',409);if(String(error).includes('inventory_nonnegative'))throw new UserError('Saldo insuficiente para o despacho. Revise os itens ou registre a entrada da mercadoria.',409);if(String(error).includes('UNIQUE'))throw new UserError('Este número já pertence a outro pedido.',409);throw error;}
   if(!updated){if(uploaded.length)await env.BUCKET.delete(uploaded);throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);}
