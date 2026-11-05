@@ -31,7 +31,7 @@ export async function movementEdit(request,env,id,actor,{deleting=false}={}){
  if(tracked&&difference){
   if(serials.length!==Math.abs(difference)||serials.length>1000)throw new UserError('Informe exatamente um serial para cada unidade acrescentada ou retirada (até 1.000 por correção).');
   for(const serial of serials){
-   let unit=await env.DB.prepare('SELECT * FROM inventory_serial_units WHERE item_id=? AND serial_key=?').bind(row.item_id,norm(serial)).first();
+   let unit=await env.DB.prepare("SELECT * FROM inventory_serial_units WHERE item_id=? AND serial_key=? ORDER BY CASE WHEN status <> 'voided' THEN 0 WHEN receipt_id=? THEN 1 ELSE 2 END LIMIT 1").bind(row.item_id,norm(serial),receipt?.id||'').first();
    if(row.kind==='entry'&&difference>0){
     if(!receipt)throw new UserError('Registre os novos seriais pela entrada de mercadoria com seriais.',409);
     if(unit){if(unit.status!=='voided'||unit.receipt_id!==receipt.id)throw new UserError('Este serial já está cadastrado: '+serial,409);serialStatements.push(env.DB.prepare("UPDATE inventory_serial_units SET status='available',revision=revision+1 WHERE id=?").bind(unit.id));}

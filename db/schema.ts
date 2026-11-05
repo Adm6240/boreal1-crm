@@ -14,7 +14,7 @@ export const serialReceipts = sqliteTable('inventory_serial_receipts', {
 export const serialUnits = sqliteTable('inventory_serial_units', {
  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>inventoryItems.id),kind:text('kind').notNull(),serial:text('serial').notNull(),serialKey:text('serial_key').notNull(),seal:text('seal'),sealKey:text('seal_key'),
  parentId:text('parent_id'),originId:text('origin_id'),status:text('status').notNull().default('available'),revision:integer('revision').notNull().default(1),receiptId:text('receipt_id').notNull().references(()=>serialReceipts.id),payload:text('payload').notNull(),orderId:text('order_id').references(()=>clientOrders.id),createdAt:text('created_at').notNull(),
-},t=>[uniqueIndex('idx_serial_identity').on(t.kind,t.serialKey),uniqueIndex('idx_serial_seal').on(t.sealKey),index('idx_serial_item').on(t.itemId,t.status),index('idx_serial_parent').on(t.parentId)]);
+},t=>[uniqueIndex('idx_serial_identity').on(t.kind,t.serialKey).where(sql`${t.status} <> 'voided'`),uniqueIndex('idx_serial_seal').on(t.sealKey).where(sql`${t.status} <> 'voided'`),index('idx_serial_item').on(t.itemId,t.status),index('idx_serial_parent').on(t.parentId)]);
 export const serialEvents = sqliteTable('inventory_serial_events', {
  id:text('id').primaryKey(),unitId:text('unit_id').notNull().references(()=>serialUnits.id),action:text('action').notNull(),expectedRevision:integer('expected_revision'),orderId:text('order_id').references(()=>clientOrders.id),payload:text('payload').notNull(),authorId:text('author_id').notNull(),createdAt:text('created_at').notNull(),
 },t=>[index('idx_serial_event_unit').on(t.unitId,t.createdAt)]);
