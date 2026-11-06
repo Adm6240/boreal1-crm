@@ -16,6 +16,7 @@ const steps={
   maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Manutenção iniciada'},
   maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'accounting',label:'Configuração concluída; enviado ao Contábil'},
   accounting_save:{module:'accounting',from:null,to:null,label:'Contábil atualizou o faturamento'},
+  accounting_stock:{module:'accounting',from:null,to:null,label:'Contábil atualizou a baixa no estoque contábil'},
   stock_next_delivery:{module:'stock',from:'partial_delivery',to:'maintenance',label:'Nova remessa encaminhada para configuração'},
   dispatch_prepare:{module:'dispatch',from:'dispatch_pending',to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
   dispatch_save:{module:'dispatch',from:'dispatch_preparing',to:'dispatch_preparing',label:'Dados da expedição salvos'},
@@ -100,6 +101,10 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(!body.pendingBilling&&(!invoiceNumber||!body.invoiceFile&&!existing?.invoiceFile))throw new UserError('Informe a nota fiscal e anexe o documento.');
     if(!body.pendingBilling&&/CL100|CL200/.test(payload.movement)&&(!contractNumber||!body.contractFile&&!existing?.contractFile))throw new UserError('Informe e anexe o contrato da locação CL100 ou CL200.');
     if(body.pendingBilling&&(invoiceNumber||contractNumber||body.invoiceFile||body.contractFile))throw new UserError('Um pedido pendente de faturamento deve ser liberado sem nota e sem contrato.');
+    if(body.accountingStockConfirmed!==undefined&&typeof body.accountingStockConfirmed!=='boolean')throw new UserError('Informe a situação da baixa contábil.');
+    const previousStock=(workflow.accountingStockByBatch||[]).find(x=>x.batch===batch);
+    const accountingStock=body.accountingStockConfirmed===undefined?previousStock:body.accountingStockConfirmed?{batch,confirmed:true,date:date(body.accountingStockDate,'data da baixa contábil'),by:user,at:now}:{batch,confirmed:false,date:null,by:user,at:now};
+    if(accountingStock)workflow.accountingStockByBatch=[...(workflow.accountingStockByBatch||[]).filter(x=>x.batch!==batch),accountingStock];
     let invoiceFile=existing?.invoiceFile||null,contractFile=existing?.contractFile||null;
     try{if(body.invoiceFile){invoiceFile=await accountingDocument(env,id,body.invoiceFile,'invoice');uploaded.push(invoiceFile.key);}if(body.contractFile){contractFile=await accountingDocument(env,id,body.contractFile,'contract');uploaded.push(contractFile.key);}}catch(error){if(uploaded.length)await env.BUCKET.delete(uploaded);throw error;}
     const billing={batch,status:body.pendingBilling?'pending':'completed',invoiceNumber:body.pendingBilling?null:invoiceNumber,contractNumber:body.pendingBilling?null:contractNumber,invoiceFile:body.pendingBilling?null:invoiceFile,contractFile:body.pendingBilling?null:contractFile,notes,at:now,by:user};
@@ -107,6 +112,12 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(!body.pendingBilling){if(workflow.shipping?.billingBatch===batch){workflow.shipping.documentType='invoice';workflow.shipping.invoiceNumber=invoiceNumber;}for(const delivery of workflow.deliveries||[])if(delivery.number===batch&&delivery.shipping){delivery.shipping.documentType='invoice';delivery.shipping.invoiceNumber=invoiceNumber;}}
     statusOverride=row.status==='accounting'?'dispatch_pending':row.status;
     details={billingBatch:batch,pendingBilling:body.pendingBilling};
+  }
+  if(body.action==='accounting_stock'){
+    const batch=body.billingBatch;if(!Number.isSafeInteger(batch)||!((workflow.billings||[]).some(b=>b.batch===batch)||(workflow.deliveries||[]).some(d=>d.number===batch)||batch===1&&row.status==='completed'&&workflow.shipping))throw new UserError('Remessa não encontrada.',409);
+    if(typeof body.accountingStockConfirmed!=='boolean')throw new UserError('Informe a situação da baixa contábil.');
+    const accountingStock={batch,confirmed:body.accountingStockConfirmed,date:body.accountingStockConfirmed?date(body.accountingStockDate,'data da baixa contábil'):null,by:user,at:now};
+    workflow.accountingStockByBatch=[...(workflow.accountingStockByBatch||[]).filter(x=>x.batch!==batch),accountingStock];details={billingBatch:batch,accountingStockConfirmed:accountingStock.confirmed,accountingStockDate:accountingStock.date};
   }
   if(body.action==='dispatch_save'){
     const billing=(workflow.billings||[]).find(b=>b.batch===(workflow.deliveries||[]).length+1);

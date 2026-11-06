@@ -72,3 +72,11 @@ test('Accounting can operate its own queue while Stock and Dispatch cannot submi
  env.sqlite.prepare("UPDATE app_users SET role='accounting'").run();assert.equal((await worker.fetch(request('/api/orders/workflow'),env)).status,200);
  await move({module:'stock',action:'stock_complete',receivedAt:'2026-10-30'},403);await move({module:'accounting',action:'accounting_save',pendingBilling:true});assert.equal(s.order.status,'dispatch_pending');
 });
+
+test('Accounting records a pending or completed stock write-off by shipment, and can regularize it after release',async()=>{
+ const s=await setup(),{env,id,move}=s;env.sqlite.prepare("UPDATE client_orders SET status='accounting' WHERE id=?").run(id);
+ await move({module:'accounting',action:'accounting_save',pendingBilling:true,accountingStockConfirmed:true,accountingStockDate:'2026-02-30'},400);
+ await move({module:'accounting',action:'accounting_save',pendingBilling:true,accountingStockConfirmed:false});assert.equal(s.order.status,'dispatch_pending');assert.equal(s.order.workflow.accountingStockByBatch[0].confirmed,false);
+ env.sqlite.prepare("UPDATE app_users SET role='stock'").run();await move({module:'accounting',action:'accounting_stock',billingBatch:1,accountingStockConfirmed:true,accountingStockDate:'2026-11-05'},403);
+ env.sqlite.prepare("UPDATE app_users SET role='accounting'").run();await move({module:'accounting',action:'accounting_stock',billingBatch:1,accountingStockConfirmed:true,accountingStockDate:'2026-11-05'});assert.equal(s.order.status,'dispatch_pending');assert.equal(s.order.workflow.accountingStockByBatch[0].date,'2026-11-05');assert.equal(s.order.workflow.billings[0].status,'pending');
+});

@@ -42,12 +42,12 @@ export async function closeFinalization(request,env,id,actor){
   const report=await evidence(env,row),review=report.order.workflow.executiveReview;
   if(review?.closedAt)throw new UserError('Este pedido já foi fechado pela conferência executiva.',409);
   if(!report.ready)throw new UserError('Ainda há baixa de estoque operacional ou documento fiscal/contrato pendente.',409);
-  if(body.confirmed!==true||body.accountingStockConfirmed!==true||!validDate(body.accountingStockDate))throw new UserError('Confirme a baixa no estoque contábil e informe a data da conferência.');
+  if(body.confirmed!==true)throw new UserError('Confirme a conferência do pedido.');
   const signedContracts=body.signedContracts||[];
   if(!Array.isArray(signedContracts)||signedContracts.length!==(report.rental?report.deliveries.length:0)||signedContracts.some((entry,i)=>entry?.batch!==report.deliveries[i].number||entry?.number!==report.deliveries[i].contractNumber||!validDate(entry.signedAt)))throw new UserError('Confirme a assinatura e a data de cada contrato de locação.');
   const notes=typeof body.notes==='string'?body.notes.trim():'';if(notes.length>2000)throw new UserError('As observações podem ter até 2.000 caracteres.');
   const now=new Date().toISOString(),workflow=report.order.workflow;
-  workflow.executiveReview={closedAt:now,by:actor.name||actor.email||actor.id,accountingStock:{confirmed:true,date:body.accountingStockDate},signedContracts,notes};
+  workflow.executiveReview={closedAt:now,by:actor.name||actor.email||actor.id,signedContracts,notes};
   workflow.events=[...(workflow.events||[]),{action:'executive_close',label:'Conferência executiva concluída; pedido fechado',status:'completed',at:now,by:actor.authId||actor.id}];
   const updated=await env.DB.prepare("UPDATE client_orders SET workflow=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=? AND status='completed' RETURNING *").bind(JSON.stringify(workflow),actor.authId||actor.id,now,id,row.revision).first();
   if(!updated)throw new UserError('O pedido mudou. Atualize a conferência antes de fechar.',409);
