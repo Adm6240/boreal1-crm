@@ -1,5 +1,6 @@
 import {UserError,digest,limitedBody} from './email.mjs';
 import {salesNameKey} from './sales-history.mjs';
+import {listGoalActuals} from './orders.mjs';
 
 const expectedYear=2026;
 const owners={Danielle:'executive-director',Rodrigo:'ceo'};
@@ -20,6 +21,11 @@ export async function directorateValuesMaintenance(request,env){
  const linked=Object.fromEntries(Object.entries(owners).map(([name,role])=>[name,snapshot.users.filter(row=>row.role===role&&salesNameKey(row.consultant_name)===salesNameKey(name)).length]));
  const overlap=snapshot.users.some(row=>Object.keys(owners).some(name=>salesNameKey(row.consultant_name)===salesNameKey(name)&&row.role!==owners[name]));
  if(body?.action==='preview')return {linked,overlap,users:snapshot.users,existing:snapshot.rows};
+ if(body?.action==='auditOrders'){
+  const orders=(await env.DB.prepare("SELECT o.id,o.order_ref,o.created_at,o.status,o.payload,json_extract(p.payload,'$.legalName') AS client FROM client_orders o LEFT JOIN client_profiles p ON p.id=o.client_id WHERE o.created_at >= '2025-12-31' AND o.created_at < '2027-01-02' AND o.status!='cancelled'").all()).results||[];
+  const matched=orders.flatMap(row=>{let payload;try{payload=JSON.parse(row.payload);}catch{return [];}const owner=Object.keys(owners).find(name=>salesNameKey(name)===salesNameKey(payload?.snapshot?.consultant));if(!owner)return [];return [{id:row.id,ref:row.order_ref,client:row.client||payload.snapshot?.client||'',owner,createdAt:row.created_at,status:row.status,movement:payload.movement,value:payload.orderValue}];});
+  return {orders:matched,actuals:await listGoalActuals(env,2026,Object.keys(owners))};
+ }
  if(body?.action!=='apply')throw new UserError('Ação inválida.');
  if(Object.values(linked).some(n=>n!==1)||overlap)throw new UserError('Vínculo da Diretoria divergente; confira os usuários antes de importar.',409);
  if(body.year!==expectedYear||!Array.isArray(body.records)||body.records.length!==13||!Array.isArray(body.expected)||body.expected.length!==snapshot.rows.length)throw new UserError('Valores inválidos.');

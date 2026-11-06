@@ -38,3 +38,18 @@ test('Executive actuals count their linked sales and general revenue deduplicate
  assert.equal(result.monthly.CEO[0],100);assert.equal(result.monthly['Diretora executiva'][0],300);assert.equal(result.executiveMonthly[0],400);assert.equal(result.generalMonthly[0],600);assert.deepEqual(result.linked,{ceo:true,director:true});
  const commercial=await (await worker.fetch(request('/api/goals/actuals?year=2026'),env)).json();assert.equal(commercial.companyMonthly[0],300);assert.equal(commercial.monthly['Diretora Teste'],undefined);
 });
+
+test('Directorate base adds Workstation orders excluded from the imported monthly values',async()=>{
+ const env=environment();
+ for(const [id,role,name] of [['d','executive-director','Danielle'],['r','ceo','Rodrigo']])env.sqlite.prepare('INSERT INTO app_users (id,email,name,role,consultant_name,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?,?)').run(id,id+'@example.test',name,role,name,'fixture','2026','2026');
+ env.sqlite.prepare('INSERT INTO history_clients (id,legacy_key,name,state,route_token,created_at) VALUES (?,?,?,?,?,?)').run('c','MG|client','Cliente','MG','route','2026-01-01');
+ const history=env.sqlite.prepare('INSERT INTO sales_history VALUES (2026,?,?,?,?,?,?,?)');
+ for(const [name,month,cents] of [['Danielle',5,10000],['Rodrigo',6,30000]])history.run(name.toLowerCase(),name,month,cents,'Markdown colado.md · 2026-11-06','fixture','2026-11-06');
+ const order=env.sqlite.prepare("INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at) VALUES (?,?,?,?,'generated',1,?,?,?,?)");
+ for(const [client,name,month,value] of [['Sanesi','Danielle','05',10],['Remo','Danielle','05',20],['Prolagos','Rodrigo','06',30],['Holos','Rodrigo','06',40]]){
+  const date=`2026-${month}-15T12:00:00Z`;order.run(client,'c',client,JSON.stringify({movement:'Venda',orderValue:value,snapshot:{consultant:name,client}}),'fixture','fixture',date,date);
+ }
+ const result=await (await worker.fetch(request('/api/goals/executive?year=2026'),env)).json();
+ assert.equal(result.monthly['Diretora executiva'][4],130);assert.equal(result.monthly.CEO[5],370);
+ assert.equal(result.executiveMonthly[4],130);assert.equal(result.executiveMonthly[5],370);assert.equal(result.orderCount,4);
+});

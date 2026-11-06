@@ -74,10 +74,14 @@ export async function listGoalActuals(env,year,owners=null){
   const rows=await env.DB.prepare("SELECT payload, created_at FROM client_orders WHERE created_at >= ? AND created_at < ? AND status!='cancelled'").bind(start,end).all();
   const eligibleNames=new Map((owners??await goalOwnersForYear(env,year)).map(name=>[salesNameKey(name),name]));
   const centsByConsultant=Object.create(null);
-  const historical=(await env.DB.prepare('SELECT consultant,month,amount_cents FROM sales_history WHERE year=?').bind(year).all()).results||[];
+  const historical=(await env.DB.prepare('SELECT consultant,month,amount_cents,filename FROM sales_history WHERE year=?').bind(year).all()).results||[];
   const covered=new Set(),canonicalNames=new Map();
   let historicalMonthCount=0;
-  for(const row of historical){const key=salesNameKey(row.consultant),name=eligibleNames.get(key);if(!name)continue;covered.add(key+'|'+row.month);canonicalNames.set(key,name);(centsByConsultant[name] ||= Array(12).fill(0))[row.month-1]=row.amount_cents;historicalMonthCount++;}
+  for(const row of historical){const key=salesNameKey(row.consultant),name=eligibleNames.get(key);if(!name)continue;
+    // The 2026 Directorate base explicitly excludes orders already entered in Workstation.
+    // Other imported history may overlap system orders, so retain its replacement rule.
+    if(!(year===2026&&['danielle','rodrigo'].includes(key)&&row.filename==='Markdown colado.md · 2026-11-06'))covered.add(key+'|'+row.month);
+    canonicalNames.set(key,name);(centsByConsultant[name] ||= Array(12).fill(0))[row.month-1]=row.amount_cents;historicalMonthCount++;}
   let orderCount=0,coveredOrderCount=0;
   for(const row of rows.results||[]){
     let order;try{order=JSON.parse(row.payload);}catch{continue;}
