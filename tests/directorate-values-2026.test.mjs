@@ -14,11 +14,11 @@ test('Imports only Danielle monthly values into executive actuals and protects e
  const url='/api/maintenance/directorate-values-20261106',headers={'Content-Type':'application/json','x-boreal-maintenance-token':token};
  const call=async body=>worker.fetch(request(url,{method:'POST',headers,body:JSON.stringify(body)}),env);
  assert.equal((await worker.fetch(request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"action":"preview"}'}),env)).status,403);
- const preview=await (await call({action:'preview'})).json();assert.equal(preview.linkedDirector,1);assert.equal(preview.ceoOverlap,false);assert.equal(preview.existing.length,1);
- const months=[12000,...Array(10).fill(0)];const body={action:'apply',year:2026,consultant:'Danielle',months,expected:preview.existing};
+ const preview=await (await call({action:'preview'})).json();assert.deepEqual(preview.linked,{Danielle:1,Rodrigo:1});assert.equal(preview.overlap,false);assert.equal(preview.existing.length,1);
+ const records=[...Array.from({length:11},(_,i)=>({consultant:'Danielle',month:i+1,amountCents:i===0?12000:100})),{consultant:'Rodrigo',month:5,amountCents:7000},{consultant:'Rodrigo',month:6,amountCents:8000}];const body={action:'apply',year:2026,records,expected:preview.existing};
  assert.equal((await call({...body,expected:[{...preview.existing[0],amount_cents:1}]})).status,409);
- const applied=await call(body);assert.equal(applied.status,200);assert.equal((await applied.json()).totalCents,12000);
+ const applied=await call(body);assert.equal(applied.status,200);assert.equal((await applied.json()).imported,13);
  const result=await (await worker.fetch(request('/api/goals/executive?year=2026'),env)).json();
- assert.equal(result.monthly['Diretora executiva'][0],120);assert.equal(result.monthly.CEO[0],0);
- assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM sales_history WHERE consultant_key=?').get('rodrigo').n,0);
+ assert.equal(result.monthly['Diretora executiva'][0],120);assert.equal(result.monthly.CEO[4],70);assert.equal(result.monthly.CEO[5],80);
+ assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM sales_history WHERE consultant_key=?').get('rodrigo').n,2);
 });
