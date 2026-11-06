@@ -1,3 +1,4 @@
+import {partsRequestsApi} from './parts-requests.mjs';
 import {sameConsultant} from './consultant-identity.mjs';
 import {purchaseOrdersApi} from './purchase-orders.mjs';
 import {orderProposal} from './order-proposal.mjs';
@@ -126,6 +127,7 @@ async function api(request,env,url){
     if(privateId){const row=privateId[1]==='files'?await env.DB.prepare('SELECT e.client_id FROM history_attachments a JOIN history_emails e ON e.id=a.email_id WHERE a.id=?').bind(privateId[2]).first():await env.DB.prepare('SELECT client_id FROM history_emails WHERE id=?').bind(privateId[2]).first();if(!row)throw new UserError('Documento não encontrado.',404);await requireClient(env,auth,row.client_id);}
   }
   if(url.pathname==='/api/contracts'||url.pathname.startsWith('/api/contracts/'))return json(await contractsApi(request,env,auth));
+  if(url.pathname==='/api/parts-requests')return json(await partsRequestsApi(request,env,auth));
   if(url.pathname==='/api/maintenance'||url.pathname.startsWith('/api/maintenance/'))return json(await maintenanceApi(request,env,url,auth));
   if(url.pathname==='/api/users/default-password' && request.method==='PUT')return json(await setDefaultPassword(request,env,auth));
   const resetMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/password$/);
