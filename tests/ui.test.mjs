@@ -1527,3 +1527,13 @@ test('Movement item options follow the selected stock unit and clear stale selec
   location.value='';location.dispatchEvent(new window.Event('change'));assert.equal(items.options.length,4);assert.ok([...items.options].some(o=>o.textContent.includes('Aurora')));assert.deepEqual(page.errors,[]);
  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
+
+test('Individual inventory entry offers only items from the selected destination and clears a previous unit selection',async()=>{
+ const env=environment();for(const [id,location] of [['boreal-entry','Boreal'],['aurora-entry','Aurora'],['es-entry','Boreal Filial ES']])env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,location,created_at) VALUES (?,?,?,'equipment',?,'2026-10-16')").run(id,'XM7','Impressora XM7',location);
+ const page=await createPage(env),{doc,window}=page;try{
+  doc.querySelector('[data-view="stock"]').click();doc.querySelector('[data-inv-tab="entry"]').click();await until(()=>doc.getElementById('inventoryCatalogList')?.textContent.includes('Impressora XM7'));
+  const f=doc.getElementById('inventoryEntry'),location=f.elements.namedItem('location'),items=f.elements.namedItem('itemId');assert.equal(items.disabled,true);assert.equal(items.options.length,1);
+  for(const [unit,id] of [['Boreal','boreal-entry'],['Aurora','aurora-entry'],['Boreal Filial ES','es-entry']]){location.value=unit;location.dispatchEvent(new window.Event('change',{bubbles:true}));assert.equal(items.disabled,false);assert.deepEqual([...items.options].map(o=>o.value),['',id]);assert.equal(items.value,'');items.value=id;}
+  assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
