@@ -49,7 +49,10 @@ test('Directorate base adds Workstation orders excluded from the imported monthl
  for(const [client,name,month,value] of [['Sanesi','Danielle','05',10],['Remo','Danielle','05',20],['Prolagos','Rodrigo','06',30],['Holos','Rodrigo','06',40]]){
   const date=`2026-${month}-15T12:00:00Z`;order.run(client,'c',client,JSON.stringify({movement:'Venda',orderValue:value,snapshot:{consultant:name,client}}),'fixture','fixture',date,date);
  }
+ const firehouseDate='2026-11-04T19:27:08.568Z';
+ order.run('3c011b2a-8f7e-465b-8b80-3aa443da974a','c','Firehouse',JSON.stringify({movement:'Venda',orderValue:42270,snapshot:{consultant:'Danielle',client:'Firehouse'}}),'fixture','fixture',firehouseDate,firehouseDate);
+ history.run('danielle','Danielle',11,4227000,'Markdown colado.md · 2026-11-06','fixture','2026-11-06');
  const result=await (await worker.fetch(request('/api/goals/executive?year=2026'),env)).json();
- assert.equal(result.monthly['Diretora executiva'][4],130);assert.equal(result.monthly.CEO[5],370);
+ assert.equal(result.monthly['Diretora executiva'][4],130);assert.equal(result.monthly['Diretora executiva'][10],42270);assert.equal(result.monthly.CEO[5],370);
  assert.equal(result.executiveMonthly[4],130);assert.equal(result.executiveMonthly[5],370);assert.equal(result.orderCount,4);
 });
