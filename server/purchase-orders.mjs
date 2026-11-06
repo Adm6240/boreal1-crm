@@ -1,0 +1,18 @@
+import {UserError,limitedBody} from './email.mjs';
+const fail=(message,status=400)=>{throw new UserError(message,status);};
+const clean=(v,name,max,required=false)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())fail('Confira '+name+'.');return v.trim();};
+const validDate=(v,required=false)=>{v=clean(v??'','a data',10,required);if(v&&(!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v))fail('Confira as datas informadas.');return v;};
+export async function purchaseOrdersApi(request,env,auth){
+ if(!['admin','stock'].includes(auth.role))fail('Seu perfil não permite acessar ordens de compra.',403);
+ if(request.method==='GET'){const rows=(await env.DB.prepare('SELECT * FROM purchase_orders ORDER BY updated_at DESC LIMIT 1000').all()).results||[];return {orders:rows.map(r=>({...JSON.parse(r.payload),id:r.id,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at}))};}
+ if(request.method!=='POST')fail('Método não permitido.',405);
+ let b;try{b=JSON.parse(new TextDecoder().decode(await limitedBody(request,200000)));}catch{fail('Dados inválidos.');}
+ if(!b||typeof b!=='object'||!Array.isArray(b.items)||!b.items.length||b.items.length>100)fail('Informe de 1 a 100 itens.');
+ const items=b.items.map(i=>{if(!i||typeof i!=='object')fail('Confira os itens.');const quantity=Number(i.quantity),unitPrice=i.unitPrice===null?null:Number(i.unitPrice);if(!Number.isSafeInteger(quantity)||quantity<1||quantity>1000000||unitPrice!==null&&(!Number.isSafeInteger(unitPrice)||unitPrice<0||unitPrice>100000000000))fail('Confira quantidade e valor unitário.');return {description:clean(i.description,'a descrição do item',200,true),code:clean(i.code??'','o código do item',80),quantity,unitPrice};});
+ if(!Number.isSafeInteger(items.reduce((sum,i)=>sum+i.quantity*i.unitPrice,0)))fail('O valor total dos itens é muito alto.');
+ const data={number:clean(b.number??'','o número do pedido',100),supplier:clean(b.supplier,'o fornecedor',200,true),location:clean(b.location,'a empresa',80,true),orderDate:validDate(b.orderDate,true),expectedDate:validDate(b.expectedDate),currency:clean(b.currency,'a moeda',3,true),status:clean(b.status,'a situação',30,true),note:clean(b.note??'','as observações',3000),items};
+ if(!['Boreal','Aurora','Boreal Filial ES'].includes(data.location)||!['BRL','USD','EUR'].includes(data.currency)||!['draft','ordered','partial','received','cancelled'].includes(data.status))fail('Confira empresa, moeda e situação.');
+ const now=new Date().toISOString(),actor=auth.authId||auth.id,id=b.id||crypto.randomUUID();if(!/^[a-f0-9-]{36}$/i.test(id))fail('Identificação inválida.');const payload=JSON.stringify(data),event=crypto.randomUUID();
+ if(b.id){if(!Number.isSafeInteger(b.revision)||b.revision<1)fail('Atualize a ordem antes de salvar.',409);const results=await env.DB.batch([env.DB.prepare('INSERT INTO purchase_order_events (id,order_id,revision,payload,author_id,created_at) SELECT ?,id,revision+1,?,?,? FROM purchase_orders WHERE id=? AND revision=?').bind(event,payload,actor,now,id,b.revision),env.DB.prepare('UPDATE purchase_orders SET payload=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=?').bind(payload,actor,now,id,b.revision)]);if(!(results[1].meta?.changes??results[1].changes))fail('Esta ordem foi alterada por outra pessoa. Atualize a lista antes de salvar.',409);return {id,revision:b.revision+1};}
+ await env.DB.batch([env.DB.prepare('INSERT INTO purchase_orders VALUES (?,?,1,?,?,?,?)').bind(id,payload,actor,now,actor,now),env.DB.prepare('INSERT INTO purchase_order_events VALUES (?,?,1,?,?,?)').bind(event,id,payload,actor,now)]);return {id,revision:1};
+}

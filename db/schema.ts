@@ -263,3 +263,10 @@ export const inventoryMovementCorrections = sqliteTable('inventory_movement_corr
 export const inventoryEditRequests = sqliteTable('inventory_edit_requests', {
  id:text('id').primaryKey(),target:text('target').notNull(),method:text('method').notNull(),path:text('path').notNull(),payload:text('payload').notNull(),payloadHash:text('payload_hash').notNull(),snapshot:text('snapshot').notNull(),reason:text('reason').notNull(),requester:text('requester').notNull(),status:text('status').notNull().default('pending'),requestedAt:text('requested_at').notNull(),approvedBy:text('approved_by'),approvedAt:text('approved_at'),expiresAt:integer('expires_at'),secret:text('secret'),approvalId:text('approval_id'),rejectionReason:text('rejection_reason'),executedAt:text('executed_at'),revision:integer('revision').notNull().default(1),
 },t=>[index('idx_inventory_requests_status').on(t.status,t.requestedAt),index('idx_inventory_requests_owner').on(t.requester)]);
+
+export const purchaseOrders = sqliteTable('purchase_orders', {
+ id:text('id').primaryKey(), payload:text('payload').notNull(), revision:integer('revision').notNull().default(1), createdBy:text('created_by').notNull(), createdAt:text('created_at').notNull(), updatedBy:text('updated_by').notNull(), updatedAt:text('updated_at').notNull(),
+});
+export const purchaseOrderEvents = sqliteTable('purchase_order_events', {
+ id:text('id').primaryKey(), orderId:text('order_id').notNull().references(()=>purchaseOrders.id), revision:integer('revision').notNull(), payload:text('payload').notNull(), authorId:text('author_id').notNull(), createdAt:text('created_at').notNull(),
+},t=>[index('idx_purchase_order_events').on(t.orderId,t.revision)]);

@@ -1,3 +1,4 @@
+import {purchaseOrdersApi} from './purchase-orders.mjs';
 import {orderProposal} from './order-proposal.mjs';
 import {lookupClient} from './client-identity.mjs';
 import {downloadOrderDocument} from './order-deliveries.mjs';
@@ -195,6 +196,7 @@ async function api(request,env,url){
   if(url.pathname.startsWith('/api/inventory/import-trash')||/^\/api\/inventory\/imports\/[^/]+\/removal$/.test(url.pathname))return json(await inventoryImportRemoval(request,env,url,auth,user));
   if(url.pathname.startsWith('/api/inventory/imports'))return json(await inventoryImportApi(request,env,url,auth,user));
   if(url.pathname.startsWith('/api/inventory/serial-stock'))return json(await serialApi(request,env,url,auth,user));
+  if(url.pathname==='/api/inventory/purchase-orders')return json(await purchaseOrdersApi(request,env,auth));
   if(url.pathname==='/api/inventory'||url.pathname.startsWith('/api/inventory/')){const result=await inventoryApi(request,env,url,auth,user);return result instanceof Response?result:json(result);}
   if(url.pathname==='/api/orders/finalization'&&request.method==='GET')return json(await listFinalization(env,auth));
   const finalizationMatch=url.pathname.match(/^\/api\/orders\/finalization\/([a-f0-9-]{36})$/);
