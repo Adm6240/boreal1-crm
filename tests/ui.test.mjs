@@ -1515,3 +1515,15 @@ test('Catalog deletion confirms the named item, cancels safely, removes unused r
   doc.querySelector('[data-delete-item="linked-delete"]').click();doc.querySelector('#inventoryItemDeleteOverlay [data-confirm-delete]').click();await until(()=>doc.querySelector('#inventoryItemDeleteOverlay [role="status"]').textContent.includes('kit'));assert.ok(env.sqlite.prepare("SELECT id FROM inventory_items WHERE id='linked-delete'").get());assert.equal(doc.querySelector('#inventoryItemDeleteOverlay [data-cancel]').disabled,false);doc.querySelector('#inventoryItemDeleteOverlay [data-cancel]').click();assert.equal(doc.getElementById('inventoryItemDeleteOverlay'),null);assert.deepEqual(page.errors,[]);
  }finally{page.dom.window.close();}
 });
+
+test('Movement item options follow the selected stock unit and clear stale selections',async()=>{
+ const env=environment();for(const [id,location] of [['boreal-model','Boreal'],['aurora-model','Aurora'],['es-model','Boreal Filial ES']])env.sqlite.prepare("INSERT INTO inventory_items (id,sku,name,kind,location,created_at) VALUES (?,?,?,'equipment',?,'2026-10-16')").run(id,'XM7','Impressora XM7',location);
+ const page=await createPage(env),{doc,window}=page;try{
+  doc.querySelector('[data-view="stock"]').click();doc.querySelector('[data-inv-tab="movements"]').click();await until(()=>doc.querySelector('#inventoryFilters [name=itemId] option[value="boreal-model"]'));
+  const f=doc.getElementById('inventoryFilters'),location=f.elements.namedItem('location'),items=f.elements.namedItem('itemId');assert.equal(items.options.length,4);assert.match(items.options[1].textContent,/Boreal|Aurora/);
+  location.value='Boreal';location.dispatchEvent(new window.Event('change'));assert.deepEqual([...items.options].map(o=>o.value),['','boreal-model']);items.value='boreal-model';
+  location.value='Aurora';location.dispatchEvent(new window.Event('change'));assert.deepEqual([...items.options].map(o=>o.value),['','aurora-model']);assert.equal(items.value,'');
+  location.value='Boreal Filial ES';location.dispatchEvent(new window.Event('change'));assert.deepEqual([...items.options].map(o=>o.value),['','es-model']);
+  location.value='';location.dispatchEvent(new window.Event('change'));assert.equal(items.options.length,4);assert.ok([...items.options].some(o=>o.textContent.includes('Aurora')));assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});
