@@ -1537,3 +1537,11 @@ test('Individual inventory entry offers only items from the selected destination
   assert.deepEqual(page.errors,[]);
  }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
 });
+
+test('Activity owner picker uses only active consultants, combines known aliases and defaults to the signed-in consultant',async()=>{
+ const env=environment();env.sqlite.prepare("UPDATE app_users SET role='commercial',consultant_name='Nicholas Resende Penha' WHERE id='11111111-1111-4111-8111-111111111111'").run();
+ for(const [id,name,active] of [['r','Rodrigo',1],['c','CEO',1],['n','Nicholas',1],['l','Leônidas',0]])env.sqlite.prepare("INSERT INTO app_users (id,email,name,role,consultant_name,active,must_change_password,created_by,created_at,updated_at) VALUES (?,?,?,'commercial',?,?,0,'fixture','date','date')").run(id,id+'@boreal.test',name,name,active);
+ const page=await createPage(env),{doc,window}=page;try{await until(()=>[...doc.getElementById('activityOwnerFilter').options].some(o=>o.value==='Nicholas'));const f=doc.getElementById('activityOwnerFilter');assert.deepEqual([...f.options].map(o=>o.value),['Todos os responsáveis','Nicholas','Rodrigo']);assert.equal(f.value,'Nicholas');
+ const base={client:'Cliente',state:'MG',type:'Tarefa',date:'2026-11-06',time:'09:00',priority:'Normal',completed:false,subject:'FUP',project:'FUP',notes:[]};window.BorealApplyImportedActivities([{...base,id:9001,importRecordId:'x',owner:'Nicholas Penha'},{...base,id:9002,importRecordId:'y',owner:'Nicholas'},{...base,id:9003,importRecordId:'z',owner:'CEO'}]);assert.equal(doc.querySelectorAll('#taskRows [data-activity-id]').length,2);assert.equal([...f.options].some(o=>o.value==='CEO'),false);f.value='Rodrigo';f.dispatchEvent(new window.Event('change'));assert.equal(doc.querySelectorAll('#taskRows [data-activity-id]').length,1);assert.deepEqual(page.errors,[]);
+ }finally{await window.BorealFlushActivities?.();page.dom.window.close();}
+});

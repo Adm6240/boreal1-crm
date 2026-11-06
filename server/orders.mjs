@@ -1,3 +1,4 @@
+import {sameConsultant} from './consultant-identity.mjs';
 import {validateOrderCoverage} from './order-coverage.mjs';
 import {goalOwnersForYear} from './goals-settings.mjs';
 import {salesNameKey} from './sales-history.mjs';
@@ -107,7 +108,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=? AND status!='cancelled'").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
   let row=await find();
   if(row){const old=JSON.parse(row.payload),wf=JSON.parse(row.workflow||'{}');if((body.hasSla===false||body.misuseSla===undefined)&&old.misuseSla!==undefined){payload.misuseSla=old.misuseSla;payload.misuseSlaPeriod=old.misuseSlaPeriod||'';}if((body.hasSla===false||body.pickupReturn===undefined)&&old.pickupReturn!==undefined)payload.pickupReturn=old.pickupReturn;for(const key of ['hasSla','slaPeriod','slaResponseTime','slaNotes'])if((body[key]===undefined||(body.hasSla===false&&key!=='hasSla'))&&old[key]!==undefined)payload[key]=old[key];if(body.misuseSlaPeriod===undefined&&old.misuseSlaPeriod!==undefined&&payload.misuseSla!==false)payload.misuseSlaPeriod=old.misuseSlaPeriod;if(body.warrantyMonths===undefined&&old.warrantyMonths!=null)payload.warrantyMonths=old.warrantyMonths;if(body.rental===undefined&&old.rental&&payload.movement===old.movement)payload.rental=old.rental;if(body.contractMonths===undefined&&old.contractMonths&&payload.movement===old.movement)payload.contractMonths=old.contractMonths;if(wf.warrantyMonths!=null&&body.warrantyMonths===undefined)payload.warrantyMonths=wf.warrantyMonths;serialized=JSON.stringify(payload);}
-  if(row&&actor?.role==='commercial'&&normalize(JSON.parse(row.payload).snapshot.consultant)!==normalize(actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
+  if(row&&actor?.role==='commercial'&&!sameConsultant(JSON.parse(row.payload).snapshot.consultant,actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
   if(!row){
     if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
     const now=new Date().toISOString();
