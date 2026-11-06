@@ -30,6 +30,7 @@ import {listProfiles,saveProfile,savePreRegistration,deleteProfile,classifyProfi
 import {listCoverage} from './coverage.mjs';
 import {deleteImportedConsultant,currentUser,requireRole,listUsers,listConsultants,createUser,updateUser,login,logout,changePassword,resetPassword,setDefaultPassword,userAvatar} from './users.mjs';
 import {executiveGoals} from './executive-goals.mjs';
+import {directorateValuesMaintenance} from './directorate-values-2026.mjs';
 import {readGoalSettings,saveGoalSettings} from './goals-settings.mjs';
 import {readActivitySettings,saveActivitySettings} from './activity-settings.mjs';
 import {listProjectStages,saveProjectStage} from './project-stages.mjs';
@@ -89,6 +90,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
   if(url.pathname==='/api/maintenance/activity-update-20261023')return json(await existingActivityMaintenance(request,env));
   if(url.pathname==='/api/maintenance/selective-activity-update-20261029')return json(await selectiveActivityMaintenance(request,env));
+  if(url.pathname==='/api/maintenance/directorate-values-20261106')return json(await directorateValuesMaintenance(request,env));
   if(url.pathname==='/api/maintenance/contact-import-20261023')return json(await contactImportMaintenance(request,env));
   if(url.pathname==='/api/maintenance/client-notes-20261026')return json(await notesImportMaintenance(request,env));
   if(url.pathname==='/api/maintenance/activity-import-20261021')return json(await fileImportMaintenance(request,env));

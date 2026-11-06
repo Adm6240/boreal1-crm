@@ -64,6 +64,9 @@ function renderGoals(){
   document.getElementById('goalRemaining').textContent=goalMoney(Math.max(selectedAnnualTarget-annualActual,0));
   document.getElementById('goalRemainingLabel').textContent='Falta para a '+selectedLabel;
   document.getElementById('goalProjection').textContent=goalMoney(projection);
+  document.getElementById('executiveMonthlyAverage').hidden=!executive;
+  document.getElementById('goalMonthlyAverage').textContent=goalMoneyExact(annualActual/elapsedMonths);
+  document.getElementById('goalAveragePeriod').textContent='(jan–'+goalMonths[goalCurrentMonth].toLowerCase()+')';
   document.getElementById('goalPercent').textContent=annualPercent.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
   document.getElementById('goalRing').style.setProperty('--progress',Math.min(annualPercent,100)*3.6+'deg');
   if(executive&&!selectedAnnualTarget){document.getElementById('goalAnnual').textContent='Não definida';document.getElementById('goalPercent').textContent='—';}
