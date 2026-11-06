@@ -52,7 +52,7 @@
         </fieldset>
       </div>
       <div id="orderDiscard" class="order-discard" hidden role="alert"><span>Há alterações não salvas neste pedido.</span><button type="button" class="secondary" id="orderKeepEditing">Continuar preenchendo</button><button type="button" class="secondary" id="orderDiscardChanges">Descartar e fechar</button></div>
-      <footer class="order-footer"><span id="orderSaveHint">Salvo no histórico do cliente</span><button type="button" class="secondary" id="cancelClientOrder">Fechar</button><button type="submit" class="primary order-save" id="saveClientOrder">Salvar pedido</button></footer>
+      <footer class="order-footer"><span id="orderSaveHint">Salvo no histórico do cliente</span><button type="button" class="secondary" id="cancelClientOrder">Fechar</button><button type="submit" class="primary order-save" id="saveClientOrder">Concluir pedido</button></footer>
     </form>
   </section>`;
   document.body.appendChild(overlay);
@@ -125,7 +125,7 @@
     updateItems();calculateRental();el('orderNotes').value=saved?.notes || '';dirty=false;el('orderDiscard').hidden=true;el('orderReload').hidden=true;
     let deliverySummary=el('orderDeliverySummary');if(!deliverySummary){deliverySummary=document.createElement('section');deliverySummary.id='orderDeliverySummary';deliverySummary.className='order-sla-fields';fields.before(deliverySummary);}deliverySummary.hidden=!saved?.workflow?.deliveries?.length&&!saved?.workflow?.billings?.some(b=>b.status==='pending');deliverySummary.innerHTML=saved?deliveryHistory(saved):'';
     const priorCount=orders.filter(o=>normalize(o.snapshot.project)===normalize(record.project)).length;showStatus(saved?`Pedido salvo em ${date(saved.updatedAt)}. Você pode atualizar os dados.`:priorCount?`${priorCount} pedido(s) já registrado(s) neste projeto. Este formulário cria um novo pedido.`:'');
-    el('saveClientOrder').textContent=saved?'Salvar alterações':'Salvar pedido';
+    el('saveClientOrder').textContent=saved?'Salvar alterações':'Concluir pedido';
     if(saved&&(['dispatched','completed','partial_delivery'].includes(saved.status)||saved.workflow?.deliveries?.length)){fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Pedido já enviado. Consulte abaixo as entregas e acompanhe o saldo pelo Estoque.');}
     if(saved?.status==='cancelled'){fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Pedido cancelado. Consulta do histórico; para uma nova solicitação, gere outro pedido.');}
     if(!snapshot.consultant){showStatus('Defina o consultor responsável no cadastro do projeto para salvar o pedido.',true);el('saveClientOrder').disabled=true;}

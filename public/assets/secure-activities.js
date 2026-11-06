@@ -21,7 +21,7 @@
   queue.catch(()=>{});
  }
  window.BorealPersistLocal=records=>{if(testing)localStorage.setItem(legacyKey,JSON.stringify(records));persist(records);};
- window.BorealFlushActivities=async()=>{await window.BorealFlushImportedActivities?.();await queue;if(pending){if(failure)throw failure;throw new Error('Há atividades não salvas. Aguarde antes de sair.');}};
+ window.BorealFlushActivities=async()=>{await window.BorealFlushImportedActivities?.();for(;;){const current=queue;await current;if(current===queue)break;}if(pending){if(failure)throw failure;throw new Error('Há atividades não salvas. Aguarde antes de sair.');}};
  window.BorealClearActivities=()=>{const user=BorealAuth.user;if(user)sessionStorage.removeItem(key(user));activityRecords=[];window.BorealClients?.clear?.();refresh();};
  window.BorealActivitiesReady=BorealAuth.ready.then(async user=>{
   if(!['admin','coordinator','commercial'].includes(user.role)){loaded=true;activityRecords=[];refresh();return;}
