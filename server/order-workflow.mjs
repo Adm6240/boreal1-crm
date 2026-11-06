@@ -27,6 +27,11 @@ const technicians=new Set(['Daniel','Felipe M.','Vitor']);
 const carriers=new Set(['Correios','Latam','Interna','Transportadora']);
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
 function date(value,label){if(typeof value!=='string'||!datePattern.test(value)||Number.isNaN(Date.parse(value+'T12:00:00Z'))||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw new UserError(`Informe a ${label} válida.`);return value;}
+export function serialRequiredItems(items, indexes) {
+  if (indexes === undefined) indexes = [];
+  if (!Array.isArray(indexes) || new Set(indexes).size !== indexes.length || indexes.some(i => !Number.isSafeInteger(i) || items[i]?.kind !== 'equipment' || items[i].quantity < 1)) throw new UserError('Confira os itens sem número de série.');
+  return items.map((item,i) => indexes.includes(i) ? {...item, kind:'non_serial'} : item);
+}
 function validateSerialRows(value,items,equipmentSerials){
   if(value===undefined)return null;
   if(!Array.isArray(value)||value.length>2000)throw new UserError('Confira a tabela de seriais.');
@@ -133,7 +138,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(typeof body.serialChecked!=='boolean')throw new UserError('Informe se os números de série foram retirados e conferidos.');
     const serialNotes=typeof body.serialNotes==='string'?body.serialNotes.trim():'';
     if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
-    const items=shipmentItems(payload,workflow),equipmentSerials=validateSerials(body.equipmentSerials,items),serialRows=validateSerialRows(body.serialRows,items,equipmentSerials);
+    const items=shipmentItems(payload,workflow), serialItems=serialRequiredItems(items,body.noSerialItems), equipmentSerials=validateSerials(body.equipmentSerials,serialItems),serialRows=validateSerialRows(body.serialRows,serialItems,equipmentSerials);
     for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
     const stockLines=await validateStockLines(env,body.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),stockLines,workflow.company||'Boreal');
     if(!workflow.stockReservation){
@@ -146,14 +151,14 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     }
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError('Os itens da expedição devem corresponder à reserva feita pelo Estoque.',409);
     serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
-    workflow.shipping={billingBatch:(workflow.deliveries||[]).length+1,serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    workflow.shipping={billingBatch:(workflow.deliveries||[]).length+1,serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,noSerialItems:body.noSerialItems||[],...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked,...(reserveLines?{reserved:true,legacy:true}:{})};
   }
   if(body.action==='dispatch'){
     if(!workflow.stockReservation)throw new UserError('O Estoque precisa registrar a reserva deste pedido antes do despacho.',409);
     if(!workflow.shipping?.documentType||!workflow.shipping?.carrier||!workflow.shipping?.volumeCount||workflow.shipping?.serialChecked!==true)throw new UserError('Complete o preparo e confirme os números de série antes do envio.');
     if(body.approved!==true)throw new UserError('Confirme o despacho do pedido.');
-    validateSerials(workflow.shipping.equipmentSerials,shipmentItems(payload,workflow));
+    validateSerials(workflow.shipping.equipmentSerials,serialRequiredItems(shipmentItems(payload,workflow),workflow.shipping.noSerialItems));
     if(workflow.flowVersion===2&&!(workflow.billings||[]).some(b=>b.batch===(workflow.deliveries||[]).length+1))throw new UserError('Aguarde a liberação do Contábil.',409);
     if(!Number.isSafeInteger(workflow.warrantyMonths)||!workflow.saleAt)throw new UserError('Este pedido antigo não tem garantia e data de venda. Cadastre esses dados antes do envio.');
     payload.delivery=normalizeDelivery(body.delivery,{required:true});

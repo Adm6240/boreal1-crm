@@ -227,7 +227,7 @@
     }
     if(action==='maintenance_finish')body.configurationNotes=form.elements.namedItem('configurationNotes').value;
     if(action==='dispatch_save'){
-      try{body.stockLines=window.BorealInventory.readDispatch();const serialData=window.BorealSerialStock?.readDispatch();body.serialRows=serialData?.rows||[];body.equipmentSerials=body.serialRows.map(row=>({itemIndex:row.itemIndex,serial:row.equipment}));body.serialStock=serialData?{unitIds:serialData.unitIds,fingerprint:serialData.fingerprint,allowKitBreak:serialData.allowKitBreak}:null;}catch(error){el('workflowError').textContent=error.message;return;}
+      try{body.stockLines=window.BorealInventory.readDispatch();const serialData=window.BorealSerialStock?.readDispatch();body.serialRows=serialData?.rows||[];body.noSerialItems=serialData?.noSerialItems||[];body.equipmentSerials=body.serialRows.map(row=>({itemIndex:row.itemIndex,serial:row.equipment}));body.serialStock=serialData?{unitIds:serialData.unitIds,fingerprint:serialData.fingerprint,allowKitBreak:serialData.allowKitBreak}:null;}catch(error){el('workflowError').textContent=error.message;return;}
       body.legacyReservationConfirmed=form.elements.namedItem('legacyReservationConfirmed')?.checked===true;
       body.documentType=form.elements.namedItem('documentType').value;
       body.invoiceNumber=form.elements.namedItem('invoiceNumber').value;
