@@ -1,14 +1,15 @@
+import {sameConsultant} from './consultant-identity.mjs';
 import {UserError,limitedBody,digest} from './email.mjs';
 import {identityKey} from './security.mjs';
 import {addMonths,calendarDate} from './maintenance.mjs';
-const movements=['Locação simples (CL100)','Locação com compras (CL200)','Empréstimo'];
+const movements=['Locação simples (CL100)','Empréstimo'];
 const readers=['admin','coordinator','commercial','stock','dispatch','ceo','executive-director'];
 const all=async(env,sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results||[];
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const error=(message,status=400)=>{throw new UserError(message,status);};
 const text=(v,label,max=2000)=>{if(typeof v!=='string'||v.length>max)error('Confira '+label+'.');return v.trim();};
 const integer=(v,min,max,label)=>{if(!Number.isSafeInteger(v)||v<min||v>max)error('Confira '+label+'.');return v;};
-function authorize(auth,p,write=false){if(!readers.includes(auth.role))error('Seu perfil não permite acessar contratos.',403);if(auth.role==='commercial'&&identityKey(auth.consultantName)!==identityKey(p.snapshot.consultant))error('Você só pode acessar os contratos da sua carteira.',403);if(write&&!['admin','coordinator','commercial'].includes(auth.role))error('Apenas o consultor responsável ou a gestão pode renovar ou solicitar devolução.',403);}
+function authorize(auth,p,write=false){if(!readers.includes(auth.role))error('Seu perfil não permite acessar contratos.',403);if(auth.role==='commercial'&&!sameConsultant(auth.consultantName,p.snapshot.consultant))error('Você só pode acessar os contratos da sua carteira.',403);if(write&&!['admin','coordinator','commercial'].includes(auth.role))error('Apenas o consultor responsável ou a gestão pode renovar ou solicitar devolução.',403);}
 function state(row){return row.contract_payload?JSON.parse(row.contract_payload):{state:'active',received:{},returnedSerials:[],events:[]};}
 function summary(row){
  const p=JSON.parse(row.payload),w=JSON.parse(row.workflow||'{}'),c=state(row),start=w.receivedAt||null,months=p.contractMonths??p.rental?.months,end=c.endAt||(start&&months?addMonths(start,months):null);
@@ -16,7 +17,7 @@ function summary(row){
  return {id:row.id,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),client:p.snapshot.client,project:p.snapshot.project,consultant:p.snapshot.consultant,movement:p.movement,company:w.company||'Boreal',startAt:start,endAt:end,months:months||null,warrantyUntil:w.warrantyUntil||(start&&w.warrantyMonths!=null?addMonths(start,w.warrantyMonths):null),status,orderStatus:row.status,revision:row.contract_revision||0,returned:Object.values(c.received||{}).reduce((a,b)=>a+b,0),returnRequestedAt:c.returnRequestedAt||null,items:p.items,closedAt:c.closedAt||null};
 }
 const source=`SELECT o.*,c.payload AS contract_payload,c.revision AS contract_revision FROM client_orders o LEFT JOIN rental_contracts c ON c.order_id=o.id`;
-async function get(env,id,auth){const row=await env.DB.prepare(source+' WHERE o.id=?').bind(id).first();if(!row)error('Pedido não encontrado.',404);const p=JSON.parse(row.payload);authorize(auth,p);if(!movements.includes(p.movement)||row.status==='cancelled')error('Este pedido não é um contrato de locação ou empréstimo.',404);return row;}
+async function get(env,id,auth){const row=await env.DB.prepare(source+' WHERE o.id=?').bind(id).first();if(!row)error('Pedido não encontrado.',404);const p=JSON.parse(row.payload);authorize(auth,p);if(!movements.includes(p.movement)||row.status==='cancelled')error('A Central de Contratos acompanha somente locação CL100 e empréstimos.',404);return row;}
 async function plan(env,row){
  const p=JSON.parse(row.payload),w=JSON.parse(row.workflow||'{}'),c=state(row),lines=await all(env,"SELECT i.*,SUM(-m.delta) AS quantity FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.order_id=? AND m.kind='dispatch' AND m.delta<0 GROUP BY i.id",row.id);
  const units=await all(env,"SELECT DISTINCT u.* FROM inventory_serial_units u LEFT JOIN inventory_serial_events e ON e.unit_id=u.id AND e.order_id=? AND e.action='dispatch' WHERE u.order_id=? OR e.id IS NOT NULL",row.id,row.id);
@@ -28,7 +29,7 @@ function publicLines(lines){return lines.map(({manufacturer,condition,...line})=
 export async function contractsApi(request,env,auth){
  if(!readers.includes(auth.role))error('Seu perfil não permite acessar contratos.',403);
  const url=new URL(request.url),id=url.pathname.split('/')[3];
- if(request.method==='GET'&&!id){const rows=await all(env,source+" WHERE o.status!='cancelled' AND json_extract(o.payload,'$.movement') IN ('Locação simples (CL100)','Locação com compras (CL200)','Empréstimo') ORDER BY o.created_at DESC");return {contracts:rows.filter(row=>auth.role!=='commercial'||identityKey(JSON.parse(row.payload).snapshot.consultant)===identityKey(auth.consultantName)).map(summary)};}
+ if(request.method==='GET'&&!id){const rows=await all(env,source+" WHERE o.status!='cancelled' AND json_extract(o.payload,'$.movement') IN ('Locação simples (CL100)','Empréstimo') ORDER BY o.created_at DESC");return {contracts:rows.filter(row=>auth.role!=='commercial'||sameConsultant(JSON.parse(row.payload).snapshot.consultant,auth.consultantName)).map(summary)};}
  if(!id||!/^[a-f0-9-]{36}$/i.test(id))error('Contrato inválido.',404);
  const row=await get(env,id,auth),p=JSON.parse(row.payload),w=JSON.parse(row.workflow||'{}'),c=state(row);
  if(request.method==='GET')return {contract:{...summary(row),events:c.events||[],lines:publicLines(await plan(env,row))}};
