@@ -22,7 +22,8 @@ import {importBody,planImport,applyImport,importHistory,importedData,updateImpor
 import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from './market-analysis.mjs';
 import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
-import {listOrders,saveOrder,listGoalActuals} from './orders.mjs';
+import {listOrders,saveOrder,listGoalActuals,orderData} from './orders.mjs';
+import {orderEmailEnabled,notifyNewOrder,retryOrderEmails} from './order-email.mjs';
 import {inventoryApi} from './inventory.mjs';
 import {inventoryImportApi} from './inventory-import.mjs';
 import {listWorkflowOrders,advanceWorkflow} from './order-workflow.mjs';
@@ -220,7 +221,24 @@ async function api(request,env,url){
   }
   if(url.pathname==='/api/client-orders' && request.method==='POST'){
     requireRole(auth,'admin','coordinator','commercial');
-    const selected=context(url),linked=await lookupClient(env,selected),orderContext=linked?{name:linked.name,state:linked.state,key:linked.legacy_key,clientId:linked.id}:selected;const result=await saveOrder(request,env,orderContext,ensureForUser,user,auth);return json(result,result.created?201:200);
+    const selected=context(url),linked=await lookupClient(env,selected),orderContext=linked?{name:linked.name,state:linked.state,key:linked.legacy_key,clientId:linked.id}:selected;const result=await saveOrder(request,env,orderContext,ensureForUser,user,auth);
+    if(result.created&&orderEmailEnabled(env)){
+      try{result.emailNotification=await notifyNewOrder(env,result.order,url.origin);}catch(error){console.error('Order email notification could not be recorded',{error:error.name});result.emailNotification={status:'error'};}
+    }
+    return json(result,result.created?201:200);
+  }
+  if(url.pathname==='/api/orders/email-notifications' && request.method==='GET'){
+    requireRole(auth,'admin');
+    if(!orderEmailEnabled(env))return json({enabled:false,notifications:[]});
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS order_email_notifications (order_id TEXT PRIMARY KEY, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_at TEXT, next_attempt_at TEXT, last_error TEXT)').run();
+    const rows=await env.DB.prepare('SELECT order_id AS orderId,status,attempts,created_at AS createdAt,updated_at AS updatedAt,sent_at AS sentAt,last_error AS lastError FROM order_email_notifications ORDER BY created_at DESC LIMIT 100').all();
+    return json({enabled:true,notifications:rows.results||[]});
+  }
+  if(url.pathname==='/api/orders/email-notifications/retry' && request.method==='POST'){
+    requireRole(auth,'admin');
+    return json(await retryOrderEmails(env,url.origin,async id=>{
+      const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();return row?orderData(row):null;
+    }));
   }
   if(url.pathname==='/api/client-history' && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial');
