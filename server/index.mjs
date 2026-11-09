@@ -9,7 +9,7 @@ import {updateSharedActivity} from './shared-activities.mjs';
 import {clientNotesApi,planNotesImport,applyNotesImport,notesImportMaintenance} from './client-notes.mjs';
 import {contactImportMaintenance} from './contact-file-import.mjs';
 import {existingActivityMaintenance} from './activity-update-import.mjs';
-import {selectiveActivityMaintenance} from './selective-activity-update.mjs';
+import {selectiveActivityMaintenance,novemberSelectiveActivityMaintenance} from './selective-activity-update.mjs';
 import {removeRequestedInventoryEntry} from './inventory-entry-removal-20261021.mjs';
 import {importConsultants,fileImportMaintenance} from './activity-file-import.mjs';
 import {maintenanceReset,resetApi} from './crm-reset.mjs';
@@ -91,6 +91,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/maintenance/crm-reset-20261020')return json(await maintenanceReset(request,env));
   if(url.pathname==='/api/maintenance/activity-update-20261023')return json(await existingActivityMaintenance(request,env));
   if(url.pathname==='/api/maintenance/selective-activity-update-20261029')return json(await selectiveActivityMaintenance(request,env));
+  if(url.pathname==='/api/maintenance/selective-activity-update-20261109')return json(await novemberSelectiveActivityMaintenance(request,env));
   if(url.pathname==='/api/maintenance/directorate-values-20261106')return json(await directorateValuesMaintenance(request,env));
   if(url.pathname==='/api/maintenance/contact-import-20261023')return json(await contactImportMaintenance(request,env));
   if(url.pathname==='/api/maintenance/client-notes-20261026')return json(await notesImportMaintenance(request,env));

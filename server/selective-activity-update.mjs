@@ -19,7 +19,7 @@ export async function planSelectiveActivities(env,body,auth){
  const ready=[],issues=[],seen=new Set(),counts={selected:body.rows.length,ready:0,updated:0,created:0,alreadyApplied:0,alreadyCurrent:0,excluded:0,conflicts:0,protectedOverrides:0,mergedOverrides:0,completed:0,pending:0,newClients:0};
  for(const item of body.rows){
   const row=item?.row,old=item?.old,key=text(row?.atividade_id),owner=norm(row?.responsavel_original),previous=prior.get(key);
-  if(!row||!key||!/^\d+$/.test(key)||!allowed.has(owner)||!text(row.assunto)||!['sim','não','nao'].includes(norm(row.concluida))||JSON.stringify(row).length>57000){issues.push({line:item?.line,key,message:'Confira ID, consultor, assunto, conclusão e tamanho da nota.'});continue;}
+  if(!row||!key||!/^\d+$/.test(key)||!(auth.allowedOwners||allowed).has(owner)||!text(row.assunto)||!['sim','não','nao'].includes(norm(row.concluida))||JSON.stringify(row).length>57000){issues.push({line:item?.line,key,message:'Confira ID, consultor, assunto, conclusão e tamanho da nota.'});continue;}
   if(seen.has(key)){issues.push({line:item.line,key,message:'ID duplicado no lote.'});continue;}seen.add(key);
   if(audited.has(key)){counts.alreadyApplied++;continue;}
   let clientId,client;
@@ -78,6 +78,22 @@ export async function selectiveActivityMaintenance(request,env){
  let b;try{b=JSON.parse(new TextDecoder().decode(await limitedBody(request,4*1024*1024)));}catch{throw new UserError('Lote inválido.');}
  if(b.format!=='selective-existing-activities-v1'||b.sourceHash!==env.BOREAL_SELECTIVE_ACTIVITY_SOURCE_SHA256||b.oldHash!==env.BOREAL_SELECTIVE_ACTIVITY_OLD_SHA256||b.baselineHash!==env.BOREAL_SELECTIVE_ACTIVITY_BASELINE_SHA256)throw new UserError('Arquivo não autorizado.',403);
  const auth={role:'admin',authId:'site-owner-selective-activity-update'};
+ if(b.action==='preview'){const p=await planSelectiveActivities(env,b,auth);return {counts:p.counts,issues:p.issues,epoch:p.epoch};}
+ if(b.action==='apply')return applySelectiveActivities(env,b,auth);
+ if(b.action==='verify'){
+  const totals=await env.DB.prepare("SELECT COUNT(*) AS processed,SUM(action='updated') AS updated,SUM(action='created') AS created,COUNT(DISTINCT client_id) AS clients FROM activity_update_audit WHERE source_hash=?").bind(b.sourceHash).first();
+  const profiles=await rows(env,'SELECT * FROM client_profiles ORDER BY id'),local=await rows(env,'SELECT * FROM user_activities ORDER BY user_id');
+  return {totals,profilesHash:await hash(JSON.stringify(profiles)),localHash:await hash(JSON.stringify(local)),epoch:await crmEpoch(env)};
+ }
+ throw new UserError('Ação inválida.');
+}
+
+export async function novemberSelectiveActivityMaintenance(request,env){
+ const token=request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1],expires=Date.parse(env.BOREAL_NOV_ACTIVITY_EXPIRES_AT||'');
+ if(request.method!=='POST'||!token||!env.BOREAL_NOV_ACTIVITY_TOKEN_SHA256||!Number.isFinite(expires)||expires<Date.now()||await hash(token)!==env.BOREAL_NOV_ACTIVITY_TOKEN_SHA256)throw new UserError('Operação indisponível.',403);
+ let b;try{b=JSON.parse(new TextDecoder().decode(await limitedBody(request,4*1024*1024)));}catch{throw new UserError('Lote inválido.');}
+ if(b.format!=='selective-existing-activities-v1'||b.sourceHash!==env.BOREAL_NOV_ACTIVITY_SOURCE_SHA256||b.oldHash!==env.BOREAL_NOV_ACTIVITY_OLD_SHA256||b.baselineHash!==env.BOREAL_NOV_ACTIVITY_BASELINE_SHA256)throw new UserError('Arquivo não autorizado.',403);
+ const auth={role:'admin',authId:'site-owner-november-activity-update',allowedOwners:new Set(['talita','nicholas resende penha'])};
  if(b.action==='preview'){const p=await planSelectiveActivities(env,b,auth);return {counts:p.counts,issues:p.issues,epoch:p.epoch};}
  if(b.action==='apply')return applySelectiveActivities(env,b,auth);
  if(b.action==='verify'){

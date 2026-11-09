@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {environment} from './helpers.mjs';
 import {applyClientActivities} from '../server/activity-file-import.mjs';
-import {planSelectiveActivities,applySelectiveActivities,selectiveActivityMaintenance} from '../server/selective-activity-update.mjs';
+import {planSelectiveActivities,applySelectiveActivities,selectiveActivityMaintenance,novemberSelectiveActivityMaintenance} from '../server/selective-activity-update.mjs';
 import {importedData,updateImported} from '../server/imports.mjs';
 import {digest} from '../server/email.mjs';
 import '../public/assets/pipedrive-import-parser.js';
@@ -39,4 +39,13 @@ test('Scoped endpoint requires matching export hashes and admin role',async()=>{
  const env=await setup(),token='f'.repeat(64);env.BOREAL_SELECTIVE_ACTIVITY_TOKEN_SHA256=await digest(new TextEncoder().encode(token));env.BOREAL_SELECTIVE_ACTIVITY_EXPIRES_AT=new Date(Date.now()+60000).toISOString();env.BOREAL_SELECTIVE_ACTIVITY_SOURCE_SHA256=sourceHash;env.BOREAL_SELECTIVE_ACTIVITY_OLD_SHA256=oldHash;env.BOREAL_SELECTIVE_ACTIVITY_BASELINE_SHA256=baselineHash;
  const call=override=>selectiveActivityMaintenance(new Request('https://boreal.test/api/maintenance/selective-activity-update-20261029',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify({...body([{line:2,row:changed,old}]),action:'preview',...override})}),env);
  await assert.rejects(()=>planSelectiveActivities(env,body([]),{role:'commercial'}),e=>e.status===403);await assert.rejects(()=>call({sourceHash:'d'.repeat(64)}),e=>e.status===403);assert.equal((await call({})).counts.updated,1);env.BOREAL_SELECTIVE_ACTIVITY_EXPIRES_AT=new Date(0).toISOString();await assert.rejects(()=>call({}),e=>e.status===403);
+});
+test('November update accepts Nicholas and Talita only, preserving other consultants',async()=>{
+ const env=await setup(),token='e'.repeat(64);env.BOREAL_NOV_ACTIVITY_TOKEN_SHA256=await digest(new TextEncoder().encode(token));env.BOREAL_NOV_ACTIVITY_EXPIRES_AT=new Date(Date.now()+60000).toISOString();env.BOREAL_NOV_ACTIVITY_SOURCE_SHA256=sourceHash;env.BOREAL_NOV_ACTIVITY_OLD_SHA256=oldHash;env.BOREAL_NOV_ACTIVITY_BASELINE_SHA256=baselineHash;
+ const rows=[{line:2,row:changed,old},{line:3,row:novel,old:null},{line:4,row:{...novel,atividade_id:'102',responsavel_original:'Danielle'},old:null}];
+ const call=override=>novemberSelectiveActivityMaintenance(new Request('https://boreal.test/api/maintenance/selective-activity-update-20261109',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify({...body(rows),action:'preview',...override})}),env);
+ const preview=await call({});assert.equal(preview.counts.ready,2);assert.equal(preview.counts.issues,1);
+ await call({action:'apply',epoch:preview.epoch});
+ assert.equal(env.sqlite.prepare("SELECT COUNT(*) AS n FROM import_records WHERE kind='Atividades'").get().n,2);
+ assert.equal(env.sqlite.prepare("SELECT COUNT(*) AS n FROM activity_update_audit WHERE source_key='102'").get().n,0);
 });
