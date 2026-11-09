@@ -13,7 +13,7 @@ const steps={
   stock_intake:{module:'stock',from:'awaiting_setup',to:body=>body.available?'maintenance':'awaiting_goods',label:'Estoque recebeu o pedido'},
   stock_arrived:{module:'stock',from:'awaiting_goods',to:'maintenance',label:'Mercadoria disponível no estoque'},
   stock_reserve:{module:'stock',from:null,to:null,label:'Reserva registrada pelo Estoque'},
-  maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Manutenção iniciada'},
+  maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Técnico designado; equipamento em manutenção'},
   maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'accounting',label:'Configuração concluída; enviado ao Contábil'},
   accounting_save:{module:'accounting',from:null,to:null,label:'Contábil atualizou o faturamento'},
   accounting_stock:{module:'accounting',from:null,to:null,label:'Contábil atualizou a baixa no estoque contábil'},
@@ -72,7 +72,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   let reserveLines=null;
   if(body.action==='stock_reserve'&&(!['maintenance','maintenance_in_progress','accounting','dispatch_pending','dispatch_preparing'].includes(row.status)||workflow.stockReservation))throw new UserError('Esta reserva não está disponível para o pedido.',409);
   if(body.action==='stock_reserve'||body.action==='stock_arrived'||body.action==='stock_next_delivery'||body.action==='stock_intake'&&body.available===true){
-    if(body.action==='stock_next_delivery'){delete workflow.shipping;delete workflow.stockReservation;delete workflow.dispatchAt;delete workflow.technicians;delete workflow.configurationNotes;}
+    if(body.action==='stock_next_delivery'){delete workflow.shipping;delete workflow.stockReservation;delete workflow.dispatchAt;delete workflow.technicians;delete workflow.configurationNotes;delete workflow.maintenanceStartedAt;delete workflow.maintenanceFinishedAt;}
     workflow.batchItems=selectShipment(payload,workflow,body.quantities);if(body.action!=='stock_reserve')workflow.flowVersion=2;delete workflow.stockReviewRequired;
     reserveLines=await validateStockLines(env,body.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),reserveLines,workflow.company||'Boreal');
     const expectedEquipment=shipmentItems(payload,workflow).filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0);
@@ -87,14 +87,18 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.warrantyMonths=body.warrantyMonths;workflow.saleAt=date(body.saleAt,'data de venda');details={warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
   }
   if(body.action==='maintenance_start'){
-    if(!Array.isArray(body.technicians)||body.technicians.length<1||body.technicians.length>technicians.size||new Set(body.technicians).size!==body.technicians.length||body.technicians.some(name=>!technicians.has(name)))throw new UserError('Selecione um ou mais técnicos da Manutenção.');
-    workflow.technicians=[...body.technicians];details={technicians:workflow.technicians};
+    if(!Array.isArray(body.technicians)||body.technicians.length!==1||!technicians.has(body.technicians[0]))throw new UserError('Selecione o técnico responsável pela Manutenção.');
+    const technician=body.technicians[0];workflow.technicians=[technician];workflow.maintenanceStartedAt=now;delete workflow.maintenanceFinishedAt;
+    workflow.maintenancePeriods=[...(workflow.maintenancePeriods||[]),{technician,startAt:now,finishAt:null}];
+    details={technicians:[technician],maintenanceStartedAt:now};
   }
   if(body.action==='maintenance_finish'){
     if(!Array.isArray(workflow.technicians)||!workflow.technicians.length)throw new UserError('Defina os técnicos antes de concluir a manutenção.');
     const notes=typeof body.configurationNotes==='string'?body.configurationNotes.trim():'';
     if(!notes||notes.length>2000)throw new UserError('Descreva a configuração realizada (até 2.000 caracteres).');
-    workflow.configurationNotes=notes;workflow.flowVersion=2;details={configurationNotes:notes};
+    workflow.configurationNotes=notes;workflow.flowVersion=2;workflow.maintenanceFinishedAt=now;
+    const lastPeriod=workflow.maintenancePeriods?.at(-1);if(lastPeriod&&!lastPeriod.finishAt)lastPeriod.finishAt=now;
+    details={configurationNotes:notes,maintenanceFinishedAt:now};
   }
   if(body.action==='accounting_save'){
     const batch=body.billingBatch??((workflow.deliveries||[]).length+1),existing=(workflow.billings||[]).find(b=>b.batch===batch);
