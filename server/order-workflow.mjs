@@ -78,6 +78,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(typeof body.available!=='boolean')throw new UserError('Informe se há mercadoria disponível.');
     orderRef=String(body.orderRef||'').trim();
     if(!/^[\p{L}\p{N}][\p{L}\p{N} ._/-]{0,79}$/u.test(orderRef))throw new UserError('Informe o número do pedido (até 80 caracteres).');
+    if(payload.contractLink&&row.order_ref!==orderRef)throw new UserError('Mantenha o número gerado para esta movimentação vinculada ao contrato.',409);
     const duplicate=await env.DB.prepare('SELECT id FROM client_orders WHERE order_ref = ? AND id != ?').bind(orderRef,id).first();
     if(duplicate)throw new UserError('Este número já pertence a outro pedido.',409);
     if(!Number.isSafeInteger(body.warrantyMonths)||body.warrantyMonths<0||body.warrantyMonths>120)throw new UserError('Informe a garantia do projeto de 0 a 120 meses.');
@@ -166,7 +167,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     const serialNotes=typeof body.serialNotes==='string'?body.serialNotes.trim():'';
     if(serialNotes.length>3000)throw new UserError('As observações de número de série podem ter até 3.000 caracteres.');
     const items=shipmentItems(payload,workflow), serialItems=serialRequiredItems(items,body.noSerialItems), equipmentSerials=validateSerials(body.equipmentSerials,serialItems),serialRows=validateSerialRows(body.serialRows,serialItems,equipmentSerials);
-    for(const entry of equipmentSerials){const prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(normalizeSerial(entry.serial)).first();if(prior)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}
+    for(const entry of equipmentSerials){const key=normalizeSerial(entry.serial),prior=await env.DB.prepare('SELECT order_id FROM service_equipment WHERE serial_key=?').bind(key).first();if(prior){const manual='manual:'+String(entry.serial).normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' '),returned=await env.DB.prepare("SELECT 1 AS ok FROM service_equipment se LEFT JOIN client_orders origin ON origin.id=se.order_id JOIN rental_contracts c ON c.order_id=COALESCE(json_extract(origin.payload,'$.contractLink.parentId'),se.order_id) JOIN json_each(c.payload,'$.returnedSerials') r WHERE se.serial_key=? AND (r.value=? OR r.value IN (SELECT 'unit:'||id FROM inventory_serial_units WHERE kind='equipment' AND serial_key=?)) LIMIT 1").bind(key,manual,key.replace(/\s+/g,'')).first();if(!returned)throw new UserError('Número de série já registrado em outro pedido: '+entry.serial,409);}}
     const stockLines=await validateStockLines(env,body.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),stockLines,workflow.company||'Boreal');
     if(!workflow.stockReservation){
       if(!row.created_at||row.created_at>='2026-10-27T20:15:17.442Z')throw new UserError('O Estoque precisa registrar a reserva deste pedido antes da expedição.',409);

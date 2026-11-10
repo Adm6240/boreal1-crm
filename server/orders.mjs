@@ -4,9 +4,10 @@ import {goalOwnersForYear} from './goals-settings.mjs';
 import {salesNameKey} from './sales-history.mjs';
 import {UserError,limitedBody} from './email.mjs';
 import {setProjectStage} from './project-stages.mjs';
+import {nextLinkedReference,linkedDates,linkedCharge} from './contract-linked.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
-const movements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)','Empréstimo','Doação','Substituição']);
+const movements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)','Empréstimo','Doação','Substituição','Backup']);
 const revenueMovements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)']);
 const brazilMonth=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'});
 const normalize=value=>value.normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
@@ -38,6 +39,7 @@ function validate(body,client,previousItems=[]){
   const movement=text(body.movement,'Movimentação',50,true);let orderValue=body.orderValue;
   if(!movements.has(movement))throw new UserError('Selecione uma movimentação válida.');
   if(typeof orderValue!=='number' || !Number.isFinite(orderValue) || orderValue<0 || orderValue>1e12 || Math.abs(orderValue*100-Math.round(orderValue*100))>1e-6)throw new UserError('Informe o valor do pedido em reais, com até duas casas decimais.');
+  if(movement==='Backup'&&orderValue!==0)throw new UserError('O backup não pode ter cobrança.');
   const isRental=movement==='Locação simples (CL100)'||movement==='Locação com compras (CL200)';let rental;
   if(body.rental!=null){if(!isRental||!object(body.rental)||!Number.isSafeInteger(body.rental.months)||body.rental.months<1||body.rental.months>1200||typeof body.rental.monthlyValue!=='number'||!Number.isFinite(body.rental.monthlyValue)||body.rental.monthlyValue<0||body.rental.monthlyValue>1e12||Math.abs(body.rental.monthlyValue*100-Math.round(body.rental.monthlyValue*100))>1e-6)throw new UserError('Confira o prazo e o valor mensal da locação.');rental={months:body.rental.months,monthlyValue:body.rental.monthlyValue};}
   const contractMonths=body.contractMonths;if(contractMonths!==undefined&&(movement!=='Empréstimo'||!Number.isSafeInteger(contractMonths)||contractMonths<1||contractMonths>1200))throw new UserError('Informe o prazo do empréstimo de 1 a 1.200 meses.');
@@ -115,13 +117,34 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND id = ?').bind(client.id,body.id).first();
   const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=? AND status!='cancelled'").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
   let row=await find();
+  let linkedParentRevision=null;const oldLink=row?JSON.parse(row.payload).contractLink:null,requestedLink=body.contractLink||oldLink;
+  if(requestedLink){
+    if(!object(requestedLink)||!uuid.test(requestedLink.parentId||'')||!['backup','addendum'].includes(requestedLink.type)||requestedLink.parentId===body.id)throw new UserError('Confira o contrato original.');
+    if(oldLink&&(oldLink.parentId!==requestedLink.parentId||oldLink.type!==requestedLink.type))throw new UserError('A movimentação já está vinculada a outro contrato.',409);
+    const parent=await env.DB.prepare('SELECT o.*,c.payload contract_payload FROM client_orders o LEFT JOIN rental_contracts c ON c.order_id=o.id WHERE o.id=? AND o.client_id=?').bind(requestedLink.parentId,client.id).first();
+    if(!parent||parent.status==='cancelled')throw new UserError('Contrato original não encontrado para este cliente.',404);
+    const original=JSON.parse(parent.payload),parentWorkflow=JSON.parse(parent.workflow||'{}'),contract=parent.contract_payload?JSON.parse(parent.contract_payload):{state:'active'};
+    if(original.movement!=='Locação simples (CL100)'||original.contractLink||contract.state!=='active'||!parentWorkflow.receivedAt)throw new UserError('A movimentação exige um contrato CL100 em acompanhamento e com entrega confirmada.',409);
+    if(!parent.order_ref)throw new UserError('O pedido original precisa estar numerado.',409);linkedParentRevision=parent.revision;
+    if(actor?.role==='commercial'&&!sameConsultant(original.snapshot.consultant,actor.consultantName))throw new UserError('Você só pode movimentar contratos da sua carteira.',403);
+    if(normalize(original.snapshot.project)!==projectKey||body.company!==(parentWorkflow.company||'Boreal'))throw new UserError('Mantenha o projeto e a empresa do contrato original.');
+    if(requestedLink.type==='backup'&&payload.movement!=='Backup'||requestedLink.type==='addendum'&&(payload.movement!=='Locação simples (CL100)'||!payload.rental))throw new UserError('Confira o tipo e os valores da movimentação.');
+    if(requestedLink.type==='addendum'&&payload.rental.unitMonthlyValue===undefined)throw new UserError('Informe o valor mensal por equipamento do aditivo.');
+    if(requestedLink.type==='addendum'){const quantity=payload.items.filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0),charge=linkedCharge('addendum',quantity,payload.rental.unitMonthlyValue,payload.rental.months);if(charge.monthly!==payload.rental.monthlyValue||charge.total!==payload.orderValue)throw new UserError('Confira os valores e quantidades do aditivo.');}
+    const signatureDate=requestedLink.type==='addendum'?linkedDates('addendum',requestedLink.signatureDate,null,0).effectiveAt:null;
+    if(signatureDate&&signatureDate<parentWorkflow.receivedAt)throw new UserError('A assinatura do aditivo não pode ser anterior ao início do contrato.');
+    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());if(signatureDate&&signatureDate>today)throw new UserError('A data de assinatura não pode estar no futuro.');
+    payload.contractLink={parentId:parent.id,parentNumber:parent.order_ref,type:requestedLink.type,...(signatureDate?{signatureDate}:{})};serialized=JSON.stringify(payload);
+  }else if(payload.movement==='Backup')throw new UserError('Selecione o contrato CL100 original para este backup.');
   if(row){const old=JSON.parse(row.payload),wf=JSON.parse(row.workflow||'{}');if((body.hasSla===false||body.misuseSla===undefined)&&old.misuseSla!==undefined){payload.misuseSla=old.misuseSla;payload.misuseSlaPeriod=old.misuseSlaPeriod||'';}if((body.hasSla===false||body.pickupReturn===undefined)&&old.pickupReturn!==undefined)payload.pickupReturn=old.pickupReturn;for(const key of ['hasSla','slaPeriod','slaResponseTime','slaNotes'])if((body[key]===undefined||(body.hasSla===false&&key!=='hasSla'))&&old[key]!==undefined)payload[key]=old[key];if(body.misuseSlaPeriod===undefined&&old.misuseSlaPeriod!==undefined&&payload.misuseSla!==false)payload.misuseSlaPeriod=old.misuseSlaPeriod;if(body.warrantyMonths===undefined&&old.warrantyMonths!=null)payload.warrantyMonths=old.warrantyMonths;if(body.rental===undefined&&old.rental&&payload.movement===old.movement)payload.rental=old.rental;if(body.contractMonths===undefined&&old.contractMonths&&payload.movement===old.movement)payload.contractMonths=old.contractMonths;if(wf.warrantyMonths!=null&&body.warrantyMonths===undefined)payload.warrantyMonths=wf.warrantyMonths;serialized=JSON.stringify(payload);}
   if(row&&actor?.role==='commercial'&&!sameConsultant(JSON.parse(row.payload).snapshot.consultant,actor.consultantName))throw new UserError('Você só pode editar seus próprios pedidos.',403);
   if(!row){
     if(body.revision!==0)throw new UserError('Pedido não encontrado. Reabra o formulário.',409);
     const now=new Date().toISOString();
     // Independent orders share a project; retrying the same UUID stays idempotent.
-    await env.DB.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at,workflow) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now,JSON.stringify({company:body.company||'Boreal'})).run();
+    if(payload.contractLink){
+      for(let attempt=0;attempt<8&&!row;attempt++){const refs=await env.DB.prepare('SELECT order_ref FROM client_orders WHERE order_ref IS NOT NULL').all();const ref=nextLinkedReference(payload.contractLink.parentNumber,(refs.results||[]).map(r=>r.order_ref));if(ref.length>80)throw new UserError('Número do pedido original é longo demais para criar o sufixo.');await env.DB.prepare("INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at,workflow,order_ref) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM client_orders o LEFT JOIN rental_contracts c ON c.order_id=o.id WHERE o.id=? AND o.revision=? AND o.status!='cancelled' AND COALESCE(json_extract(c.payload,'$.state'),'active')='active') ON CONFLICT DO NOTHING").bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now,JSON.stringify({company:body.company||'Boreal'}),ref,payload.contractLink.parentId,linkedParentRevision).run();row=await find();}
+    }else await env.DB.prepare('INSERT INTO client_orders (id,client_id,project_key,payload,status,revision,author_id,updated_by,created_at,updated_at,workflow) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(body.id,client.id,projectKey,serialized,'awaiting_setup',1,user,user,now,now,JSON.stringify({company:body.company||'Boreal'})).run();
     row=await find();
     if(row?.id===body.id && row.payload===serialized && (!body.company||JSON.parse(row.workflow||'{}').company===body.company)){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order_new');return {order:orderData(row),created:true,projectValue:await projectValue()};}
   }
