@@ -22,3 +22,8 @@ assert.equal((await patch([{itemId:'eq',quantity:1,entryIncluded:false},{itemId:
 assert.equal((await patch(['eq','bat','chg','cap'].map(itemId=>({itemId,quantity:1,entryIncluded:itemId!=='cap'})))).status,200);
 assert.equal((await read(env)).kits[0].components.find(p=>p.itemId==='cap').entryIncluded,false);
 });
+test('Partial kit shipment reserves only the selected quantity and retains the remaining order balance',async()=>{
+ const {env}=await fixture(),id=crypto.randomUUID();assert.equal((await post(env,'/api/inventory/kit-entries',{id:'additional',kitId:'zq',quantity:5,condition:'new',date:'2026-11-03',reference:'Entrada complementar',location:'Boreal'})).status,200);
+ const order={id,revision:0,snapshot:{project:'Remessa parcial',consultant:'Danielle',value:7500},movement:'Venda',orderValue:7500,items:[{kind:'equipment',supplyMode:'kit',description:'ZQ-521',quantity:75}],delivery:{},notes:''};assert.equal((await post(env,'/api/client-orders?client=Cliente&state=MG',order)).status,201);
+ const action={action:'stock_intake',module:'stock',revision:1,available:true,orderRef:'KIT-PARCIAL',warrantyMonths:0,saleAt:'2026-11-03',quantities:[45],stockLines:['eq','bat','chg','cap'].map(itemId=>({itemId,quantity:45}))};const r=await post(env,'/api/orders/workflow/'+id,action);assert.equal(r.status,200,await r.clone().text());const saved=(await r.json()).order;assert.deepEqual(saved.workflow.batchItems,[45]);assert.equal(saved.items[0].quantity,75);assert.equal(saved.workflow.stockReservation.lines.find(l=>l.itemId==='eq').quantity,45);
+});

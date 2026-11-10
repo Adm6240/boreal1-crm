@@ -30,6 +30,6 @@ export async function validateKitOutbound(env,items,lines,location='Boreal'){
    if(valid){const count=amount/valid.find(p=>p.itemId===selected.itemId).quantity;for(const part of valid)required.set(part.itemId,(required.get(part.itemId)||0)+part.quantity*count);}
    if(!valid)throw new UserError('Pedido de kit completo: selecione a composição de saída com todos os acessórios, incluindo a capa cadastrada para o modelo.',409);
   }
-  if(remaining>0)throw new UserError('A quantidade separada não atende aos kits completos do pedido.',409);
+  if(remaining>0)throw new UserError('A quantidade de kits separada é menor que a quantidade informada para esta remessa. Para atendimento parcial, ajuste a quantidade da remessa e confira os componentes reservados.',409);
  }
 }
