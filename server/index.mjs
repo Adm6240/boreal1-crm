@@ -1,3 +1,4 @@
+import {pushHealth} from './push-health.mjs';
 import {pushPilotApi} from './push-pilot.mjs';
 import {partsRequestsApi} from './parts-requests.mjs';
 import {sameConsultant} from './consultant-identity.mjs';
@@ -279,6 +280,7 @@ async function api(request,env,url,ctx){
 }
 
 const handler={async fetch(request,env,ctx){const url=new URL(request.url);try{
+  if(url.pathname==='/push-health'&&request.method==='GET')return json(await pushHealth());
   if(url.pathname.startsWith('/api/'))return await api(request,env,url,ctx);
   if(!['GET','HEAD'].includes(request.method))return new Response('Método não permitido',{status:405});
   const asset=assets[url.pathname==='/'?'/index.html':url.pathname];if(!asset)return new Response('Página não encontrada',{status:404});
