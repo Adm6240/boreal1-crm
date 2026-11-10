@@ -18,6 +18,7 @@ const steps={
   accounting_save:{module:'accounting',from:null,to:null,label:'Contábil atualizou o faturamento'},
   accounting_stock:{module:'accounting',from:null,to:null,label:'Contábil atualizou a baixa no estoque contábil'},
   stock_next_delivery:{module:'stock',from:'partial_delivery',to:'maintenance',label:'Nova remessa encaminhada para configuração'},
+  stock_direct_accounting:{module:'stock',from:'maintenance',to:'accounting',label:'Estoque encaminhou acessórios diretamente ao Contábil'},
   dispatch_prepare:{module:'dispatch',from:'dispatch_pending',to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
   dispatch_save:{module:'dispatch',from:'dispatch_preparing',to:'dispatch_preparing',label:'Dados da expedição salvos'},
   dispatch:{module:'dispatch',from:'dispatch_preparing',to:'dispatched',label:'Enviado pela expedição'},
@@ -82,6 +83,11 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     details={available:body.available,orderRef,warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
   }
   let reserveLines=null;
+  if(body.action==='stock_direct_accounting'){
+    const lines=workflow.stockReservation?.lines;if(!Array.isArray(lines)||!lines.length)throw new UserError('A remessa precisa ter uma reserva de estoque antes de seguir ao Contábil.',409);
+    for(const line of lines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item?.kind!=='accessory')throw new UserError('O envio direto ao Contábil está disponível somente para remessas compostas por acessórios.',409);}
+    workflow.flowVersion=2;details={nextSector:'accounting'};
+  }
   if(body.action==='stock_reserve'&&(!['maintenance','maintenance_in_progress','accounting','dispatch_pending','dispatch_preparing'].includes(row.status)||workflow.stockReservation))throw new UserError('Esta reserva não está disponível para o pedido.',409);
   if(body.action==='stock_reserve'||body.action==='stock_arrived'||body.action==='stock_next_delivery'||body.action==='stock_intake'&&body.available===true){
     if(body.action==='stock_next_delivery'){delete workflow.shipping;delete workflow.stockReservation;delete workflow.dispatchAt;delete workflow.technicians;delete workflow.configurationNotes;delete workflow.maintenanceStartedAt;delete workflow.maintenanceFinishedAt;}
@@ -89,6 +95,11 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     reserveLines=await validateStockLines(env,body.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),reserveLines,workflow.company||'Boreal');
     await validateEquipmentReservation(env,shipmentItems(payload,workflow),reserveLines);
     workflow.stockReservation={lines:reserveLines,at:now,by:user};details={...details,reserved:true};
+    if(body.action!=='stock_reserve'&&body.nextSector!==undefined){
+      if(!['maintenance','accounting'].includes(body.nextSector))throw new UserError('Selecione a próxima etapa da remessa.');
+      if(body.nextSector==='accounting')for(const line of reserveLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item?.kind!=='accessory')throw new UserError('O envio direto ao Contábil está disponível somente para remessas compostas por acessórios. Equipamentos devem seguir para a Manutenção.',409);}
+      statusOverride=body.nextSector;details.nextSector=body.nextSector;
+    }
   }
   if(body.action==='stock_warranty'){
     if(['dispatched','completed'].includes(row.status))throw new UserError('Pedido já enviado; dados históricos exigem revisão administrativa.');
@@ -190,7 +201,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     delete workflow.stockReservation;
     details={receivedAt,deliveryNumber:workflow.deliveries.length,quantities};
   }
-  let status=statusOverride||(typeof step.to==='function'?step.to(body):(step.to||row.status));if(status==='maintenance'&&!shipmentItems(payload,workflow).some(item=>item.kind==='equipment'&&item.quantity>0)){status='accounting';workflow.flowVersion=2;}workflow.mutationKey=crypto.randomUUID();
+  let status=statusOverride||(typeof step.to==='function'?step.to(body):(step.to||row.status));if(status==='maintenance'&&body.nextSector===undefined&&!shipmentItems(payload,workflow).some(item=>item.kind==='equipment'&&item.quantity>0)){status='accounting';workflow.flowVersion=2;}workflow.mutationKey=crypto.randomUUID();
   workflow.events=[...(workflow.events||[]),{action:body.action,label:body.action==='accounting_save'?(body.pendingBilling?'Liberado à Expedição · PENDENTE FATURAMENTO':'Faturamento concluído no Contábil'):status==='partial_delivery'?'Entrega parcial confirmada · saldo de mercadoria pendente':status==='accounting'&&step.module==='stock'?'Mercadoria disponível; enviado ao Contábil':step.label,status,at:now,by:user,...details}];
   let updated;
   try{const update=env.DB.prepare('UPDATE client_orders SET payload = ?, status = ?, order_ref = ?, workflow = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = ? AND status = ? AND revision = ? RETURNING *').bind(JSON.stringify(payload),status,orderRef,JSON.stringify(workflow),user,now,id,row.status,row.revision);
