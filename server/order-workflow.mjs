@@ -14,12 +14,12 @@ const steps={
   stock_arrived:{module:'stock',from:'awaiting_goods',to:'maintenance',label:'Mercadoria disponível no estoque'},
   stock_reserve:{module:'stock',from:null,to:null,label:'Reserva registrada pelo Estoque'},
   maintenance_start:{module:'maintenance',from:'maintenance',to:'maintenance_in_progress',label:'Técnico designado; equipamento em manutenção'},
-  maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'accounting',label:'Configuração concluída; enviado ao Contábil'},
+  maintenance_finish:{module:'maintenance',from:'maintenance_in_progress',to:'accounting',label:'Configuração concluída; enviado ao Contábil e à Expedição'},
   accounting_save:{module:'accounting',from:null,to:null,label:'Contábil atualizou o faturamento'},
   accounting_stock:{module:'accounting',from:null,to:null,label:'Contábil atualizou a baixa no estoque contábil'},
   stock_next_delivery:{module:'stock',from:'partial_delivery',to:'maintenance',label:'Nova remessa encaminhada para configuração'},
   stock_direct_accounting:{module:'stock',from:'maintenance',to:'accounting',label:'Estoque encaminhou acessórios diretamente ao Contábil'},
-  dispatch_prepare:{module:'dispatch',from:'dispatch_pending',to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
+  dispatch_prepare:{module:'dispatch',from:null,to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
   dispatch_save:{module:'dispatch',from:'dispatch_preparing',to:'dispatch_preparing',label:'Dados da expedição salvos'},
   dispatch:{module:'dispatch',from:'dispatch_preparing',to:'dispatched',label:'Enviado pela expedição'},
   stock_complete:{module:'stock',from:'dispatched',to:'completed',label:'Entrega confirmada no cliente'}
@@ -72,6 +72,8 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   if(row.status==='cancelled')throw new UserError('Pedido cancelado. Consulte o histórico de cancelamento.',409);
   if((step.from&&row.status!==step.from)||row.revision!==body.revision)throw new UserError('O pedido mudou de etapa. Atualize a tela antes de continuar.',409);
   const workflow=JSON.parse(row.workflow||'{}'),payload=JSON.parse(row.payload),now=new Date().toISOString();let serialPlan=null;let orderRef=row.order_ref,details={},uploaded=[];let statusOverride=null;
+  if(body.action==='dispatch_prepare'&&!['accounting','dispatch_pending'].includes(row.status))throw new UserError('Este pedido ainda não está disponível para preparo.',409);
+  if(body.action==='dispatch_prepare'&&row.status==='accounting')workflow.flowVersion=2;
   if(body.action==='stock_intake'){
     if(typeof body.available!=='boolean')throw new UserError('Informe se há mercadoria disponível.');
     orderRef=String(body.orderRef||'').trim();
@@ -123,7 +125,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   }
   if(body.action==='accounting_save'){
     const batch=body.billingBatch??((workflow.deliveries||[]).length+1),existing=(workflow.billings||[]).find(b=>b.batch===batch);
-    if(!Number.isSafeInteger(batch)||batch<1||!(row.status==='accounting'&&batch===(workflow.deliveries||[]).length+1||existing?.status==='pending'))throw new UserError('Não há faturamento disponível para esta remessa.',409);
+    if(!Number.isSafeInteger(batch)||batch<1||!(['accounting','dispatch_preparing'].includes(row.status)&&!existing&&batch===(workflow.deliveries||[]).length+1||existing?.status==='pending'))throw new UserError('Não há faturamento disponível para esta remessa.',409);
     if(typeof body.pendingBilling!=='boolean')throw new UserError('Informe se o faturamento ficará pendente.');
     if(existing?.status==='pending'&&body.pendingBilling)throw new UserError('Preencha os documentos para regularizar o faturamento pendente.');
     const invoiceNumber=String(body.invoiceNumber||'').trim(),contractNumber=String(body.contractNumber||'').trim(),notes=String(body.accountingNotes||'').trim();
@@ -139,7 +141,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     try{if(body.invoiceFile){invoiceFile=await accountingDocument(env,id,body.invoiceFile,'invoice');uploaded.push(invoiceFile.key);}if(body.contractFile){contractFile=await accountingDocument(env,id,body.contractFile,'contract');uploaded.push(contractFile.key);}}catch(error){if(uploaded.length)await env.BUCKET.delete(uploaded);throw error;}
     const billing={batch,status:body.pendingBilling?'pending':'completed',invoiceNumber:body.pendingBilling?null:invoiceNumber,contractNumber:body.pendingBilling?null:contractNumber,invoiceFile:body.pendingBilling?null:invoiceFile,contractFile:body.pendingBilling?null:contractFile,notes,at:now,by:user};
     workflow.billings=[...(workflow.billings||[]).filter(b=>b.batch!==batch),billing];
-    if(!body.pendingBilling){if(workflow.shipping?.billingBatch===batch){workflow.shipping.documentType='invoice';workflow.shipping.invoiceNumber=invoiceNumber;}for(const delivery of workflow.deliveries||[])if(delivery.number===batch&&delivery.shipping){delivery.shipping.documentType='invoice';delivery.shipping.invoiceNumber=invoiceNumber;}}
+    if(workflow.shipping?.billingBatch===batch){workflow.shipping.documentType=body.pendingBilling?'pending':'invoice';workflow.shipping.invoiceNumber=body.pendingBilling?null:invoiceNumber;}if(!body.pendingBilling)for(const delivery of workflow.deliveries||[])if(delivery.number===batch&&delivery.shipping){delivery.shipping.documentType='invoice';delivery.shipping.invoiceNumber=invoiceNumber;}
     statusOverride=row.status==='accounting'?'dispatch_pending':row.status;
     details={billingBatch:batch,pendingBilling:body.pendingBilling};
   }
@@ -151,9 +153,9 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   }
   if(body.action==='dispatch_save'){
     const billing=(workflow.billings||[]).find(b=>b.batch===(workflow.deliveries||[]).length+1);
-    if(workflow.flowVersion===2&&!billing)throw new UserError('Aguarde a liberação do Contábil.',409);
-    const documentType=billing?.status==='pending'?'pending':billing?.invoiceNumber?'invoice':body.documentType;
-    if(!['invoice','declaration'].includes(documentType)&&!(documentType==='pending'&&billing?.status==='pending'))throw new UserError('Selecione nota fiscal ou declaração de conteúdo.');
+    const awaitingAccounting=workflow.flowVersion===2&&!billing;
+    const documentType=awaitingAccounting?'awaiting_accounting':billing?.status==='pending'?'pending':billing?.invoiceNumber?'invoice':body.documentType;
+    if(!['invoice','declaration'].includes(documentType)&&!(documentType==='pending'&&billing?.status==='pending')&&documentType!=='awaiting_accounting')throw new UserError('Selecione nota fiscal ou declaração de conteúdo.');
     const invoiceNumber=billing?.invoiceNumber||(typeof body.invoiceNumber==='string'?body.invoiceNumber.trim():'');
     if(invoiceNumber.length>80 || documentType==='invoice'&&!invoiceNumber)throw new UserError('Informe o número da nota fiscal.');
     if(!carriers.has(body.carrier))throw new UserError('Selecione a forma de transporte.');

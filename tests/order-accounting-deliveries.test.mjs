@@ -18,7 +18,7 @@ test('Two physical shipments keep pending billing visible, debit only each shipm
  await move({module:'stock',action:'stock_intake',orderRef:'PARCIAL-100',available:true,warrantyMonths:12,saleAt:'2026-10-01',quantities:[2,2],stockLines:lines});
  assert.equal(s.order.status,'maintenance');
  async function configure(){await move({module:'maintenance',action:'maintenance_start',technicians:['Vitor']});await move({module:'maintenance',action:'maintenance_finish',configurationNotes:'Configurado e testado'});assert.equal(s.order.status,'accounting');}
- await configure();await move({module:'dispatch',action:'dispatch_prepare'},409);
+ await configure();
  await move({module:'accounting',action:'accounting_save',pendingBilling:false,invoiceNumber:'NF1',invoiceFile:file},400);
  await move({module:'accounting',action:'accounting_save',pendingBilling:true});
  assert.equal(s.order.status,'dispatch_pending');assert.equal(s.order.workflow.billings[0].status,'pending');
@@ -63,6 +63,17 @@ test('Accounting rejects missing documents and stale updates without storing fil
  await move({module:'accounting',action:'accounting_save',pendingBilling:true,invoiceNumber:'NF'},400);
  await move({module:'accounting',action:'accounting_save',pendingBilling:true,revision:0},409);
  await move({module:'accounting',action:'accounting_save',pendingBilling:true});assert.equal(s.order.status,'dispatch_pending');
+});
+
+test('Dispatch prepares in parallel with accounting but cannot ship before accounting releases the batch',async()=>{
+ const s=await setup(),{env,id,move}=s,lines=[{itemId:'printer',quantity:2},{itemId:'cable',quantity:2}];
+ await move({module:'stock',action:'stock_intake',orderRef:'PARALELO',available:true,warrantyMonths:12,saleAt:'2026-10-01',quantities:[2,2],stockLines:lines});
+ await move({module:'maintenance',action:'maintenance_start',technicians:['Vitor']});await move({module:'maintenance',action:'maintenance_finish',configurationNotes:'Configurado'});
+ env.sqlite.prepare("UPDATE app_users SET role='dispatch'").run();const visible=await (await worker.fetch(request('/api/orders/workflow'),env)).json();assert.ok(visible.orders.some(o=>o.id===id&&o.status==='accounting'));
+ await move({module:'dispatch',action:'dispatch_prepare'});await move({module:'dispatch',action:'dispatch_save',carrier:'Interna',volumeCount:1,serialChecked:true,stockLines:lines,equipmentSerials:['PAR-1','PAR-2'].map(serial=>({itemIndex:0,serial}))});assert.equal(s.order.workflow.shipping.documentType,'awaiting_accounting');
+ await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-10-02'},409);assert.equal(s.order.status,'dispatch_preparing');assert.equal(env.sqlite.prepare("SELECT balance FROM inventory_items WHERE id='printer'").get().balance,4);
+ env.sqlite.prepare("UPDATE app_users SET role='accounting'").run();await move({module:'accounting',action:'accounting_save',pendingBilling:false,invoiceNumber:'NF-PAR',invoiceFile:file});assert.equal(s.order.status,'dispatch_preparing');assert.equal(s.order.workflow.shipping.documentType,'invoice');assert.equal(s.order.workflow.shipping.invoiceNumber,'NF-PAR');
+ env.sqlite.prepare("UPDATE app_users SET role='dispatch'").run();await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-10-02'});assert.equal(s.order.status,'dispatched');assert.equal(env.sqlite.prepare("SELECT balance FROM inventory_items WHERE id='printer'").get().balance,2);
 });
 
 
