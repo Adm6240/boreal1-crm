@@ -4,7 +4,7 @@ import {createECDH,hkdfSync,createDecipheriv,createPublicKey,verify} from 'node:
 import {b64,encryptPush,vapidAuthorization,validEndpoint} from '../server/web-push.mjs';
 import {pushPilotApi,deliverPilot} from '../server/push-pilot.mjs';
 import {environment,request} from './helpers.mjs';
-const auth={id:'pilot-admin',role:'admin'};
+const auth={id:'11111111-1111-4111-8111-111111111111',role:'admin'};
 const url=path=>new URL('https://boreal.test/api/push-pilot'+path);
 function subscription(){const ecdh=createECDH('prime256v1');ecdh.generateKeys();return {ecdh,sub:{endpoint:'https://fcm.googleapis.com/fcm/send/test-only',keys:{p256dh:ecdh.getPublicKey().toString('base64url'),auth:Buffer.alloc(16,7).toString('base64url')}}};}
 const post=(path,data)=>request('/api/push-pilot'+path,{method:'POST',body:JSON.stringify(data)});
@@ -15,7 +15,7 @@ test('Web Push payload decrypts independently and VAPID verifies with endpoint a
 });
 test('Pilot limits destinations, stores no private keys in configuration, scopes devices and disables pending delivery',async()=>{
  const env=environment(),{sub}=subscription();for(const endpoint of ['http://fcm.googleapis.com/test','https://127.0.0.1/','https://fcm.googleapis.com.evil.test/','https://user:pass@fcm.googleapis.com/'])assert.equal(validEndpoint(endpoint),false);
- await assert.rejects(()=>pushPilotApi(request('/api/push-pilot'),env,{id:'other',role:'maintenance'},url('')),e=>e.status===403);
+ await assert.rejects(()=>pushPilotApi(request('/api/push-pilot'),env,{id:'other',role:'unknown'},url('')),e=>e.status===403);
  const config=await pushPilotApi(request('/api/push-pilot'),env,auth,url(''));assert.equal(config.publicKey.length,87);assert.equal(config.privateKey,undefined);
  const device=await pushPilotApi(post('/subscribe',{subscription:sub}),env,auth,url('/subscribe'));await assert.rejects(()=>pushPilotApi(post('/test',device),env,{id:'other',role:'admin'},url('/test'),{waitUntil(){}}),/Ative/);
  env.sqlite.prepare('INSERT INTO push_pilot_tests VALUES (?,?,?,?,?,?,?)').run('pending',auth.id,device.deviceId,'scheduled',Date.now(),Date.now(),null);
