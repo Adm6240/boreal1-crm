@@ -1,3 +1,4 @@
+import {ownerMigrationEndpoint} from './owner-migration-preview.mjs';
 import {pushHealth} from './push-health.mjs';
 import {pushPilotApi} from './push-pilot.mjs';
 import {partsRequestsApi} from './parts-requests.mjs';
@@ -88,6 +89,7 @@ async function receiveCopy(request,env){
 }
 async function api(request,env,url,ctx){
   bindings(env);
+  if(url.pathname==='/api/maintenance/owner-migration-20261110')return json(await ownerMigrationEndpoint(request,env));
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
   if(url.pathname==='/api/maintenance/entry-removal-20261021')return json(await removeRequestedInventoryEntry(request,env));
