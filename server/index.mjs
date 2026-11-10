@@ -1,3 +1,4 @@
+import {pushPilotApi} from './push-pilot.mjs';
 import {partsRequestsApi} from './parts-requests.mjs';
 import {sameConsultant} from './consultant-identity.mjs';
 import {purchaseOrdersApi} from './purchase-orders.mjs';
@@ -84,7 +85,7 @@ async function receiveCopy(request,env){
   const raw=await limitedBody(request),email=await parseEmail(raw.buffer,'mensagem.eml');
   return json(await storeEmail(env,client,email,raw,'mensagem.eml','','email-receiver','bcc'),201);
 }
-async function api(request,env,url){
+async function api(request,env,url,ctx){
   bindings(env);
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
@@ -105,6 +106,7 @@ async function api(request,env,url){
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:principal});
   const inventoryReset=url.pathname==='/api/inventory/reset'&&request.method==='POST';
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
+  if(url.pathname.startsWith('/api/push-pilot'))return json(await pushPilotApi(request,env,auth,url,ctx));
   if(url.pathname==='/api/crm-reset')return json(await resetApi(request,env,auth));
   if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
   const sharedActivityMatch=url.pathname.match(/^\/api\/shared-activities\/([a-f0-9-]{36})\/(-?\d+)$/);
@@ -276,12 +278,12 @@ async function api(request,env,url){
   throw new UserError('Recurso não encontrado.',404);
 }
 
-const handler={async fetch(request,env){const url=new URL(request.url);try{
-  if(url.pathname.startsWith('/api/'))return await api(request,env,url);
+const handler={async fetch(request,env,ctx){const url=new URL(request.url);try{
+  if(url.pathname.startsWith('/api/'))return await api(request,env,url,ctx);
   if(!['GET','HEAD'].includes(request.method))return new Response('Método não permitido',{status:405});
   const asset=assets[url.pathname==='/'?'/index.html':url.pathname];if(!asset)return new Response('Página não encontrada',{status:404});
   const data=request.method==='HEAD'?null:Uint8Array.from(atob(asset.data),char=>char.charCodeAt(0));
   return new Response(data,{headers:{'Content-Type':asset.type,'Cache-Control':/^(text\/html|text\/javascript|text\/css)/.test(asset.type)?'no-cache, must-revalidate':'public, max-age=3600','X-Content-Type-Options':'nosniff'}});
 }catch(error){if(error instanceof UserError)return json({error:error.message},error.status);console.error('Client history request failed',{path:url.pathname,error:error.name});return json({error:'Não foi possível concluir agora. Seus dados não foram alterados; tente novamente.'},503);}}};
 
-export default {async fetch(request,env){return secureResponse(await handler.fetch(request,env));}};
+export default {async fetch(request,env,ctx){return secureResponse(await handler.fetch(request,env,ctx));}};
