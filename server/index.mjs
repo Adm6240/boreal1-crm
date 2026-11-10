@@ -199,7 +199,7 @@ async function api(request,env,url,ctx){
   const classificationMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/classification$/);
   if(classificationMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json({client:await classifyProfile(request,env,classificationMatch[1],user)});}
   const consultantMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/consultant$/);
-  if(consultantMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator');return json(await assignConsultant(request,env,consultantMatch[1],user));}
+  if(consultantMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json(await assignConsultant(request,env,consultantMatch[1],user,auth));}
   if(url.pathname==='/api/client-orders' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');const orders=await listOrders(env,await lookupClient(env,context(url)));return json({orders:auth.role==='commercial'?orders.filter(order=>sameConsultant(order.snapshot.consultant,auth.consultantName)):orders});}
   if(url.pathname==='/api/project-stages' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({stages:await listProjectStages(env,await lookupClient(env,context(url)))});}
   if(url.pathname==='/api/project-stages' && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');const client=await ensureForUser(env,context(url));return json({project:await saveProjectStage(request,env,client,user)});}

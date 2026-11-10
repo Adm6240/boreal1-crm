@@ -3,6 +3,7 @@ import '../public/assets/activity-identity.js';
 import {UserError,limitedBody,clientKey} from './email.mjs';
 import {allowedClients,requireClient} from './security.mjs';
 import {listConsultants} from './users.mjs';
+import {sameConsultant} from './consultant-identity.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 const classifications=new Set(['','Concessionária','Indústria','Varejo','Empreiteiro']);
@@ -172,7 +173,7 @@ export async function classifyProfile(request,env,id,user){
   return profileData(updated);
 }
 
-export async function assignConsultant(request,env,id,user){
+export async function assignConsultant(request,env,id,user,actor=null){
   if(!uuid.test(id))throw new UserError('Cliente não encontrado.',404);
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Consultor inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,8*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Consultor inválido.');}
@@ -182,12 +183,12 @@ export async function assignConsultant(request,env,id,user){
   if(!consultant)throw new UserError('Selecione um consultor ativo.');
   const existing=await env.DB.prepare('SELECT * FROM client_profiles WHERE id=?').bind(id).first();if(!existing)throw new UserError('Cliente não encontrado.',404);
   if(existing.revision!==body.revision)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra antes de alterar o consultor.',409);
-  const profile=JSON.parse(existing.payload);profile.consultant=consultant;const payload=JSON.stringify(profile),now=new Date().toISOString();
+  const profile=JSON.parse(existing.payload);if(actor?.role==='commercial'&&!sameConsultant(profile.consultant,actor.consultantName))throw new UserError('Você só pode transferir clientes pelos quais é responsável.',403);const previousConsultant=profile.consultant||'';profile.consultant=consultant;const payload=JSON.stringify(profile),now=new Date().toISOString();
   await env.DB.batch([
     env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM client_profiles WHERE id=? AND revision=?) THEN 1 ELSE json('client_revision_conflict') END").bind(id,body.revision),
     env.DB.prepare('UPDATE client_profiles SET payload=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=?').bind(payload,user,now,id,body.revision),
     env.DB.prepare("INSERT INTO client_access (client_id,user_id,granted_by) SELECT ?,id,? FROM app_users WHERE active=1 AND role='commercial' AND LOWER(TRIM(COALESCE(consultant_name,name)))=LOWER(TRIM(?)) LIMIT 1 ON CONFLICT DO NOTHING").bind(id,user,consultant),
-    env.DB.prepare('INSERT INTO security_events (actor_id,action,target,created_at) VALUES (?,?,?,?)').bind(user,'client_consultant_changed',id+':'+consultant,now)
+    env.DB.prepare('INSERT INTO security_events (actor_id,action,target,created_at) VALUES (?,?,?,?)').bind(user,'client_consultant_changed',JSON.stringify({client:id,from:previousConsultant,to:consultant}),now)
   ]);
   const updated=await env.DB.prepare('SELECT * FROM client_profiles WHERE id=?').bind(id).first();
   if(updated?.revision!==body.revision+1||updated?.payload!==payload)throw new UserError('Este cliente foi atualizado em outra sessão. Reabra antes de alterar o consultor.',409);
