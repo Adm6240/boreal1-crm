@@ -43,6 +43,18 @@ function validateSerialRows(value,items,equipmentSerials){
   return rows;
 }
 
+async function validateEquipmentReservation(env,items,lines){
+ const requested=items.filter(i=>i.kind==='equipment'&&i.quantity>0);
+ let actual=0;const catalog=[];for(const line of lines){const item=await env.DB.prepare('SELECT kind,name,sku FROM inventory_items WHERE id=?').bind(line.itemId).first();catalog.push({...line,...item});if(item.kind==='equipment')actual+=line.quantity;}
+ const expected=requested.reduce((n,i)=>n+i.quantity,0);if(actual===expected)return;
+ // Older cover orders can be classified as a single equipment in the commercial form.
+ if(requested.length===1&&items.filter(i=>i.quantity>0).length===1&&requested[0].supplyMode==='single'&&catalog.length===1&&catalog[0].kind==='accessory'&&catalog[0].quantity===expected){
+  const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();const source=norm([requested[0].brand,requested[0].description].join(' ')),dest=norm([catalog[0].name,catalog[0].sku].join(' '));const model=source.match(/\b[a-z]{1,5}\d[\w-]*/g)||[];
+  if(/\bcapas?\b/.test(source)&&/\bcapas?\b/.test(dest)&&model.some(m=>dest.includes(m)))return;
+ }
+ throw new UserError('A quantidade de equipamentos reservada deve corresponder à quantidade do pedido.',409);
+}
+
 export async function listWorkflowOrders(env){
   const rows=await env.DB.prepare('SELECT * FROM client_orders ORDER BY created_at DESC').all();
   return {orders:(rows.results||[]).map(orderData)};
@@ -75,9 +87,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(body.action==='stock_next_delivery'){delete workflow.shipping;delete workflow.stockReservation;delete workflow.dispatchAt;delete workflow.technicians;delete workflow.configurationNotes;delete workflow.maintenanceStartedAt;delete workflow.maintenanceFinishedAt;}
     workflow.batchItems=selectShipment(payload,workflow,body.quantities);if(body.action!=='stock_reserve')workflow.flowVersion=2;delete workflow.stockReviewRequired;
     reserveLines=await validateStockLines(env,body.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),reserveLines,workflow.company||'Boreal');
-    const expectedEquipment=shipmentItems(payload,workflow).filter(item=>item.kind==='equipment').reduce((sum,item)=>sum+item.quantity,0);
-    let actualEquipment=0;for(const line of reserveLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item.kind==='equipment')actualEquipment+=line.quantity;}
-    if(actualEquipment!==expectedEquipment)throw new UserError('A quantidade de equipamentos reservada deve corresponder à quantidade do pedido.',409);
+    await validateEquipmentReservation(env,shipmentItems(payload,workflow),reserveLines);
     workflow.stockReservation={lines:reserveLines,at:now,by:user};details={...details,reserved:true};
   }
   if(body.action==='stock_warranty'){
@@ -148,9 +158,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(!workflow.stockReservation){
       if(!row.created_at||row.created_at>='2026-10-27T20:15:17.442Z')throw new UserError('O Estoque precisa registrar a reserva deste pedido antes da expedição.',409);
       if(body.legacyReservationConfirmed!==true)throw new UserError('Confirme a reserva dos itens para este pedido anterior.',400);
-      const expected=items.filter(i=>i.kind==='equipment').reduce((sum,i)=>sum+i.quantity,0);let actual=0;
-      for(const line of stockLines){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item?.kind==='equipment')actual+=line.quantity;}
-      if(actual!==expected)throw new UserError('A quantidade de equipamentos reservada deve corresponder à quantidade do pedido.',409);
+      await validateEquipmentReservation(env,items,stockLines);
       reserveLines=stockLines;workflow.stockReservation={lines:stockLines,at:now,by:user,legacy:true};
     }
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError('Os itens da expedição devem corresponder à reserva feita pelo Estoque.',409);
