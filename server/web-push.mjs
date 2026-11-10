@@ -19,5 +19,8 @@ export async function vapidAuthorization(jwk,publicKey,endpoint){
 export function validEndpoint(endpoint){try{const u=new URL(endpoint);return u.protocol==='https:'&&!u.username&&!u.password&&(!u.port||u.port==='443')&&(u.hostname==='fcm.googleapis.com'||u.hostname==='updates.push.services.mozilla.com'||u.hostname.endsWith('.notify.windows.com')||u.hostname==='web.push.apple.com');}catch{return false;}}
 export async function sendPush(subscription,keys,message,transport=fetch){
  if(!validEndpoint(subscription.endpoint))throw new Error('Invalid push service');
- return transport(subscription.endpoint,{method:'POST',redirect:'error',headers:{Authorization:await vapidAuthorization(keys.privateKey,keys.publicKey,subscription.endpoint),'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream',TTL:'300',Urgency:'high'},body:await encryptPush(subscription,message),signal:AbortSignal.timeout(8000)});
+ const response=await transport(subscription.endpoint,{method:'POST',redirect:'manual',headers:{Authorization:await vapidAuthorization(keys.privateKey,keys.publicKey,subscription.endpoint),'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream',TTL:'300',Urgency:'high'},body:await encryptPush(subscription,message),signal:AbortSignal.timeout(8000)});
+ // Workers does not implement redirect:error. Never forward credentials to a redirected endpoint.
+ if(response.status>=300&&response.status<400)throw new Error('Push service redirected the request');
+ return response;
 }

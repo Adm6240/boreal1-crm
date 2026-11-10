@@ -32,3 +32,8 @@ test('Worker exposes the push worker publicly but requires a session and same or
  const allowed=await worker.fetch(request('/api/push-pilot'),env);assert.equal(allowed.status,200);assert.equal(Object.keys(await allowed.json()).includes('privateKey'),false);
  const cross=await worker.fetch(request('/api/push-pilot/test',{method:'POST',headers:{Origin:'https://evil.test'},body:'{}'}),env,{waitUntil(){}});assert.equal(cross.status,403);
 });
+test('Push uses the Workers-supported manual redirect mode and never follows redirects with VAPID credentials',async()=>{
+ const {sendPush}=await import('../server/web-push.mjs'),{sub}=subscription(),pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']),keys={privateKey:await crypto.subtle.exportKey('jwk',pair.privateKey),publicKey:b64(await crypto.subtle.exportKey('raw',pair.publicKey))};let calls=0;
+ const response=await sendPush(sub,keys,{test:true},async(endpoint,options)=>{calls++;assert.equal(options.redirect,'manual');return new Response(null,{status:201});});assert.equal(response.status,201);
+ await assert.rejects(()=>sendPush(sub,keys,{test:true},async(endpoint,options)=>{calls++;assert.equal(options.redirect,'manual');return new Response(null,{status:307,headers:{Location:'https://evil.test/'}});}),/redirected/);assert.equal(calls,2);
+});
