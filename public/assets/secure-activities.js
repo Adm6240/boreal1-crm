@@ -33,7 +33,7 @@
    if(!Array.isArray(legacy))legacy=[];
    const norm=v=>String(v||'').normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
    if(user.role==='commercial')legacy=legacy.filter(r=>norm(r.owner)===norm(user.consultantName)||norm(r.owner)===norm(user.name));
-   const records=data.records.slice(),ids=new Set(records.map(r=>r.id));
+   const records=data.records.filter(r=>!r.deletedAt),ids=new Set(data.records.map(r=>r.id));
    for(const r of legacy){if(!ids.has(r.id)&&typeof r.subject==='string'&&typeof r.client==='string'){records.push({...r,priority:['Normal','Alta','Urgente'].includes(r.priority)?r.priority:'Normal'});ids.add(r.id);}}
    let recovered;try{const stored=sessionStorage.getItem(key(user));if(stored)recovered=await decrypt(stored);}catch{sessionStorage.removeItem(key(user));toast('O rascunho local não pôde ser recuperado. A versão salva no servidor foi preservada.');}
    activityRecords=activityRecords.filter(r=>r.importRecordId).concat(Array.isArray(recovered)?recovered:records);

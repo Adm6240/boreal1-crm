@@ -21,7 +21,7 @@ import {inventoryImportRemoval} from './inventory-import-removal.mjs';
 import {maintenanceApi} from './maintenance.mjs';
 import {requireClient,allowedClients,accessApi,personalActivities,secureResponse,audit} from './security.mjs';
 import {salesHistory,previewSalesHistory,applySalesHistory} from './sales-history.mjs';
-import {importBody,planImport,applyImport,importHistory,importedData,updateImported} from './imports.mjs';
+import {importBody,planImport,applyImport,importHistory,importedData,updateImported,deleteImported} from './imports.mjs';
 import {marketPreview,marketApply,marketComplete,marketHistory,marketData} from './market-analysis.mjs';
 import assets from './static-assets.generated.mjs';
 import {UserError,parseEmail,limitedBody,clientKey,digest} from './email.mjs';
@@ -167,6 +167,7 @@ async function api(request,env,url,ctx){
   if(url.pathname==='/api/market-analysis' && request.method==='GET')return json(await marketData(env,auth,url.searchParams.get('state')||'MG'));
   const importedMatch=url.pathname.match(/^\/api\/imports\/activities\/(\d+)$/);
   if(importedMatch && request.method==='PUT')return json(await updateImported(env,Number(importedMatch[1]),await importBody(request),auth));
+  if(importedMatch && request.method==='DELETE')return json(await deleteImported(env,Number(importedMatch[1]),await importBody(request),auth));
   const cepMatch=url.pathname.match(/^\/api\/cep\/([0-9]{8})$/);
   if(cepMatch && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial','dispatch','maintenance','stock');

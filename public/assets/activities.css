@@ -76,3 +76,5 @@
 .activity-table-row .priority-pill,
 .activity-table-row .contact-pill,
 .activity-table-row .date-pill{font-weight:400}
+
+.focus-actions{display:flex;gap:8px;align-items:center}.focus-actions [data-delete-focus]{color:#a53636}

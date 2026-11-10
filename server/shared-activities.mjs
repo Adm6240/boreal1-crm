@@ -3,7 +3,7 @@ import {listConsultants} from './users.mjs';
 const norm=v=>String(v||'').normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 const elevated=actor=>['admin','coordinator'].includes(actor.role);
-const valid=r=>r&&Number.isSafeInteger(r.id)&&typeof r.subject==='string'&&typeof r.client==='string'&&!r.importRecordId;
+const valid=r=>r&&Number.isSafeInteger(r.id)&&typeof r.subject==='string'&&typeof r.client==='string'&&!r.importRecordId&&!r.deletedAt;
 export async function sharedActivities(env,actor){
  if(!['admin','coordinator','commercial'].includes(actor.role))return [];
  const sources=(await env.DB.prepare('SELECT user_id,payload FROM user_activities WHERE user_id<>?').bind(actor.id||actor.authId||'').all()).results||[],records=[];
@@ -18,13 +18,16 @@ export async function sharedActivities(env,actor){
 }
 export async function updateSharedActivity(request,env,actor,sourceId,recordId){
  if(!['admin','coordinator','commercial'].includes(actor.role))throw new UserError('Acesso não autorizado.',403);
- if(request.method!=='PUT')throw new UserError('Método não permitido.',405);
+ if(!['PUT','DELETE'].includes(request.method))throw new UserError('Método não permitido.',405);
  if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);
  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,256*1024)));}catch(e){if(e instanceof UserError)throw e;throw new UserError('Atividade inválida.');}
  const source=await env.DB.prepare('SELECT * FROM user_activities WHERE user_id=?').bind(sourceId).first();if(!source)throw new UserError('Atividade não encontrada.',404);
  const records=JSON.parse(source.payload),index=records.findIndex(r=>r.id===recordId),previous=records[index];if(!valid(previous))throw new UserError('Atividade não encontrada.',404);
  if(!elevated(actor)&&norm(previous.owner)!==norm(actor.consultantName))throw new UserError('Esta atividade não está atribuída a você.',403);
  if(body.revision!==await digest(JSON.stringify(previous)))throw new UserError('Atividade alterada em outra sessão. Atualize o mural.',409);
+ if(request.method==='DELETE'){
+  const now=new Date().toISOString();records[index]={...previous,deletedAt:now,deletedBy:actor.id||actor.authId};const result=await env.DB.prepare('UPDATE user_activities SET payload=?,revision=revision+1,updated_at=? WHERE user_id=? AND revision=? RETURNING revision').bind(JSON.stringify(records),now,sourceId,source.revision).first();if(!result)throw new UserError('Atividade alterada em outra sessão. Atualize o mural.',409);await env.DB.prepare("INSERT INTO security_events (actor_id,action,target,created_at) VALUES (?,'assigned_activity_deleted',?,?)").bind(actor.id||actor.authId,`${sourceId}:${recordId}`,now).run();return {deleted:true};
+ }
  const a=body.activity;if(!a||typeof a.subject!=='string'||!a.subject.trim()||a.subject.length>500||typeof a.completed!=='boolean'||!['Normal','Alta','Urgente'].includes(a.priority))throw new UserError('Atividade inválida.');
  if(norm(a.client)!==norm(previous.client))throw new UserError('Mantenha o cliente desta atividade. Atualize o cadastro do cliente para corrigir seu nome.');
  const owner=(await listConsultants(env)).consultants.find(name=>norm(name)===norm(a.owner))||(norm(a.owner)===norm(previous.owner)?previous.owner:null);if(!owner||!elevated(actor)&&norm(owner)!==norm(actor.consultantName))throw new UserError('Consultor inválido.',403);

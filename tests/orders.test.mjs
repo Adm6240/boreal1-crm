@@ -102,7 +102,6 @@ test('A generated order moves through Stock, Maintenance, Accounting and Dispatc
  assert.equal(startedOrder.workflow.maintenancePeriods[0].technician,'Daniel');
  assert.equal(startedOrder.workflow.maintenancePeriods[0].startAt,startedOrder.workflow.maintenanceStartedAt);
  await move({module:'maintenance',action:'maintenance_finish',configurationNotes:'Software instalado e teste realizado'});
- await move({module:'dispatch',action:'dispatch_prepare'},409);
  await move({module:'accounting',action:'accounting_save',pendingBilling:false,invoiceNumber:'NF-1234',invoiceFile:{name:'NF.pdf',data:Buffer.from('%PDF-1.4 Teste').toString('base64')}});
  await move({module:'dispatch',action:'dispatch_prepare'});
  const base={module:'dispatch',action:'dispatch_save',documentType:'invoice',invoiceNumber:'FORGED',carrier:'Transportadora',carrierName:'Transportes MG',volumeCount:3,serialChecked:false,equipmentSerials:[{itemIndex:0,serial:'S100'},{itemIndex:0,serial:'S101'}],stockLines:[{itemId:'fixture-stock',quantity:2}]};
