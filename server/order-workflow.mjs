@@ -154,7 +154,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
   }
   if(body.action==='dispatch_save'){
     const serialException=body.serialException===true;
-    if(serialException&&row.order_ref!=='5975')throw new UserError('Esta liberação de teste é exclusiva do pedido 5975.',403);
+    if(serialException&&!['5975','5972'].includes(row.order_ref))throw new UserError('Esta liberação de teste é exclusiva dos pedidos 5972 e 5975.',403);
     const serialExceptionReason=serialException?String(body.serialExceptionReason||'').trim():'';
     if(serialException&&(serialExceptionReason.length<8||serialExceptionReason.length>1000))throw new UserError('Descreva a divergência dos seriais para conciliação.');
     const billing=(workflow.billings||[]).find(b=>b.batch===(workflow.deliveries||[]).length+1);
@@ -202,7 +202,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     payload.delivery=normalizeDelivery(body.delivery,{required:true});
     workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),workflow.shipping.stockLines,workflow.company||'Boreal');
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,workflow.shipping.stockLines))throw new UserError('Os itens não correspondem à reserva deste pedido.',409);
-    if(workflow.shipping.serialException){if(row.order_ref!=='5975')throw new UserError('Esta liberação de teste é exclusiva do pedido 5975.',403);serialPlan=await serialReconciliationPlan(env,workflow.shipping.stockLines);workflow.shipping.serialException.heldSerials=serialPlan.touched.filter(u=>u.action==='reconcile_pending').map(u=>({id:u.id,serial:u.serial,itemId:u.itemId}));}
+    if(workflow.shipping.serialException){if(!['5975','5972'].includes(row.order_ref))throw new UserError('Esta liberação de teste é exclusiva dos pedidos 5972 e 5975.',403);serialPlan=await serialReconciliationPlan(env,workflow.shipping.stockLines);workflow.shipping.serialException.heldSerials=serialPlan.touched.filter(u=>u.action==='reconcile_pending').map(u=>({id:u.id,serial:u.serial,itemId:u.itemId}));}
     else serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
   }
