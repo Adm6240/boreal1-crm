@@ -1,5 +1,5 @@
 import {validateKitOutbound} from './kit-composition.mjs';
-import {remainingItems,shipmentItems,selectShipment,accountingDocument} from './order-deliveries.mjs';
+import {remainingItems,shipmentItems,selectShipment,accountingDocument,stagedAccountingDocument} from './order-deliveries.mjs';
 import {reservationGuard,sameReservedLines,reservationMismatch} from './inventory-reservations.mjs';
 import {cancelOrder} from './order-cancellation.mjs';
 import {validateSerialDispatch,serialDispatchStatements,serialReconciliationPlan} from './inventory-serials.mjs';
@@ -139,7 +139,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     const accountingStock=body.accountingStockConfirmed===undefined?previousStock:body.accountingStockConfirmed?{batch,confirmed:true,date:date(body.accountingStockDate,'data da baixa contábil'),by:user,at:now}:{batch,confirmed:false,date:null,by:user,at:now};
     if(accountingStock)workflow.accountingStockByBatch=[...(workflow.accountingStockByBatch||[]).filter(x=>x.batch!==batch),accountingStock];
     let invoiceFile=existing?.invoiceFile||null,contractFile=existing?.contractFile||null;
-    try{if(body.invoiceFile){invoiceFile=await accountingDocument(env,id,body.invoiceFile,'invoice');uploaded.push(invoiceFile.key);}if(body.contractFile){contractFile=await accountingDocument(env,id,body.contractFile,'contract');uploaded.push(contractFile.key);}}catch(error){if(uploaded.length)await env.BUCKET.delete(uploaded);throw error;}
+    try{if(body.invoiceFile){invoiceFile=body.invoiceFile.stagedId?await stagedAccountingDocument(env,id,body.invoiceFile.stagedId,'invoice',body.revision,actor):await accountingDocument(env,id,body.invoiceFile,'invoice');uploaded.push(invoiceFile.key);}if(body.contractFile){contractFile=body.contractFile.stagedId?await stagedAccountingDocument(env,id,body.contractFile.stagedId,'contract',body.revision,actor):await accountingDocument(env,id,body.contractFile,'contract');uploaded.push(contractFile.key);}}catch(error){if(uploaded.length)await env.BUCKET.delete(uploaded);throw error;}
     const billing={batch,status:body.pendingBilling?'pending':'completed',invoiceNumber:body.pendingBilling?null:invoiceNumber,contractNumber:body.pendingBilling?null:contractNumber,invoiceFile:body.pendingBilling?null:invoiceFile,contractFile:body.pendingBilling?null:contractFile,notes,at:now,by:user};
     workflow.billings=[...(workflow.billings||[]).filter(b=>b.batch!==batch),billing];
     if(workflow.shipping?.billingBatch===batch){workflow.shipping.documentType=body.pendingBilling?'pending':'invoice';workflow.shipping.invoiceNumber=body.pendingBilling?null:invoiceNumber;}if(!body.pendingBilling)for(const delivery of workflow.deliveries||[])if(delivery.number===batch&&delivery.shipping){delivery.shipping.documentType='invoice';delivery.shipping.invoiceNumber=invoiceNumber;}

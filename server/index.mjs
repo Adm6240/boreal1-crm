@@ -6,7 +6,7 @@ import {sameConsultant} from './consultant-identity.mjs';
 import {purchaseOrdersApi} from './purchase-orders.mjs';
 import {orderProposal} from './order-proposal.mjs';
 import {lookupClient} from './client-identity.mjs';
-import {downloadOrderDocument} from './order-deliveries.mjs';
+import {downloadOrderDocument,stageAccountingDocument} from './order-deliveries.mjs';
 import {contractsApi} from './contracts.mjs';
 import {updateSharedActivity} from './shared-activities.mjs';
 import {clientNotesApi,planNotesImport,applyNotesImport,notesImportMaintenance} from './client-notes.mjs';
@@ -215,6 +215,8 @@ async function api(request,env,url,ctx){
   const finalizationMatch=url.pathname.match(/^\/api\/orders\/finalization\/([a-f0-9-]{36})$/);
   if(finalizationMatch&&request.method==='POST')return json(await closeFinalization(request,env,finalizationMatch[1],auth));
   if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','accounting','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','accounting','partial_delivery','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['accounting','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status)||order.workflow.deliveries?.length);return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>sameConsultant(order.snapshot.consultant,auth.consultantName)):result.orders});}
+  const stageMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/accounting-document$/);
+  if(stageMatch){requireRole(auth,'admin','accounting');return json(await stageAccountingDocument(request,env,stageMatch[1],auth));}
   const proposalMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/proposal$/);
   if(proposalMatch)return orderProposal(request,env,proposalMatch[1],auth);
   const orderDocumentMatch=url.pathname.match(/^\/api\/orders\/documents\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);

@@ -28,3 +28,22 @@ export async function downloadOrderDocument(env,id,documentId,auth){
  const object=await env.BUCKET.get(doc.key);if(!object)throw new UserError('Documento indisponível.',404);
  return new Response(object.body,{headers:{'Content-Type':doc.type,'Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(doc.name)}`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }
+
+// Stream large accounting files into multipart storage without buffering the
+// whole PDF in a worker. The receipt binds the upload to this user and order.
+export async function stageAccountingDocument(request,env,orderId,actor){
+ if(request.method!=='PUT')throw new UserError('Método inválido.',405);
+ const row=await env.DB.prepare('SELECT id,revision,status FROM client_orders WHERE id=?').bind(orderId).first();if(!row)throw new UserError('Pedido não encontrado.',404);
+ const kind=request.headers.get('x-document-kind'),revision=Number(request.headers.get('x-order-revision')),size=Number(request.headers.get('x-file-size'));let name;try{name=decodeURIComponent(request.headers.get('x-file-name')||'');}catch{throw new UserError('Nome inválido.');}
+ if(!['invoice','contract'].includes(kind)||!name||name.length>180||/[\x00-\x1f\x7f/\\]/.test(name)||!Number.isSafeInteger(size)||size<1||size>60*1024*1024)throw new UserError('Selecione um arquivo de até 60 MB.');
+ if(revision!==row.revision||row.status==='cancelled')throw new UserError('O pedido foi alterado. Reabra antes de anexar.',409);
+ const id=crypto.randomUUID(),key=`order-documents/${orderId}/${id}`,multipart=await env.BUCKET.createMultipartUpload(key),reader=request.body?.getReader();if(!reader){await multipart.abort();throw new UserError('Arquivo ausente.');}
+ const partSize=8*1024*1024,parts=[];let buf=new Uint8Array(partSize),used=0,total=0,head=null;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>size)throw new UserError('Tamanho do arquivo não confere.');let pos=0;while(pos<value.length){const count=Math.min(partSize-used,value.length-pos);buf.set(value.subarray(pos,pos+count),used);used+=count;pos+=count;if(used===partSize){if(!head)head=buf.slice(0,200);parts.push(await multipart.uploadPart(parts.length+1,buf));buf=new Uint8Array(partSize);used=0;}}}
+ if(total!==size)throw new UserError('Envio incompleto.');if(!head)head=buf.slice(0,Math.min(used,200));const prefix=new TextDecoder().decode(head).trim(),pdf=prefix.startsWith('%PDF-'),xml=/^(<\?xml|<\w)/.test(prefix);if(!pdf&&(!xml||kind==='contract'))throw new UserError('Use PDF para contrato e PDF ou XML para nota fiscal.');if(used)parts.push(await multipart.uploadPart(parts.length+1,buf.subarray(0,used)));await multipart.complete(parts);
+ const doc={id,key,name,type:pdf?'application/pdf':'application/xml',size},receipt={doc,kind,orderId,revision,actor:actor.authId||actor.id,createdAt:Date.now()};await env.BUCKET.put(key+'.receipt',JSON.stringify(receipt));return {id};
+ }catch(error){try{await multipart.abort();}catch{}await env.BUCKET.delete([key,key+'.receipt']);throw error;}
+}
+export async function stagedAccountingDocument(env,orderId,id,kind,revision,actor){
+ if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))throw new UserError('Arquivo enviado inválido.');const key=`order-documents/${orderId}/${id}`,obj=await env.BUCKET.get(key+'.receipt');if(!obj)throw new UserError('Arquivo não encontrado. Envie novamente.',409);const data=await new Response(obj.body).json();if(data.orderId!==orderId||data.kind!==kind||data.revision!==revision||data.actor!==(actor.authId||actor.id)||Date.now()-data.createdAt>86400000)throw new UserError('Arquivo expirado ou não pertence a este pedido. Envie novamente.',409);if(!await env.BUCKET.get(key))throw new UserError('Arquivo indisponível. Envie novamente.',409);return data.doc;
+}
