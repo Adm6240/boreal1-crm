@@ -104,20 +104,32 @@ export async function validateSerialDispatch(env,lines,saved,equipmentSerials=[]
  if(!saved||saved.fingerprint!==p.fingerprint)fail('Confira e salve a separação por seriais antes de despachar.');if(p.borrowed.length&&saved.allowKitBreak!==true)throw new UserError(criticalKitAlert,409);
  const equipment=p.units.filter(u=>u.kind==='equipment');if(equipment.some(u=>!equipmentSerials.some(s=>norm(s.serial)===norm(u.serial))))throw new UserError('Os seriais de equipamento conferidos devem corresponder aos separados no estoque.');return p;
 }
-// For the explicitly authorized test exception, temporarily hold only as many
-// loose serial records as necessary to keep serialized stock within the balance.
-// These records are not asserted to be the physical units sent to the customer.
+// Hold stock records pending identification without claiming that their serials
+// were shipped. Prefer coherent kits and retain original links in the events.
 export async function serialReconciliationPlan(env,lines){
- const touched=[];
+ const available=await all(env,"SELECT * FROM inventory_serial_units WHERE status='available' ORDER BY created_at,id"),chosen=new Map();
+ const items=[];
  for(const line of lines){
-  const item=await env.DB.prepare("SELECT i.balance,(SELECT COUNT(*) FROM inventory_serial_units s WHERE s.item_id=i.id AND s.status='available') tracked FROM inventory_items i WHERE i.id=?").bind(line.itemId).first();
+  const item=await env.DB.prepare("SELECT i.balance,(SELECT COUNT(*) FROM inventory_serial_units s WHERE s.item_id=i.id AND s.status='available') tracked,i.kind FROM inventory_items i WHERE i.id=?").bind(line.itemId).first();
   if(!item||item.balance<line.quantity)fail('Saldo insuficiente para '+line.name+'.');
-  const needed=Math.max(0,item.tracked-(item.balance-line.quantity));if(!needed)continue;
-  const candidates=await all(env,"SELECT u.* FROM inventory_serial_units u WHERE u.item_id=? AND u.status='available' AND u.parent_id IS NULL AND NOT EXISTS(SELECT 1 FROM inventory_serial_units c WHERE c.parent_id=u.id AND c.status='available') ORDER BY u.created_at,u.id LIMIT ?",line.itemId,needed);
-  if(candidates.length!==needed)fail('Não há seriais avulsos suficientes para colocar em conciliação. O Estoque precisa conferir os kits vinculados antes do envio.');
-  for(const u of candidates)touched.push({id:u.id,revision:u.revision,action:'reconcile_pending',parent:null,status:'reconcile_pending',fromParent:null,kind:u.kind,serial:u.serial,itemId:u.item_id});
+  items.push({line,item,needed:Math.max(0,item.tracked-(item.balance-line.quantity))});
  }
- return {units:[],borrowed:[],touched};
+ items.sort((a,b)=>Number(b.item.kind==='equipment')-Number(a.item.kind==='equipment'));
+ for(const {line,needed} of items){
+  const candidates=available.filter(u=>u.item_id===line.itemId).sort((a,b)=>{
+   const rank=u=>u.parent_id&&chosen.has(u.parent_id)?0:!u.parent_id?1:2;
+   return rank(a)-rank(b);
+  });
+  if(candidates.length<needed)fail('Seriais indisponíveis para conciliação. Atualize o estoque.');
+  for(const u of candidates.slice(0,needed))chosen.set(u.id,u);
+ }
+ const touched=new Map();
+ const record=(u,action,status)=>({id:u.id,revision:u.revision,action,parent:null,status,fromParent:u.parent_id,kind:u.kind,serial:u.serial,itemId:u.item_id});
+ for(const u of chosen.values())touched.set(u.id,record(u,'reconcile_pending','reconcile_pending'));
+ // If an equipment record is held, detach unheld components so no available
+ // component points to an unavailable parent. Its origin remains immutable.
+ for(const u of available)if(u.parent_id&&chosen.has(u.parent_id)&&!chosen.has(u.id))touched.set(u.id,record(u,'detach','available'));
+ return {units:[],borrowed:[],touched:[...touched.values()]};
 }
 export function serialDispatchStatements(env,row,workflow,plan,now){
  if(!plan?.touched.length)return [];const statements=[],gate="EXISTS(SELECT 1 FROM client_orders WHERE id=? AND json_extract(workflow,'$.mutationKey')=?)",user=workflow.events.at(-1).by;
