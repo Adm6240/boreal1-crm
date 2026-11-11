@@ -112,7 +112,7 @@ export async function userAvatar(request,env,id,actor){
  }
  if(request.method!=='PUT')throw new UserError('Método não permitido.',405);
  let form;try{form=await request.formData();}catch{throw new UserError('Selecione novamente a foto.');}const file=form.get('avatar');
- if(!file||typeof file.arrayBuffer!=='function'||!file.size||file.size>2*1024*1024)throw new UserError('Envie uma foto JPG, PNG ou WebP de até 2 MB.');
+ if(!file||typeof file.arrayBuffer!=='function'||!file.size||file.size>15*1024*1024)throw new UserError('Envie uma foto JPG, PNG ou WebP de até 15 MB.');
  const bytes=new Uint8Array(await file.arrayBuffer()),png=bytes.length>8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47,jpeg=bytes.length>3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff,webp=bytes.length>12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
  const ext=png?'png':jpeg?'jpg':webp?'webp':'';if(!ext)throw new UserError('O arquivo não é uma imagem JPG, PNG ou WebP válida.');
  const key=`user-avatars/${id}/${crypto.randomUUID()}.${ext}`,now=new Date().toISOString();await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:ext==='png'?'image/png':ext==='webp'?'image/webp':'image/jpeg'}});

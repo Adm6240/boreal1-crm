@@ -13,10 +13,10 @@ export function selectShipment(payload,workflow,quantities){
 export const pendingBillings=workflow=>(workflow.billings||[]).filter(b=>b.status==='pending');
 export async function accountingDocument(env,orderId,file,kind){
  if(!file)return null;
- if(typeof file.name!=='string'||file.name.length>180||typeof file.data!=='string'||file.data.length>5600000)throw new UserError('Anexe um PDF ou XML de até 4 MB.');
- let bytes;try{bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));}catch{throw new UserError('Arquivo inválido.');}
+ if(typeof file.name!=='string'||file.name.length>180||typeof file.data!=='string'||file.data.length>Math.ceil(15*1024*1024/3)*4)throw new UserError('Anexe um PDF ou XML de até 15 MB.');
+ let bytes;try{const length=file.data.length, padding=file.data.endsWith('==')?2:file.data.endsWith('=')?1:0;if(length%4)throw new Error('base64');bytes=new Uint8Array(length/4*3-padding);let offset=0;for(let i=0;i<length;i+=262144){const chunk=atob(file.data.slice(i,i+262144));for(let j=0;j<chunk.length;j++)bytes[offset++]=chunk.charCodeAt(j);}}catch{throw new UserError('Arquivo inválido.');}
  const head=new TextDecoder().decode(bytes.slice(0,200)).trim(),pdf=head.startsWith('%PDF-'),xml=/^(<\?xml|<\w)/.test(head);
- if(!bytes.length||bytes.length>4*1024*1024||!pdf&&!xml||kind==='contract'&&!pdf)throw new UserError('Use PDF para contrato e PDF ou XML para nota fiscal, até 4 MB por arquivo.');
+ if(!bytes.length||bytes.length>15*1024*1024||!pdf&&!xml||kind==='contract'&&!pdf)throw new UserError('Use PDF para contrato e PDF ou XML para nota fiscal, até 15 MB por arquivo.');
  const id=crypto.randomUUID(),key=`order-documents/${orderId}/${id}`,doc={id,key,name:file.name.replace(/[\x00-\x1f]/g,''),type:pdf?'application/pdf':'application/xml',size:bytes.length};
  await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:doc.type}});return doc;
 }

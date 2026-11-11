@@ -91,3 +91,9 @@ test('Accounting records a pending or completed stock write-off by shipment, and
  env.sqlite.prepare("UPDATE app_users SET role='stock'").run();await move({module:'accounting',action:'accounting_stock',billingBatch:1,accountingStockConfirmed:true,accountingStockDate:'2026-11-05'},403);
  env.sqlite.prepare("UPDATE app_users SET role='accounting'").run();await move({module:'accounting',action:'accounting_stock',billingBatch:1,accountingStockConfirmed:true,accountingStockDate:'2026-11-05'});assert.equal(s.order.status,'dispatch_pending');assert.equal(s.order.workflow.accountingStockByBatch[0].date,'2026-11-05');assert.equal(s.order.workflow.billings[0].status,'pending');
 });
+
+
+test('Contábil aceita nota e contrato de até 15 MB cada e rejeita arquivo maior',async()=>{
+ const s=await setup('Locação simples (CL100)');s.env.sqlite.prepare("UPDATE client_orders SET status='accounting' WHERE id=?").run(s.id);const large=Buffer.alloc(15*1024*1024,32);large.write('%PDF-1.7\n');const doc={name:'contrato.pdf',data:large.toString('base64')};await s.move({module:'accounting',action:'accounting_save',pendingBilling:false,invoiceNumber:'NF15',invoiceFile:doc,contractNumber:'CL15',contractFile:doc});assert.equal(s.order.workflow.billings[0].contractFile.size,15*1024*1024);assert.equal(s.order.workflow.billings[0].invoiceFile.size,15*1024*1024);
+ const {accountingDocument}=await import('../server/order-deliveries.mjs');await assert.rejects(accountingDocument(s.env,s.id,{name:'grande.pdf',data:Buffer.alloc(15*1024*1024+1).toString('base64')},'contract'),/15 MB/);
+});

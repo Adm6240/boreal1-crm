@@ -63,7 +63,7 @@ export async function listWorkflowOrders(env){
 
 export async function advanceWorkflow(request,env,id,user,actor=null){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato inválido.',415);
-  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,12582912)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
+  let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,43*1024*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Dados da movimentação inválidos.');}
   if(!body||typeof body!=='object'||!Number.isSafeInteger(body.revision))throw new UserError('Reabra o pedido antes de movimentá-lo.');
   if(body.action==='cancel'){const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();if(!row)throw new UserError('Pedido não encontrado.',404);return cancelOrder(env,row,body,user,actor);}
   const step=body.action==='stock_warranty'?{module:'stock',from:null,to:null,label:'Garantia e data de venda cadastradas'}:steps[body.action];if(!step||body.module!==step.module)throw new UserError('Ação indisponível para este setor.',403);

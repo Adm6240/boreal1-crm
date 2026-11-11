@@ -98,13 +98,13 @@
     const changed=!active||key(active)!==key(record);if(changed){showContentTab('activity');clientNotes=new Map();notesHasMore=false;notesOffset=0;}
     active=record;const version=++requestVersion;controller?.abort();controller=new AbortController();emails=new Map();orders=[];ordersLoaded=false;hasMore=false;nextOffset=0;draw(record,[]);loadOrders(record,version,controller.signal);loadClientNotes(record,version,controller.signal);
     status.classList.remove('error');status.textContent='Carregando e-mails do cliente…';copyButton.hidden=true;
-    try{const data=await api(`/api/client-history?${query(record)}`,{signal:controller.signal});if(version!==requestVersion)return;emails=new Map(data.emails.map(e=>[e.id,e]));hasMore=data.hasMore;nextOffset=data.nextOffset;draw(record,data.emails);copyButton.hidden=!data.inbound.enabled;copyButton.dataset.address=data.inbound.address || '';status.textContent=data.inbound.enabled?'Endereço de acompanhamento disponível para copiar em Cco.':'Recebimento por Cco aguardando configuração. Você já pode adicionar um e-mail salvo no Outlook (.eml ou .msg, até 10 MB).';}
+    try{const data=await api(`/api/client-history?${query(record)}`,{signal:controller.signal});if(version!==requestVersion)return;emails=new Map(data.emails.map(e=>[e.id,e]));hasMore=data.hasMore;nextOffset=data.nextOffset;draw(record,data.emails);copyButton.hidden=!data.inbound.enabled;copyButton.dataset.address=data.inbound.address || '';status.textContent=data.inbound.enabled?'Endereço de acompanhamento disponível para copiar em Cco.':'Recebimento por Cco aguardando configuração. Você já pode adicionar um e-mail salvo no Outlook (.eml ou .msg, até 15 MB).';}
     catch(error){if(error.name==='AbortError' || version!==requestVersion)return;status.classList.add('error');status.textContent=error.message;}
   }
   addButton.addEventListener('click',()=>{if(active && !uploading)input.click();});
   input.addEventListener('change',async()=>{
     const file=input.files?.[0],record=active;input.value='';if(!file || !record)return;
-    if(!/\.(eml|msg)$/i.test(file.name) || file.size>10*1024*1024){status.classList.add('error');status.textContent='Selecione um arquivo .eml ou .msg de até 10 MB.';return;}
+    if(!/\.(eml|msg)$/i.test(file.name) || file.size>15*1024*1024){status.classList.add('error');status.textContent='Selecione um arquivo .eml ou .msg de até 15 MB.';return;}
     uploading=true;addButton.disabled=true;status.classList.remove('error');status.textContent='Registrando mensagem e anexos…';
     try{const form=new FormData();form.append('email',file);form.append('project',record.historyProject ?? record.project ?? '');const result=await api(`/api/client-history/import?${query(record)}`,{method:'POST',body:form});if(active && key(active)===key(record))await render(record);toast(result.duplicate?'Este e-mail já está no histórico do cliente.':`E-mail e anexos registrados para ${record.client}.`);}
     catch(error){if(active && key(active)===key(record)){status.classList.add('error');status.textContent=error.message;}}

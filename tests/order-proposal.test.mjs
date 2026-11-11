@@ -24,7 +24,7 @@ test('Proposal validates PDF content, size, filename, revision and authenticated
  for(const name of ['proposta.exe','../proposta.pdf','evil\r\n.pdf'])assert.equal((await upload(env,order,pdf,{'X-File-Name':encodeURIComponent(name)})).status,400);
  assert.equal((await upload(env,{...order,revision:99})).status,409);
  assert.equal((await upload(env,order,pdf,{'Origin':'https://evil.invalid'})).status,403);
- assert.equal((await upload(env,order,Buffer.alloc(10*1024*1024+1))).status,413);assert.equal(env.objects.size,0);
+ assert.equal((await upload(env,order,Buffer.alloc(15*1024*1024+1))).status,413);assert.equal(env.objects.size,0);
 });
 
 test('Operational sectors can download the same proposal but cannot upload, and commercial access requires both wallet and order ownership',async()=>{

@@ -2,7 +2,7 @@ import {UserError,limitedBody,digest} from './email.mjs';
 import {requireClient} from './security.mjs';
 import {orderData} from './orders.mjs';
 
-const maxSize=10*1024*1024;
+const maxSize=15*1024*1024;
 const key=(orderId,documentId)=>`order-proposals/${orderId}/${documentId}.pdf`;
 const norm=value=>String(value||'').trim().normalize('NFC').toLocaleLowerCase('pt-BR');
 

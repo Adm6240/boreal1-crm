@@ -1,7 +1,7 @@
 import PostalMime from 'postal-mime';
 import MsgReaderModule from '@kenjiuno/msgreader';
 
-export const MAX_FILE = 10 * 1024 * 1024;
+export const MAX_FILE = 15 * 1024 * 1024;
 export class UserError extends Error { constructor(message, status=400) { super(message); this.status=status; } }
 export function clientKey(name, state) { return `${state.trim().toUpperCase()}|${name.trim().normalize('NFC').toLocaleLowerCase('pt-BR')}`; }
 const address = value => value?.address ? (value.name ? `${value.name} <${value.address}>` : value.address) : '';
@@ -12,7 +12,7 @@ export async function digest(bytes) { const hash=await crypto.subtle.digest('SHA
 export function guessType(name) { const extension=name.split('.').pop()?.toLowerCase(); return ({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',txt:'text/plain',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})[extension] || 'application/octet-stream'; }
 
 export async function parseEmail(raw, filename) {
-  if (!raw.byteLength || raw.byteLength>MAX_FILE) throw new UserError('Selecione um e-mail de até 10 MB.',413);
+  if (!raw.byteLength || raw.byteLength>MAX_FILE) throw new UserError('Selecione um e-mail de até 15 MB.',413);
   let email;
   if (/\.msg$/i.test(filename)) {
     const signature = [...new Uint8Array(raw).slice(0,8)].map(v=>v.toString(16).padStart(2,'0')).join('');
@@ -36,13 +36,13 @@ export async function parseEmail(raw, filename) {
   if (!email.from || (!email.to.length && !email.cc.length)) throw new UserError('A mensagem precisa conter remetente e destinatário.');
   if(email.attachments.length>40) throw new UserError('O limite por mensagem é de 40 anexos.');
   if(email.text.length>450000 || email.html.length>450000) throw new UserError('O conteúdo desta mensagem ultrapassa o limite de armazenamento.');
-  if(email.attachments.reduce((sum,a)=>sum+a.bytes.byteLength,0)>MAX_FILE) throw new UserError('Os anexos ultrapassam o limite de 10 MB.',413);
+  if(email.attachments.reduce((sum,a)=>sum+a.bytes.byteLength,0)>MAX_FILE) throw new UserError('Os anexos ultrapassam o limite de 15 MB.',413);
   email.dedupe=await digest(email.messageId ? new TextEncoder().encode(email.messageId.trim()) : raw);
   return email;
 }
 
 export async function limitedBody(request, max=MAX_FILE+1024*1024) {
-  const limitMessage=`O arquivo ultrapassa o limite de ${max===MAX_FILE+1024*1024?10:max/(1024*1024)} MB.`;
+  const limitMessage=`O arquivo ultrapassa o limite de ${max===MAX_FILE+1024*1024?15:max/(1024*1024)} MB.`;
   if(Number(request.headers.get('content-length'))>max) throw new UserError(limitMessage,413);
   const reader=request.body?.getReader(); if(!reader) throw new UserError('Nenhuma mensagem recebida.');
   const chunks=[];let length=0;
