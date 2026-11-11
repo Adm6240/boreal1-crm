@@ -12,7 +12,7 @@
   const el=id=>document.getElementById(id);
   const date=value=>value?String(value).slice(0,10).split('-').reverse().join('/'):'—';
   const dateTime=value=>value?new Date(value).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}):'—';
-  const maintenanceHistory=order=>(order.workflow.maintenancePeriods||[]).length?`<h3>Histórico da manutenção</h3><ul>${order.workflow.maintenancePeriods.map(period=>`<li>${escape(technicianLabel(period.technician))} · Início: ${escape(dateTime(period.startAt))}${period.finishAt?` · Conclusão: ${escape(dateTime(period.finishAt))}`:' · Em andamento'}</li>`).join('')}</ul>`:'';
+  const maintenanceHistory=order=>(order.workflow.maintenancePeriods||[]).length?`<h3>Histórico da manutenção</h3><ul>${order.workflow.maintenancePeriods.map(period=>`<li>${escape((period.technicians?.length?period.technicians:[period.technician]).map(technicianLabel).join(', '))} · Início: ${escape(dateTime(period.startAt))}${period.finishAt?` · Conclusão: ${escape(dateTime(period.finishAt))}`:' · Em andamento'}</li>`).join('')}</ul>`:'';
   const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   let orders=[],loadVersion=0,selected=null,previousFocus=null,saving=false;
   const overlay=document.createElement('div');overlay.className='workflow-overlay';overlay.id='workflowOverlay';overlay.hidden=true;
@@ -128,7 +128,7 @@
     if(action==='stock_direct_accounting')return `<p>Esta remessa está aguardando a Manutenção. Se os itens reservados forem somente acessórios e não precisarem de configuração, encaminhe-a diretamente ao Contábil.</p>`;
     if(action==='stock_next_delivery')return `${shipmentFields()}<div id="reservationStockSelection"></div>${nextSectorFields()}`;
     if(action==='stock_arrived')return `<p>${selected.workflow.stockReviewRequired?'Pedido alterado: confira os itens e registre uma nova reserva antes de encaminhar.':'A mercadoria chegou ao Estoque? Confira os itens e escolha a próxima etapa.'}</p>${shipmentFields()}<div id="reservationStockSelection"></div>${nextSectorFields()}`;
-    if(action==='maintenance_start')return `<fieldset class="workflow-technicians"><legend>Técnico responsável pela manutenção</legend><p>Selecione o técnico e clique em Iniciar manutenção. O tempo da manutenção começa nessa confirmação.</p>${['Daniel','Felipe M.','Vitor','Fernando Teixeira'].map(name=>`<label class="workflow-radio"><input type="radio" name="technicians" value="${name}" required> ${escape(technicianLabel(name))}</label>`).join('')}</fieldset>`;
+    if(action==='maintenance_start')return `<fieldset class="workflow-technicians"><legend>Técnicos responsáveis pela manutenção</legend><p>Selecione um ou mais técnicos e clique em Iniciar manutenção. O tempo da manutenção começa nessa confirmação.</p>${['Daniel','Felipe M.','Vitor','Fernando Teixeira'].map(name=>`<label class="workflow-radio"><input type="checkbox" name="technicians" value="${name}"> ${escape(technicianLabel(name))}</label>`).join('')}</fieldset>`;
     if(action==='maintenance_finish')return `<label>Configuração realizada<textarea name="configurationNotes" required maxlength="2000" rows="4" placeholder="Descreva o que foi configurado"></textarea></label>`;
     if(action==='dispatch_prepare')return `<p>O pedido passará para Em preparo. É possível separar os itens, conferir seriais e registrar o transporte enquanto o Contábil trabalha. O despacho depende da liberação contábil.</p>`;
     if(action==='dispatch_save'){
@@ -233,7 +233,7 @@
     }
     if(action==='maintenance_start'){
       body.technicians=[...form.querySelectorAll('input[name="technicians"]:checked')].map(input=>input.value);
-      if(body.technicians.length!==1){el('workflowError').textContent='Selecione o técnico responsável.';return;}
+      if(!body.technicians.length){el('workflowError').textContent='Selecione pelo menos um técnico responsável.';form.querySelector('input[name="technicians"]')?.focus();return;}
     }
     if(action==='maintenance_finish')body.configurationNotes=form.elements.namedItem('configurationNotes').value;
     if(action==='dispatch_save'){

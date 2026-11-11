@@ -94,12 +94,12 @@ test('A generated order moves through Stock, Maintenance, Accounting and Dispatc
  env.sqlite.prepare("INSERT INTO inventory_movements VALUES ('initial','fixture-stock',10,'2026-01-01','entry',NULL,'{}','',1,'fixture','2026-01-01')").run();
  await move({module:'stock',action:'stock_intake',orderRef:'PED 100/2026',available:false,warrantyMonths:36,saleAt:'2026-09-24'});
  await move({module:'stock',action:'stock_arrived',stockLines:[{itemId:'fixture-stock',quantity:2}]});
- await move({module:'maintenance',action:'maintenance_start',technicians:['Daniel','Vitor']},400);
- const started=await move({module:'maintenance',action:'maintenance_start',technicians:['Fernando Teixeira']});
+ for(const technicians of [[],['Daniel','Daniel'],['Técnico inválido']])await move({module:'maintenance',action:'maintenance_start',technicians},400);
+ const started=await move({module:'maintenance',action:'maintenance_start',technicians:['Daniel','Fernando Teixeira']});
  const startedOrder=(await started.json()).order;
  assert.equal(startedOrder.status,'maintenance_in_progress');
- assert.equal(startedOrder.workflow.maintenancePeriods.length,1);
- assert.equal(startedOrder.workflow.maintenancePeriods[0].technician,'Fernando Teixeira');
+ assert.equal(startedOrder.workflow.maintenancePeriods.length,1);assert.deepEqual(startedOrder.workflow.technicians,['Daniel','Fernando Teixeira']);assert.deepEqual(startedOrder.workflow.maintenancePeriods[0].technicians,['Daniel','Fernando Teixeira']);
+ assert.equal(startedOrder.workflow.maintenancePeriods[0].technician,'Daniel, Fernando Teixeira');
  assert.equal(startedOrder.workflow.maintenancePeriods[0].startAt,startedOrder.workflow.maintenanceStartedAt);
  await move({module:'maintenance',action:'maintenance_finish',configurationNotes:'Software instalado e teste realizado'});
  await move({module:'accounting',action:'accounting_save',pendingBilling:false,invoiceNumber:'NF-1234',invoiceFile:{name:'NF.pdf',data:Buffer.from('%PDF-1.4 Teste').toString('base64')}});
@@ -181,4 +181,13 @@ test('Backup and CL100 addendum are linked to original order, use suffixes and r
  const add={...payload(),company:'Boreal',movement:'Locação simples (CL100)',rental:{months:12,unitMonthlyValue:100,monthlyValue:200},contractLink:{parentId:base.id,type:'addendum',signatureDate:'2026-11-01'}};r=await save(env,add);assert.equal(r.status,201,await r.clone().text());order=(await r.json()).order;assert.equal(order.number,'5000-2');assert.equal(order.contractLink.signatureDate,'2026-11-01');assert.equal(order.orderValue,2400);assert.equal(order.rental.monthlyValue,200);
  const returnRequest={action:'request_return',revision:0,requestId:crypto.randomUUID()};r=await worker.fetch(request('/api/contracts/'+base.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(returnRequest)}),env);assert.equal(r.status,409);assert.match((await r.json()).error,/entrega ainda em andamento/);
  const stock={revision:1,module:'stock',action:'stock_intake',available:false,orderRef:'5002',warrantyMonths:12,saleAt:'2026-11-01'};r=await worker.fetch(request('/api/orders/workflow/'+add.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(stock)}),env);assert.equal(r.status,409);
+});
+test('Maintenance accepts one or all technicians, preserves legacy periods and finishes the selected team together',async()=>{
+ for(const technicians of [['Vitor'],['Daniel','Felipe M.','Vitor','Fernando Teixeira']]){
+ const env=environment(),body=payload();await save(env,body);const legacy={technician:'Daniel',startAt:'2026-01-01T10:00:00Z',finishAt:'2026-01-01T11:00:00Z'};env.sqlite.prepare("UPDATE client_orders SET status='maintenance',workflow=? WHERE id=?").run(JSON.stringify({maintenancePeriods:[legacy]}),body.id);
+ const call=async(action,revision,extra={})=>worker.fetch(request('/api/orders/workflow/'+body.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({module:'maintenance',action,revision,...extra})}),env);
+ const started=await call('maintenance_start',1,{technicians});assert.equal(started.status,200,await started.clone().text());const first=(await started.json()).order;assert.deepEqual(first.workflow.technicians,technicians);assert.deepEqual(first.workflow.maintenancePeriods[0],legacy);assert.deepEqual(first.workflow.maintenancePeriods[1].technicians,technicians);
+ assert.equal((await call('maintenance_start',1,{technicians})).status,409);
+ const finished=await call('maintenance_finish',first.revision,{configurationNotes:'Equipe concluiu configuração e testes.'});assert.equal(finished.status,200,await finished.clone().text());const last=(await finished.json()).order;assert.deepEqual(last.workflow.technicians,technicians);assert.equal(last.workflow.maintenancePeriods[1].finishAt,last.workflow.maintenanceFinishedAt);assert.deepEqual(last.workflow.maintenancePeriods[0],legacy);
+ }
 });

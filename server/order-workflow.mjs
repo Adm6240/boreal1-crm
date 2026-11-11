@@ -111,10 +111,10 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.warrantyMonths=body.warrantyMonths;workflow.saleAt=date(body.saleAt,'data de venda');details={warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
   }
   if(body.action==='maintenance_start'){
-    if(!Array.isArray(body.technicians)||body.technicians.length!==1||!technicians.has(body.technicians[0]))throw new UserError('Selecione o técnico responsável pela Manutenção.');
-    const technician=body.technicians[0];workflow.technicians=[technician];workflow.maintenanceStartedAt=now;delete workflow.maintenanceFinishedAt;
-    workflow.maintenancePeriods=[...(workflow.maintenancePeriods||[]),{technician,startAt:now,finishAt:null}];
-    details={technicians:[technician],maintenanceStartedAt:now};
+    if(!Array.isArray(body.technicians)||body.technicians.length<1||body.technicians.length>technicians.size||new Set(body.technicians).size!==body.technicians.length||body.technicians.some(name=>!technicians.has(name)))throw new UserError('Selecione um ou mais técnicos responsáveis pela Manutenção, sem repetições.');
+    const team=[...body.technicians];workflow.technicians=team;workflow.maintenanceStartedAt=now;delete workflow.maintenanceFinishedAt;
+    workflow.maintenancePeriods=[...(workflow.maintenancePeriods||[]),{technicians:team,technician:team.join(', '),startAt:now,finishAt:null}];
+    details={technicians:team,maintenanceStartedAt:now};
   }
   if(body.action==='maintenance_finish'){
     if(!Array.isArray(workflow.technicians)||!workflow.technicians.length)throw new UserError('Defina os técnicos antes de concluir a manutenção.');
