@@ -1,6 +1,6 @@
 import {validateKitOutbound} from './kit-composition.mjs';
 import {remainingItems,shipmentItems,selectShipment,accountingDocument} from './order-deliveries.mjs';
-import {reservationGuard,sameReservedLines} from './inventory-reservations.mjs';
+import {reservationGuard,sameReservedLines,reservationMismatch} from './inventory-reservations.mjs';
 import {cancelOrder} from './order-cancellation.mjs';
 import {validateSerialDispatch,serialDispatchStatements} from './inventory-serials.mjs';
 import {UserError,limitedBody} from './email.mjs';
@@ -175,7 +175,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
       await validateEquipmentReservation(env,items,stockLines);
       reserveLines=stockLines;workflow.stockReservation={lines:stockLines,at:now,by:user,legacy:true};
     }
-    if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError('Os itens da expedição devem corresponder à reserva feita pelo Estoque.',409);
+    if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError(reservationMismatch(workflow.stockReservation.lines,stockLines),409);
     serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
     workflow.shipping={billingBatch:(workflow.deliveries||[]).length+1,serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,noSerialItems:body.noSerialItems||[],...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
     details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked,...(reserveLines?{reserved:true,legacy:true}:{})};
