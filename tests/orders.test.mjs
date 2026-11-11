@@ -95,11 +95,11 @@ test('A generated order moves through Stock, Maintenance, Accounting and Dispatc
  await move({module:'stock',action:'stock_intake',orderRef:'PED 100/2026',available:false,warrantyMonths:36,saleAt:'2026-09-24'});
  await move({module:'stock',action:'stock_arrived',stockLines:[{itemId:'fixture-stock',quantity:2}]});
  await move({module:'maintenance',action:'maintenance_start',technicians:['Daniel','Vitor']},400);
- const started=await move({module:'maintenance',action:'maintenance_start',technicians:['Daniel']});
+ const started=await move({module:'maintenance',action:'maintenance_start',technicians:['Fernando Teixeira']});
  const startedOrder=(await started.json()).order;
  assert.equal(startedOrder.status,'maintenance_in_progress');
  assert.equal(startedOrder.workflow.maintenancePeriods.length,1);
- assert.equal(startedOrder.workflow.maintenancePeriods[0].technician,'Daniel');
+ assert.equal(startedOrder.workflow.maintenancePeriods[0].technician,'Fernando Teixeira');
  assert.equal(startedOrder.workflow.maintenancePeriods[0].startAt,startedOrder.workflow.maintenanceStartedAt);
  await move({module:'maintenance',action:'maintenance_finish',configurationNotes:'Software instalado e teste realizado'});
  await move({module:'accounting',action:'accounting_save',pendingBilling:false,invoiceNumber:'NF-1234',invoiceFile:{name:'NF.pdf',data:Buffer.from('%PDF-1.4 Teste').toString('base64')}});
