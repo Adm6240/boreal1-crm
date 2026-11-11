@@ -2,7 +2,7 @@ import {validateKitOutbound} from './kit-composition.mjs';
 import {remainingItems,shipmentItems,selectShipment,accountingDocument} from './order-deliveries.mjs';
 import {reservationGuard,sameReservedLines,reservationMismatch} from './inventory-reservations.mjs';
 import {cancelOrder} from './order-cancellation.mjs';
-import {validateSerialDispatch,serialDispatchStatements} from './inventory-serials.mjs';
+import {validateSerialDispatch,serialDispatchStatements,serialReconciliationPlan} from './inventory-serials.mjs';
 import {UserError,limitedBody} from './email.mjs';
 import {orderData,normalizeDelivery} from './orders.mjs';
 import {normalizeSerial, validateSerials, equipmentStatements} from './maintenance.mjs';
@@ -153,6 +153,10 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.accountingStockByBatch=[...(workflow.accountingStockByBatch||[]).filter(x=>x.batch!==batch),accountingStock];details={billingBatch:batch,accountingStockConfirmed:accountingStock.confirmed,accountingStockDate:accountingStock.date};
   }
   if(body.action==='dispatch_save'){
+    const serialException=body.serialException===true;
+    if(serialException&&row.order_ref!=='5975')throw new UserError('Esta liberação de teste é exclusiva do pedido 5975.',403);
+    const serialExceptionReason=serialException?String(body.serialExceptionReason||'').trim():'';
+    if(serialException&&(serialExceptionReason.length<8||serialExceptionReason.length>1000))throw new UserError('Descreva a divergência dos seriais para conciliação.');
     const billing=(workflow.billings||[]).find(b=>b.batch===(workflow.deliveries||[]).length+1);
     const awaitingAccounting=workflow.flowVersion===2&&!billing;
     const documentType=awaitingAccounting?'awaiting_accounting':billing?.status==='pending'?'pending':billing?.invoiceNumber?'invoice':body.documentType;
@@ -175,10 +179,18 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
       await validateEquipmentReservation(env,items,stockLines);
       reserveLines=stockLines;workflow.stockReservation={lines:stockLines,at:now,by:user,legacy:true};
     }
-    if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines))throw new UserError(reservationMismatch(workflow.stockReservation.lines,stockLines),409);
-    serialPlan=await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
-    workflow.shipping={billingBatch:(workflow.deliveries||[]).length+1,serialStock:serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,stockLines,equipmentSerials,noSerialItems:body.noSerialItems||[],...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
-    details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked,...(reserveLines?{reserved:true,legacy:true}:{})};
+    let addedAccessories=[];
+    if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,stockLines)){
+      const original=workflow.stockReservation.lines;
+      if(original.some(line=>!stockLines.some(next=>next.itemId===line.itemId&&next.quantity>=line.quantity)))throw new UserError(reservationMismatch(original,stockLines),409);
+      for(const line of stockLines){const previous=original.find(item=>item.itemId===line.itemId)?.quantity||0;if(line.quantity>previous){const item=await env.DB.prepare('SELECT kind FROM inventory_items WHERE id=?').bind(line.itemId).first();if(item?.kind!=='accessory')throw new UserError('A Expedição pode acrescentar acessórios. Para alterar equipamentos reservados, solicite a correção ao Estoque.',409);addedAccessories.push({...line,quantity:line.quantity-previous});}}
+      if(!addedAccessories.length)throw new UserError(reservationMismatch(original,stockLines),409);
+      await validateEquipmentReservation(env,items,stockLines);
+      reserveLines=stockLines;workflow.stockReservation={...workflow.stockReservation,lines:stockLines,updatedAt:now,updatedBy:user};
+    }
+    serialPlan=serialException?await serialReconciliationPlan(env,stockLines):await validateSerialDispatch(env,stockLines,body.serialStock,equipmentSerials);
+    workflow.shipping={billingBatch:(workflow.deliveries||[]).length+1,serialStock:!serialException&&serialPlan.units.length?{unitIds:serialPlan.units.map(u=>u.id),fingerprint:serialPlan.fingerprint,allowKitBreak:body.serialStock?.allowKitBreak===true}:null,...(serialException?{serialException:{reason:serialExceptionReason,by:user,at:now,status:'pending'}}:{}),stockLines,equipmentSerials,noSerialItems:body.noSerialItems||[],...(serialRows?{serialRows}:{}),documentType,invoiceNumber:documentType==='invoice'?invoiceNumber:null,carrier:body.carrier,carrierName:body.carrier==='Transportadora'?carrierName:null,volumeCount:body.volumeCount,serialChecked:body.serialChecked,serialNotes};
+    details={documentType,carrier:body.carrier,volumeCount:body.volumeCount,serialChecked:body.serialChecked,...(serialException?{serialException:'pending',serialExceptionReason}:{}),...(addedAccessories.length?{addedAccessories}:reserveLines?{reserved:true,legacy:true}:{})};
   }
   if(body.action==='dispatch'){
     if(!workflow.stockReservation)throw new UserError('O Estoque precisa registrar a reserva deste pedido antes do despacho.',409);
@@ -190,7 +202,8 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     payload.delivery=normalizeDelivery(body.delivery,{required:true});
     workflow.shipping.stockLines=await validateStockLines(env,workflow.shipping.stockLines,workflow.company||'Boreal');await validateKitOutbound(env,shipmentItems(payload,workflow),workflow.shipping.stockLines,workflow.company||'Boreal');
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,workflow.shipping.stockLines))throw new UserError('Os itens não correspondem à reserva deste pedido.',409);
-    serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
+    if(workflow.shipping.serialException){if(row.order_ref!=='5975')throw new UserError('Esta liberação de teste é exclusiva do pedido 5975.',403);serialPlan=await serialReconciliationPlan(env,workflow.shipping.stockLines);workflow.shipping.serialException.heldSerials=serialPlan.touched.map(u=>({id:u.id,serial:u.serial,itemId:u.itemId}));}
+    else serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
     workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
   }
   if(body.action==='stock_complete'){

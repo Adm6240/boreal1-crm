@@ -104,6 +104,21 @@ export async function validateSerialDispatch(env,lines,saved,equipmentSerials=[]
  if(!saved||saved.fingerprint!==p.fingerprint)fail('Confira e salve a separação por seriais antes de despachar.');if(p.borrowed.length&&saved.allowKitBreak!==true)throw new UserError(criticalKitAlert,409);
  const equipment=p.units.filter(u=>u.kind==='equipment');if(equipment.some(u=>!equipmentSerials.some(s=>norm(s.serial)===norm(u.serial))))throw new UserError('Os seriais de equipamento conferidos devem corresponder aos separados no estoque.');return p;
 }
+// For the explicitly authorized test exception, temporarily hold only as many
+// loose serial records as necessary to keep serialized stock within the balance.
+// These records are not asserted to be the physical units sent to the customer.
+export async function serialReconciliationPlan(env,lines){
+ const touched=[];
+ for(const line of lines){
+  const item=await env.DB.prepare("SELECT i.balance,(SELECT COUNT(*) FROM inventory_serial_units s WHERE s.item_id=i.id AND s.status='available') tracked FROM inventory_items i WHERE i.id=?").bind(line.itemId).first();
+  if(!item||item.balance<line.quantity)fail('Saldo insuficiente para '+line.name+'.');
+  const needed=Math.max(0,item.tracked-(item.balance-line.quantity));if(!needed)continue;
+  const candidates=await all(env,"SELECT u.* FROM inventory_serial_units u WHERE u.item_id=? AND u.status='available' AND u.parent_id IS NULL AND NOT EXISTS(SELECT 1 FROM inventory_serial_units c WHERE c.parent_id=u.id AND c.status='available') ORDER BY u.created_at,u.id LIMIT ?",line.itemId,needed);
+  if(candidates.length!==needed)fail('Não há seriais avulsos suficientes para colocar em conciliação. O Estoque precisa conferir os kits vinculados antes do envio.');
+  for(const u of candidates)touched.push({id:u.id,revision:u.revision,action:'reconcile_pending',parent:null,status:'reconcile_pending',fromParent:null,kind:u.kind,serial:u.serial,itemId:u.item_id});
+ }
+ return {units:[],borrowed:[],touched};
+}
 export function serialDispatchStatements(env,row,workflow,plan,now){
  if(!plan?.touched.length)return [];const statements=[],gate="EXISTS(SELECT 1 FROM client_orders WHERE id=? AND json_extract(workflow,'$.mutationKey')=?)",user=workflow.events.at(-1).by;
  for(const batch of chunks(plan.touched))statements.push(env.DB.prepare(`INSERT INTO inventory_serial_events (id,unit_id,action,expected_revision,order_id,payload,author_id,created_at) SELECT ?||json_extract(value,'$.id'),json_extract(value,'$.id'),json_extract(value,'$.action'),json_extract(value,'$.revision'),?,value,?,? FROM json_each(?) WHERE ${gate}`).bind(workflow.mutationKey+':',row.id,user,now,JSON.stringify(batch),row.id,workflow.mutationKey));
