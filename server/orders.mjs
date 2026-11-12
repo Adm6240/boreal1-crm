@@ -11,6 +11,8 @@ const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ R
 const movements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)','Empréstimo','Doação','Substituição','Backup']);
 const revenueMovements=new Set(['Venda','Locação simples (CL100)','Locação com compras (CL200)']);
 const brazilMonth=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'});
+const brazilDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+function orderDateValue(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v||v>brazilDate.format(new Date()))throw new UserError('Informe uma data de lançamento válida, não futura.');return v;}
 const normalize=value=>value.normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 function text(value,label,max=200,required=false){
@@ -65,6 +67,16 @@ function validate(body,client,previousItems=[]){
   return {snapshot,movement,orderValue,...(contractMonths!==undefined?{contractMonths}:{}),...validateOrderCoverage(body),...(rental?{rental}:{}),...(warrantyMonths!=null?{warrantyMonths}:{}),delivery,items,notes:text(body.notes,'Observações',3000)};
 }
 export function orderData(row){return {id:row.id,number:row.order_ref||'PED-'+row.id.slice(0,8).toUpperCase(),orderRef:row.order_ref||null,workflow:JSON.parse(row.workflow||'{}'),...JSON.parse(row.payload),status:row.status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at};}
+export async function updateOrderDate(request,env,id,actor){
+ if(!['admin','coordinator','commercial'].includes(actor?.role))throw new UserError('Sem permissão para alterar a data.',403);
+ let input;try{input=JSON.parse(new TextDecoder().decode(await limitedBody(request,8192)));}catch{throw new UserError('Dados inválidos.');}
+ const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();if(!row)throw new UserError('Pedido não encontrado.',404);
+ const payload=JSON.parse(row.payload),workflow=JSON.parse(row.workflow||'{}');if(actor.role==='commercial'&&!sameConsultant(payload.snapshot.consultant,actor.consultantName))throw new UserError('Você só pode editar pedidos da sua carteira.',403);
+ if(row.status==='cancelled')throw new UserError('Pedido cancelado não pode ser alterado.',409);if(!Number.isSafeInteger(input.revision)||row.revision!==input.revision)throw new UserError('O pedido foi atualizado. Abra novamente.',409);
+ const value=orderDateValue(input.orderDate),previous=payload.orderDate||brazilDate.format(new Date(row.created_at));if(value===previous)return {order:orderData(row)};
+ payload.orderDate=value;const now=new Date().toISOString(),user=actor.authId||actor.id;workflow.events=[...(workflow.events||[]),{action:'order_date_changed',label:'Data de lançamento do pedido alterada',previousDate:previous,orderDate:value,at:now,by:user,status:row.status}];
+ const updated=await env.DB.prepare('UPDATE client_orders SET payload=?,workflow=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=? RETURNING *').bind(JSON.stringify(payload),JSON.stringify(workflow),user,now,id,row.revision).first();if(!updated)throw new UserError('O pedido foi atualizado. Abra novamente.',409);return {order:orderData(updated)};
+}
 export async function listOrders(env,client){
   if(!client)return [];
   const rows=await env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? ORDER BY created_at DESC, id DESC').bind(client.id).all();
@@ -74,7 +86,7 @@ export async function listGoalActuals(env,year,owners=null){
   // Include UTC boundary days; assign the sale to its calendar month in Brazil.
   const start=new Date(Date.UTC(year-1,11,31)).toISOString();
   const end=new Date(Date.UTC(year+1,0,2)).toISOString();
-  const rows=await env.DB.prepare("SELECT id,payload,created_at FROM client_orders WHERE created_at >= ? AND created_at < ? AND status!='cancelled'").bind(start,end).all();
+  const rows=await env.DB.prepare("SELECT id,payload,created_at FROM client_orders WHERE status!='cancelled' AND ((json_extract(payload,'$.orderDate')>=? AND json_extract(payload,'$.orderDate')<?) OR (json_extract(payload,'$.orderDate') IS NULL AND created_at>=? AND created_at<?))").bind(`${year}-01-01`,`${year+1}-01-01`,start,end).all();
   const eligibleNames=new Map((owners??await goalOwnersForYear(env,year)).map(name=>[salesNameKey(name),name]));
   const centsByConsultant=Object.create(null);
   const historical=(await env.DB.prepare('SELECT consultant,month,amount_cents,filename FROM sales_history WHERE year=?').bind(year).all()).results||[];
@@ -92,7 +104,7 @@ export async function listGoalActuals(env,year,owners=null){
     const consultant=order?.snapshot?.consultant?.trim(),value=order?.orderValue;
     if(!consultant || !eligibleNames.has(salesNameKey(consultant)) || !revenueMovements.has(order.movement) || typeof value!=='number' || !Number.isFinite(value) || value<=0)continue;
     const date=new Date(row.created_at);if(Number.isNaN(date.getTime()))continue;
-    const parts=Object.fromEntries(brazilMonth.formatToParts(date).map(part=>[part.type,part.value]));
+    const parts=order.orderDate?{year:order.orderDate.slice(0,4),month:order.orderDate.slice(5,7)}:Object.fromEntries(brazilMonth.formatToParts(date).map(part=>[part.type,part.value]));
     if(Number(parts.year)!==year)continue;
     const month=Number(parts.month)-1;
     const period=salesNameKey(consultant)+'|'+(month+1);
@@ -118,6 +130,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND id = ?').bind(client.id,body.id).first();
   const projectValue=async()=>{const total=await env.DB.prepare("SELECT SUM(CAST(ROUND(json_extract(payload,'$.orderValue')*100) AS INTEGER)) AS cents FROM client_orders WHERE client_id=? AND project_key=? AND status!='cancelled'").bind(client.id,projectKey).first();return (Number(total?.cents)||0)/100;};
   let row=await find();
+  if(body.orderDate!==undefined)payload.orderDate=orderDateValue(body.orderDate);else if(row&&JSON.parse(row.payload).orderDate)payload.orderDate=JSON.parse(row.payload).orderDate;serialized=JSON.stringify(payload);
   let linkedParentRevision=null;const oldLink=row?JSON.parse(row.payload).contractLink:null,requestedLink=body.contractLink||oldLink;
   if(requestedLink){
     if(!object(requestedLink)||!uuid.test(requestedLink.parentId||'')||!['backup','addendum'].includes(requestedLink.type)||requestedLink.parentId===body.id)throw new UserError('Confira o contrato original.');
@@ -155,7 +168,8 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   if(row.payload===serialized&&previousCompany===nextCompany){await setProjectStage(env,client.id,payload.snapshot.project,'Aprovado',user,'order');return {order:orderData(row),created:false,projectValue:await projectValue()};}
   if(['dispatched','completed','partial_delivery'].includes(row.status)||JSON.parse(row.workflow||'{}').deliveries?.length)throw new UserError('Pedido já despachado. Os dados da saída estão preservados no histórico.',409);
   if(row.revision!==body.revision)throw new UserError('Este pedido foi atualizado em outra sessão. Carregue o pedido salvo antes de editar novamente.',409);
-  const original=JSON.parse(row.payload),changedFields=['items','movement','orderValue','rental','contractMonths'].filter(key=>JSON.stringify(original[key]??null)!==JSON.stringify(payload[key]??null));
+  const original=JSON.parse(row.payload);if(body.orderDate!==undefined&&payload.orderDate!==(original.orderDate||brazilDate.format(new Date(row.created_at))))workflow.events=[...(workflow.events||[]),{action:'order_date_changed',label:'Data de lançamento do pedido alterada',previousDate:original.orderDate||brazilDate.format(new Date(row.created_at)),orderDate:payload.orderDate,at:new Date().toISOString(),by:user,status:row.status}];
+  const changedFields=['items','movement','orderValue','rental','contractMonths'].filter(key=>JSON.stringify(original[key]??null)!==JSON.stringify(payload[key]??null));
   const requiresStockReview=(changedFields.length>0||previousCompany!==nextCompany)&&(!['awaiting_setup','awaiting_goods'].includes(row.status)||!!workflow.stockReservation);
   let nextStatus=row.status;
   if(requiresStockReview){

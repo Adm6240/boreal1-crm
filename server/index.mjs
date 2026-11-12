@@ -1,3 +1,4 @@
+import {updateOrderDate} from './orders.mjs';
 import {setOrderDeadline} from './order-deadline.mjs';
 import {ownerMigrationEndpoint} from './owner-migration-preview.mjs';
 import {pushHealth} from './push-health.mjs';
@@ -220,6 +221,8 @@ async function api(request,env,url,ctx){
   if(stageMatch){requireRole(auth,'admin','accounting');return json(await stageAccountingDocument(request,env,stageMatch[1],auth));}
   const deadlineMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/dispatch-deadline$/);
   if(deadlineMatch && request.method==='POST')return json(await setOrderDeadline(request,env,deadlineMatch[1],auth));
+  const orderDateMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/issue-date$/);
+  if(orderDateMatch && request.method==='POST')return json(await updateOrderDate(request,env,orderDateMatch[1],auth));
   const proposalMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/proposal$/);
   if(proposalMatch)return orderProposal(request,env,proposalMatch[1],auth);
   const orderDocumentMatch=url.pathname.match(/^\/api\/orders\/documents\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
