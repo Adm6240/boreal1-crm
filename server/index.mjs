@@ -226,8 +226,8 @@ async function api(request,env,url,ctx){
   if(orderDocumentMatch&&request.method==='GET')return downloadOrderDocument(env,orderDocumentMatch[1],orderDocumentMatch[2],auth);
   const workflowMatch=url.pathname.match(/^\/api\/orders\/workflow\/([a-f0-9-]{36})$/);
   if(workflowMatch && request.method==='POST'){
-    const actionModule={stock:'stock',maintenance:'maintenance',accounting:'accounting',dispatch:'dispatch'}[auth.role];
-    if(auth.role!=='admin' && (!actionModule || (await request.clone().json().catch(()=>({}))).module!==actionModule))throw new UserError('Seu cargo acompanha este pedido sem permissão para movimentá-lo.',403);
+    const actionModule={stock:'stock',maintenance:'maintenance',accounting:'accounting',dispatch:'dispatch'}[auth.role],requested=auth.role==='commercial'?await request.clone().json().catch(()=>({})):null;
+    if(auth.role==='commercial'){if(requested.action!=='cancel'||requested.module!=='commercial')throw new UserError('Seu cargo acompanha este pedido sem permissão para movimentá-lo.',403);}else if(auth.role!=='admin' && (!actionModule || (await request.clone().json().catch(()=>({}))).module!==actionModule))throw new UserError('Seu cargo acompanha este pedido sem permissão para movimentá-lo.',403);
     return json(await advanceWorkflow(request,env,workflowMatch[1],user,auth));
   }
   if(url.pathname==='/api/client-orders' && request.method==='POST'){

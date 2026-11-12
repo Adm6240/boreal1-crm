@@ -3,8 +3,8 @@
   const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const technicianLabel=name=>name==='Fernando Teixeira'?name+' — Gerente Técnico':name;
   const stages=[['awaiting_setup','Pedidos pendentes'],['awaiting_goods','Aguardando mercadoria'],['maintenance','Em manutenção'],['accounting','No Contábil'],['dispatch_pending','Disponível para Expedição'],['dispatch_preparing','Em preparo'],['dispatched','Despachado'],['partial_delivery','Entrega parcial'],['completed','Concluído']];
-  const cancelStages={stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing'],accounting:['accounting']};
-  const sectorNames={stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
+  const cancelStages={commercial:['awaiting_setup','awaiting_goods','maintenance','maintenance_in_progress','accounting','dispatch_pending','dispatch_preparing'],stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing'],accounting:['accounting']};
+  const sectorNames={commercial:'Comercial',stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
   const listMode={stock:'active',maintenance:'active',dispatch:'active',accounting:'active'};
   const maintenanceStages=[['maintenance','Em manutenção'],['maintenance_done','Concluído']];
   const dispatchStages=[['dispatch_pending','Disponível para Expedição'],['dispatch_preparing','Em preparo'],['dispatch_done','Enviado']];
@@ -64,7 +64,7 @@
   }
   function renderCancelled(area){const panel=el(area+'CancelledOrders'),term=panel.querySelector('input').value.trim().toLocaleLowerCase('pt-BR'),list=orders.filter(o=>o.status==='cancelled'&&(!term||[o.number,o.snapshot.client,o.snapshot.project].join(' ').toLocaleLowerCase('pt-BR').includes(term))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));panel.querySelector('[data-cancelled-count]').textContent=list.length+' pedido(s) cancelado(s)';panel.querySelector('[data-cancelled-list]').innerHTML=list.length?list.map(ticket).join(''):'<p class="workflow-empty">Nenhum pedido cancelado encontrado.</p>';}
   function setListMode(area,mode){if(!areas.has(area)||area==='accounting')return;listMode[area]=mode==='cancelled'?'cancelled':'active';el(area+'Board').hidden=listMode[area]==='cancelled';el(area+'CancelledOrders').hidden=listMode[area]!=='cancelled';document.querySelectorAll(`[data-order-area="${area}"]`).forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.orderList===listMode[area])));renderCancelled(area);if(area==='stock')syncStockScroller();}
-  function canCancel(order,area){return !order.workflow.deliveries?.length&&!!window.BorealAuth?.canWorkflow(area)&&!!cancelStages[area]?.includes(order.status);}
+  function canCancel(order,area){return !order.workflow.deliveries?.length&&(area==='commercial'?window.BorealAuth?.user?.role==='commercial':!!window.BorealAuth?.canWorkflow(area))&&!!cancelStages[area]?.includes(order.status);}
   function render(){
     el('stockBoard').innerHTML=stages.map(([status,label])=>{
       const list=orders.filter(order=>status==='maintenance'?['maintenance','maintenance_in_progress'].includes(order.status):order.status===status);
@@ -170,10 +170,10 @@
     dialog.addEventListener('close',()=>{dialog.remove();el('workflowSerials')?.focus();});
     dialog.showModal();
   }
-  function open(id){
+  function open(id,forcedArea=null){
     const order=orders.find(item=>item.id===id);if(!order)return;
     selected=order;previousFocus=document.activeElement;
-    const area=document.querySelector('.order-area.active')?.id,action=stepFor(order,area);delete overlay.dataset.billingBatch;
+    const area=forcedArea||document.querySelector('.order-area.active')?.id,action=stepFor(order,area);delete overlay.dataset.billingBatch;
     overlay.dataset.action=action||'';overlay.dataset.module=area||'';overlay.hidden=false;document.body.classList.add('workflow-open');
     el('workflowTitle').textContent=`Pedido ${order.orderRef||'pendente de numeração'}`;el('workflowContext').textContent=order.snapshot.client+' · '+(order.workflow.company||'Boreal')+' · '+(sectorNames[area]||statusLabel(order));
     const address=order.delivery;
@@ -221,7 +221,7 @@
   document.addEventListener('keydown',event=>{if(!overlay.hidden&&event.key==='Escape'){event.preventDefault();close();}});
   form.addEventListener('input',()=>{if(overlay.dataset.action==='dispatch_save')el('workflowSend').disabled=true;updateShipmentFields();});
   form.addEventListener('change',event=>{updateDispatchFields();if(event.target.name==='shipmentMode')updateShipmentFields(true);if(event.target.name==='billingBatch'){overlay.dataset.billingBatch=event.target.value;el('workflowFields').innerHTML=fields(overlay.dataset.action);}if(['accounting_save','accounting_stock'].includes(overlay.dataset.action)){const checked=form.elements.namedItem('accountingStockConfirmed')?.checked,dateInput=form.elements.namedItem('accountingStockDate');if(dateInput)dateInput.required=checked;const warning=form.querySelector('[data-accounting-stock-warning]');if(warning)warning.hidden=checked;}updateAccountingFields();});
-  el('workflowCancelOrder').onclick=()=>{if(saving||!selected||!canCancel(selected,overlay.dataset.module))return;overlay.dataset.action='cancel';el('workflowFields').innerHTML=fields('cancel');updateStageView();el('workflowSend').hidden=true;el('workflowCancelOrder').hidden=true;el('workflowSubmit').hidden=false;el('workflowSubmit').textContent='Confirmar cancelamento';el('workflowSubmit').classList.add('workflow-danger');el('workflowError').textContent='';el('workflowBackToOrder').onclick=()=>{if(!saving)open(selected.id);};form.elements.namedItem('reason').focus();};
+  el('workflowCancelOrder').onclick=()=>{if(saving||!selected||!canCancel(selected,overlay.dataset.module))return;overlay.dataset.action='cancel';el('workflowFields').innerHTML=fields('cancel');updateStageView();el('workflowSend').hidden=true;el('workflowCancelOrder').hidden=true;el('workflowSubmit').hidden=false;el('workflowSubmit').textContent='Confirmar cancelamento';el('workflowSubmit').classList.add('workflow-danger');el('workflowError').textContent='';el('workflowBackToOrder').onclick=()=>{if(!saving)open(selected.id,overlay.dataset.module==='commercial'?'commercial':null);};form.elements.namedItem('reason').focus();};
   el('workflowSend').onclick=()=>{
     if(saving||!selected)return;
     overlay.dataset.action='dispatch';el('workflowFields').innerHTML=fields('dispatch');updateStageView();
@@ -276,5 +276,5 @@
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&window.BorealAuth?.user&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||(window.BorealAuth.user.role!=='executive-director'&&document.querySelector('.order-area.active'))))refresh();});
   window.BorealAuth?.ready.then(user=>{if(['stock','maintenance','dispatch','accounting','admin','ceo'].includes(user?.role)){alertStarted=Date.now();refresh();}});
   setInterval(()=>{if(window.document&&window.BorealAuth?.user&&!window.BorealAuth.expired&&(document.visibilityState==='visible'||window.BorealDesktopAlerts?.enabled())&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||(window.BorealAuth.user.role!=='executive-director'&&document.querySelector('.order-area.active'))))refresh();},30000);
-  window.BorealOrderFlow={refresh,setListMode};
+  window.BorealOrderFlow={refresh,setListMode,openCommercial:order=>{orders=orders.filter(o=>o.id!==order.id);orders.push(order);open(order.id,'commercial');}};
 })();

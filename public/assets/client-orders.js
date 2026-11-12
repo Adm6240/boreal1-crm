@@ -53,7 +53,7 @@
         </fieldset>
       </div>
       <div id="orderDiscard" class="order-discard" hidden role="alert"><span>Há alterações não salvas neste pedido.</span><button type="button" class="secondary" id="orderKeepEditing">Continuar preenchendo</button><button type="button" class="secondary" id="orderDiscardChanges">Descartar e fechar</button></div>
-      <footer class="order-footer"><span id="orderSaveHint">Salvo no histórico do cliente</span><button type="button" class="secondary" id="cancelClientOrder">Fechar</button><button type="submit" class="primary order-save" id="saveClientOrder">Concluir pedido</button></footer>
+      <footer class="order-footer"><button type="button" class="workflow-danger" id="commercialCancelOrder" hidden>Cancelar pedido</button><span id="orderSaveHint">Salvo no histórico do cliente</span><button type="button" class="secondary" id="cancelClientOrder">Fechar</button><button type="submit" class="primary order-save" id="saveClientOrder">Concluir pedido</button></footer>
     </form>
   </section>`;
   document.body.appendChild(overlay);
@@ -128,6 +128,7 @@
     let deliverySummary=el('orderDeliverySummary');if(!deliverySummary){deliverySummary=document.createElement('section');deliverySummary.id='orderDeliverySummary';deliverySummary.className='order-sla-fields';fields.before(deliverySummary);}deliverySummary.hidden=!saved?.workflow?.deliveries?.length&&!saved?.workflow?.billings?.some(b=>b.status==='pending');deliverySummary.innerHTML=saved?deliveryHistory(saved):'';
     const priorCount=orders.filter(o=>normalize(o.snapshot.project)===normalize(record.project)).length;showStatus(saved?`Pedido salvo em ${date(saved.updatedAt)}. Você pode atualizar os dados.`:priorCount?`${priorCount} pedido(s) já registrado(s) neste projeto. Este formulário cria um novo pedido.`:'');
     el('saveClientOrder').textContent=saved?'Salvar alterações':'Concluir pedido';
+    el('commercialCancelOrder').hidden=!(window.BorealAuth?.user?.role==='commercial'&&saved&&!['dispatched','completed','cancelled','partial_delivery'].includes(saved.status)&&!saved.workflow?.deliveries?.length);
     if(saved&&(['dispatched','completed','partial_delivery'].includes(saved.status)||saved.workflow?.deliveries?.length)){fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Pedido já enviado. Consulte abaixo as entregas e acompanhe o saldo pelo Estoque.');}
     if(saved?.status==='cancelled'){fields.disabled=true;el('saveClientOrder').disabled=true;showStatus('Pedido cancelado. Consulta do histórico; para uma nova solicitação, gere outro pedido.');}
     if(!snapshot.consultant){showStatus('Defina o consultor responsável no cadastro do projeto para salvar o pedido.',true);el('saveClientOrder').disabled=true;}
@@ -183,6 +184,7 @@
     }catch(error){setBusy(false);showStatus((orderSaved?'O pedido foi salvo, mas o anexo não foi confirmado. ':'')+error.message,true);el('orderReload').hidden=error.status!==409;}
   });
   el('reloadClientOrder').onclick=()=>load(current?.revision?current.id:null,snapshot?.project);
+  el('commercialCancelOrder').onclick=()=>{if(!current||busy)return;if(dirty){showStatus('Salve ou descarte as alterações antes de cancelar o pedido.',true);return;}const saved=orders.find(o=>o.id===current.id);if(!saved)return;close(true);window.BorealOrderFlow.openCommercial(saved);};
   el('closeClientOrder').onclick=()=>close();el('cancelClientOrder').onclick=()=>close();
   el('orderDiscardChanges').onclick=()=>close(true);el('orderKeepEditing').onclick=()=>{el('orderDiscard').hidden=true;el('saveClientOrder').focus();};
   document.addEventListener('keydown',event=>{

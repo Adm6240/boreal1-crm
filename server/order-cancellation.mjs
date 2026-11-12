@@ -1,10 +1,12 @@
+import {sameConsultant} from './consultant-identity.mjs';
 import {UserError} from './email.mjs';
 import {orderData} from './orders.mjs';
 import {listProjectStages} from './project-stages.mjs';
-const stages={stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing'],accounting:['accounting']};
-const sectors={stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
+const stages={commercial:['awaiting_setup','awaiting_goods','maintenance','maintenance_in_progress','accounting','dispatch_pending','dispatch_preparing'],stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing'],accounting:['accounting']};
+const sectors={commercial:'Comercial',stock:'Estoque',maintenance:'Manutenção',dispatch:'Expedição',accounting:'Contábil'};
 export async function cancelOrder(env,row,body,user,actor){
  if(!stages[body.module])throw new UserError('Setor de cancelamento inválido.',403);
+ if(body.module==='commercial'&&(actor?.role!=='commercial'||!sameConsultant(JSON.parse(row.payload).snapshot?.consultant||'',actor.consultantName||'')))throw new UserError('Você só pode cancelar pedidos da sua carteira.',403);
  if(typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>2000)throw new UserError('Informe o motivo do cancelamento (até 2.000 caracteres).');
  if(body.confirmed!==true)throw new UserError('Confirme o cancelamento do pedido.');
  const reason=body.reason.trim(),workflow=JSON.parse(row.workflow||'{}'),prior=workflow.cancellation;
