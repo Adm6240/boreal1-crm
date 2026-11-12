@@ -85,9 +85,10 @@ export async function serialDispatchPlan(env,lines,selectedIds=null){
  const ids=lines.map(l=>l.itemId),tracked=await all(env,'SELECT DISTINCT item_id FROM inventory_serial_units WHERE item_id IN (SELECT value FROM json_each(?))',JSON.stringify(ids));if(!tracked.length)return {units:[],touched:[],borrowed:[],fingerprint:null};
  const available=await all(env,"SELECT * FROM inventory_serial_units WHERE status='available' ORDER BY created_at,id"),byId=new Map(available.map(u=>[u.id,u])),chosen=new Map(),selected=selectedIds===null?null:new Set(selectedIds);
  if(selected&&selected.size!==selectedIds.length)fail('Há seriais repetidos na tabela. Confira os números informados.');if(selected&&selectedIds.some(id=>typeof id!=='string'||!byId.has(id)))fail('Um ou mais seriais deixaram de estar disponíveis no estoque. Atualize a tabela e confira as saídas.');
+ const childCounts=new Map();for(const unit of available)if(unit.parent_id)childCounts.set(unit.parent_id,(childCounts.get(unit.parent_id)||0)+1);
  const serializedLines=lines.filter(l=>tracked.some(t=>t.item_id===l.itemId));
  const choose=(line,candidates)=>{if(selected)candidates=candidates.filter(u=>selected.has(u.id));if(candidates.length<line.quantity)fail('Seriais disponíveis insuficientes para '+line.name+'. Identifique os seriais do saldo existente ou registre a entrada.');for(const u of candidates.slice(0,line.quantity))chosen.set(u.id,u);};
- for(const line of serializedLines.filter(l=>available.some(u=>u.item_id===l.itemId&&u.kind==='equipment')))choose(line,available.filter(u=>u.item_id===line.itemId).sort((a,b)=>Number(available.filter(u=>u.parent_id===b.id).length===2)-Number(available.filter(u=>u.parent_id===a.id).length===2)));
+ for(const line of serializedLines.filter(l=>available.some(u=>u.item_id===l.itemId&&u.kind==='equipment')))choose(line,available.filter(u=>u.item_id===line.itemId).sort((a,b)=>Number(childCounts.get(b.id)===2)-Number(childCounts.get(a.id)===2)));
  for(const line of serializedLines.filter(l=>!chosen.size||!Array.from(chosen.values()).some(u=>u.item_id===l.itemId)))choose(line,available.filter(u=>u.item_id===line.itemId).sort((a,b)=>{const rank=u=>u.parent_id&&chosen.has(u.parent_id)?0:!u.parent_id?1:2;return rank(a)-rank(b);}));
  if(selected&&(selected.size!==chosen.size||[...selected].some(id=>!chosen.has(id))))fail('Os seriais não correspondem às quantidades do pedido.');
  const touched=new Map(),borrowed=[];
@@ -147,7 +148,7 @@ export async function serialApi(request,env,url,auth,user){
  if(path===''&&request.method==='GET'){
   const units=(await all(env,"SELECT u.*,i.name AS item_name,i.sku,i.location,r.filename FROM inventory_serial_units u JOIN inventory_items i ON i.id=u.item_id JOIN inventory_serial_receipts r ON r.id=u.receipt_id WHERE u.status='available' ORDER BY u.kind,u.serial")).map(u=>({...u,payload:JSON.parse(u.payload)}));
   const shortages=await all(env,"SELECT s.*,o.order_ref FROM inventory_serial_shortages s LEFT JOIN client_orders o ON o.id=s.order_id WHERE active_key IS NOT NULL");
-  const equipment=units.filter(u=>u.kind==='equipment'),complete=equipment.filter(e=>units.some(u=>u.parent_id===e.id&&u.kind==='battery')&&units.some(u=>u.parent_id===e.id&&u.kind==='charger')).length;
+  const equipment=units.filter(u=>u.kind==='equipment'),kitParts=new Map();for(const unit of units)if(unit.parent_id&&(unit.kind==='battery'||unit.kind==='charger')){const parts=kitParts.get(unit.parent_id)||new Set();parts.add(unit.kind);kitParts.set(unit.parent_id,parts);}const complete=equipment.filter(e=>kitParts.get(e.id)?.has('battery')&&kitParts.get(e.id)?.has('charger')).length;
   return {units,shortages,trackedItems:(await all(env,'SELECT DISTINCT item_id FROM inventory_serial_units')).map(u=>u.item_id),summary:{complete,incomplete:equipment.length-complete,batteries:units.filter(u=>u.kind==='battery'&&!u.parent_id).length,chargers:units.filter(u=>u.kind==='charger'&&!u.parent_id).length}};
  }
  if(path==='/entries'&&request.method==='GET'){
