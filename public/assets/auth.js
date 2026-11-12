@@ -16,6 +16,7 @@
   document.querySelectorAll('.sidebar [data-view]').forEach(node=>node.hidden=!auth.canView(node.dataset.view));
   el('globalSearch').closest('label').hidden=!['admin','coordinator','commercial','ceo'].includes(user.role);
   if(!auth.canView(document.querySelector('.view.active')?.id))document.querySelector(`.sidebar [data-view="${['admin','coordinator','commercial','ceo','executive-director'].includes(user.role)?'overview':user.role}"]`)?.click();
+  if(['admin','coordinator','commercial','ceo'].includes(user.role))document.querySelector('.sidebar [data-view="activities"]')?.click();
   if(user.role==='commercial'){const owner=el('activityOwner');owner.replaceChildren(new Option(user.consultantName,user.consultantName));owner.value=user.consultantName;owner.disabled=true;}
   if(auth.expired){location.reload();return;}delete document.body.dataset.auth;gate.hidden=true;ready(user);window.dispatchEvent(new CustomEvent('boreal:authenticated',{detail:user}));
  }
