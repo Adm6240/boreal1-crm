@@ -181,7 +181,7 @@ async function api(request,env,url,ctx){
     if(address.cep?.replace(/\D/g,'')!==cepMatch[1] || !address.localidade || !address.uf)throw new UserError('Consulta de CEP indisponível. Preencha o endereço manualmente.',503);
     return json({street:address.logradouro||'',district:address.bairro||'',city:address.localidade,state:address.uf});
   }
-  if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({clients:await listProfiles(env,auth)});}
+  if(url.pathname==='/api/clients' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','ceo');return json({clients:await listProfiles(env,auth)});}
   if(url.pathname==='/api/coverage' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json(await listCoverage(env));}
   if(url.pathname==='/api/goals/actuals' && request.method==='GET'){
     requireRole(auth,'admin','coordinator','commercial','ceo','executive-director');
@@ -205,8 +205,8 @@ async function api(request,env,url,ctx){
   if(classificationMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json({client:await classifyProfile(request,env,classificationMatch[1],user)});}
   const consultantMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/consultant$/);
   if(consultantMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json(await assignConsultant(request,env,consultantMatch[1],user,auth));}
-  if(url.pathname==='/api/client-orders' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');const orders=await listOrders(env,await lookupClient(env,context(url)));return json({orders:auth.role==='commercial'?orders.filter(order=>sameConsultant(order.snapshot.consultant,auth.consultantName)):orders});}
-  if(url.pathname==='/api/project-stages' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial');return json({stages:await listProjectStages(env,await lookupClient(env,context(url)))});}
+  if(url.pathname==='/api/client-orders' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','ceo');const orders=await listOrders(env,await lookupClient(env,context(url)));return json({orders:auth.role==='commercial'?orders.filter(order=>sameConsultant(order.snapshot.consultant,auth.consultantName)):orders});}
+  if(url.pathname==='/api/project-stages' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','ceo');return json({stages:await listProjectStages(env,await lookupClient(env,context(url)))});}
   if(url.pathname==='/api/project-stages' && request.method==='PUT'){requireRole(auth,'admin','coordinator','commercial');const client=await ensureForUser(env,context(url));return json({project:await saveProjectStage(request,env,client,user)});}
   if(url.pathname.startsWith('/api/inventory/import-trash')||/^\/api\/inventory\/imports\/[^/]+\/removal$/.test(url.pathname))return json(await inventoryImportRemoval(request,env,url,auth,user));
   if(url.pathname.startsWith('/api/inventory/imports'))return json(await inventoryImportApi(request,env,url,auth,user));
@@ -234,7 +234,7 @@ async function api(request,env,url,ctx){
     return json(await advanceWorkflow(request,env,workflowMatch[1],user,auth));
   }
   if(url.pathname==='/api/client-orders' && request.method==='POST'){
-    requireRole(auth,'admin','coordinator','commercial');
+    requireRole(auth,'admin','coordinator','commercial','ceo');
     const selected=context(url),linked=await lookupClient(env,selected),orderContext=linked?{name:linked.name,state:linked.state,key:linked.legacy_key,clientId:linked.id}:selected;const result=await saveOrder(request,env,orderContext,ensureForUser,user,auth);
     if(result.created&&orderEmailEnabled(env)){
       try{result.emailNotification=await notifyNewOrder(env,result.order,url.origin);}catch(error){console.error('Order email notification could not be recorded',{error:error.name});result.emailNotification={status:'error'};}
@@ -255,7 +255,7 @@ async function api(request,env,url,ctx){
     }));
   }
   if(url.pathname==='/api/client-history' && request.method==='GET'){
-    requireRole(auth,'admin','coordinator','commercial');
+    requireRole(auth,'admin','coordinator','commercial','ceo');
     const c=context(url),client=await lookupClient(env,c);if(!client)return json({emails:[],hasMore:false,nextOffset:0,inbound:inboundConfig(env,null)});
     const offset=Number(url.searchParams.get('offset') || 0);if(!Number.isSafeInteger(offset) || offset<0)throw new UserError('Página inválida.');
     const rows=await env.DB.prepare("SELECT id,subject,sender,recipients,cc,sent_at,substr(text_body,1,220) AS text_body,'' AS html_body,project,source,recorded_at,original_name FROM history_emails WHERE client_id = ? ORDER BY COALESCE(sent_at,recorded_at) DESC, id DESC LIMIT 31 OFFSET ?").bind(client.id,offset).all();

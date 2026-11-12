@@ -10,7 +10,7 @@ export async function orderProposal(request,env,id,actor){
  const row=await env.DB.prepare('SELECT * FROM client_orders WHERE id=?').bind(id).first();
  if(!row)throw new UserError('Pedido não encontrado.',404);
  const payload=JSON.parse(row.payload),workflow=JSON.parse(row.workflow||'{}');
- if(!['admin','coordinator','commercial','stock','maintenance','accounting','dispatch'].includes(actor.role))throw new UserError('Seu perfil não permite acessar a proposta.',403);
+ if(!['admin','coordinator','commercial','stock','maintenance','accounting','dispatch','ceo'].includes(actor.role))throw new UserError('Seu perfil não permite acessar a proposta.',403);
  if(actor.role==='commercial'){
   await requireClient(env,actor,row.client_id);
   if(norm(payload.snapshot.consultant)!==norm(actor.consultantName))throw new UserError('Você só pode acessar propostas dos seus pedidos.',403);
@@ -23,7 +23,7 @@ export async function orderProposal(request,env,id,actor){
   return new Response(object.body,{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(proposal.name).replace(/'/g,'%27')}`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}});
  }
  if(request.method!=='PUT')throw new UserError('Método não permitido.',405);
- if(!['admin','coordinator','commercial'].includes(actor.role))throw new UserError('Somente o Comercial, a coordenação e a administração podem anexar propostas.',403);
+ if(!['admin','coordinator','commercial','ceo'].includes(actor.role))throw new UserError('Somente o Comercial, a coordenação e a administração podem anexar propostas.',403);
  if(request.headers.get('content-type')?.split(';')[0]!=='application/pdf')throw new UserError('Anexe um arquivo PDF.',415);
  let name;try{name=decodeURIComponent(request.headers.get('x-file-name')||'');}catch{throw new UserError('Nome do arquivo inválido.');}
  if(!name||name.length>180||!name.toLowerCase().endsWith('.pdf')||/[\x00-\x1f\x7f\\/]/.test(name))throw new UserError('Selecione um PDF com nome de até 180 caracteres.');

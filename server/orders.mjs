@@ -1,4 +1,4 @@
-import {defaultDeadline} from './order-deadline.mjs';
+import {defaultDeadline,canSetDeadline} from './order-deadline.mjs';
 import {sameConsultant} from './consultant-identity.mjs';
 import {validateOrderCoverage} from './order-coverage.mjs';
 import {goalOwnersForYear} from './goals-settings.mjs';
@@ -21,18 +21,18 @@ function text(value,label,max=200,required=false){
   value=value.trim();if(required && !value)throw new UserError(`Preencha ${label.toLocaleLowerCase('pt-BR')}.`);return value;
 }
 function object(value){return value && typeof value==='object' && !Array.isArray(value);}
-export function normalizeDelivery(value,{required=false}={}){
+export function normalizeDelivery(value,{required=false,allowPartial=false}={}){
   if(!object(value)){if(required)throw new UserError('Informe o endereço completo de entrega antes de despachar o pedido.');throw new UserError('Preencha os dados do pedido.');}
   const delivery={recipient:text(value.recipient,'Destinatário',180),postalCode:text(value.postalCode,'CEP',9).replace(/-/g,''),street:text(value.street,'Logradouro',200),number:text(value.number,'Número',30),complement:text(value.complement,'Complemento',160),district:text(value.district,'Bairro',120),city:text(value.city,'Município',120),state:text(value.state,'UF de entrega',2).toUpperCase()};
   const fields=['recipient','postalCode','street','number','district','city','state'];
   const started=fields.some(field=>delivery[field]);
   if(!started){if(required)throw new UserError('Informe o endereço completo de entrega antes de despachar o pedido.');return delivery;}
-  if(fields.some(field=>!delivery[field]))throw new UserError('Complete o endereço de entrega antes de salvar.');
-  if(!/^\d{8}$/.test(delivery.postalCode))throw new UserError('Informe um CEP com 8 dígitos.');
-  if(!states.has(delivery.state))throw new UserError('Selecione a UF de entrega.');
+  if(fields.some(field=>!delivery[field])&&!allowPartial)throw new UserError('Complete o endereço de entrega antes de salvar.');
+  if(delivery.postalCode&&!/^\d{8}$/.test(delivery.postalCode))throw new UserError('Informe um CEP com 8 dígitos.');
+  if(delivery.state&&!states.has(delivery.state))throw new UserError('Selecione a UF de entrega.');
   return delivery;
 }
-function validate(body,client,previousItems=[]){
+function validate(body,client,previousItems=[],actor=null){
   if(!object(body) || !uuid.test(body.id) || !Number.isSafeInteger(body.revision) || body.revision<0)throw new UserError('Reabra o pedido e tente novamente.');
   if(!object(body.snapshot) || !object(body.delivery) || !Array.isArray(body.items))throw new UserError('Preencha os dados do pedido.');
   if(!states.has(client.state))throw new UserError('O estado do cliente é inválido.');
@@ -47,7 +47,7 @@ function validate(body,client,previousItems=[]){
   if(body.rental!=null){if(!isRental||!object(body.rental)||!Number.isSafeInteger(body.rental.months)||body.rental.months<1||body.rental.months>1200||typeof body.rental.monthlyValue!=='number'||!Number.isFinite(body.rental.monthlyValue)||body.rental.monthlyValue<0||body.rental.monthlyValue>1e12||Math.abs(body.rental.monthlyValue*100-Math.round(body.rental.monthlyValue*100))>1e-6)throw new UserError('Confira o prazo e o valor mensal da locação.');rental={months:body.rental.months,monthlyValue:body.rental.monthlyValue};}
   const contractMonths=body.contractMonths;if(contractMonths!==undefined&&(movement!=='Empréstimo'||!Number.isSafeInteger(contractMonths)||contractMonths<1||contractMonths>1200))throw new UserError('Informe o prazo do empréstimo de 1 a 1.200 meses.');
   const warrantyMonths=body.warrantyMonths;if(warrantyMonths!=null&&(!Number.isSafeInteger(warrantyMonths)||warrantyMonths<0||warrantyMonths>120))throw new UserError('Informe a garantia em meses, de 0 a 120.');
-  const delivery=normalizeDelivery(d);
+  const delivery=normalizeDelivery(d,{required:!canSetDeadline(actor),allowPartial:canSetDeadline(actor)});
   if(!body.items.length || body.items.length>50)throw new UserError('Informe de 1 a 50 itens no pedido.');
   const items=body.items.map((item,index)=>{
     if(!object(item) || !['equipment','accessory'].includes(item.kind))throw new UserError('Tipo de item inválido.');
@@ -124,7 +124,7 @@ export async function saveOrder(request,env,context,ensureClient,user,actor=null
   if(!object(body)||!uuid.test(body.id))throw new UserError('Reabra o pedido e tente novamente.');
   if(body.company!==undefined&&!['Boreal','Aurora','Boreal Filial ES'].includes(body.company))throw new UserError('Selecione a empresa do pedido.');
   const previous=await env.DB.prepare('SELECT payload FROM client_orders WHERE id=? AND client_id IN (SELECT id FROM history_clients WHERE legacy_key=?)').bind(body.id,context.key).first();
-  const payload=validate(body,context,previous?JSON.parse(previous.payload).items:[]);
+  const payload=validate(body,context,previous?JSON.parse(previous.payload).items:[],actor);
   if(actor?.role==='commercial')payload.snapshot.consultant=actor.consultantName;
   let serialized=JSON.stringify(payload);const projectKey=normalize(payload.snapshot.project),client=await ensureClient(env,context);
   const find=()=>env.DB.prepare('SELECT * FROM client_orders WHERE client_id = ? AND id = ?').bind(client.id,body.id).first();

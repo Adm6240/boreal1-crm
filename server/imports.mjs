@@ -88,7 +88,7 @@ export async function applyImport(env,body,auth){
 }
 export async function importHistory(env,auth){requireRole(auth,'admin');return {batches:(await env.DB.prepare('SELECT filename,summary,created_at FROM import_batches ORDER BY created_at DESC LIMIT 50').all()).results||[]};}
 export async function importedData(env,auth){
- requireRole(auth,'admin','coordinator','commercial');
+ requireRole(auth,'admin','coordinator','commercial','ceo');
  const records=(await env.DB.prepare("SELECT r.*,p.payload AS profile FROM import_records r JOIN client_profiles p ON p.id=r.client_id WHERE r.kind IN ('Atividades','Negócios') ORDER BY r.id").all()).results||[];
  const contacts=contactIndex((await env.DB.prepare("SELECT client_id,source_key,payload FROM import_records WHERE kind='Contatos' ORDER BY id").all()).results||[]);
  const profiles=(await env.DB.prepare('SELECT id,payload FROM client_profiles').all()).results.map(row=>({id:row.id,...JSON.parse(row.payload)})),profilesByName=new Map();for(const profile of profiles){const key=norm(profile.legalName);profilesByName.set(key,[...(profilesByName.get(key)||[]),profile]);}
