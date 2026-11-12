@@ -1,3 +1,4 @@
+import {setOrderDeadline} from './order-deadline.mjs';
 import {ownerMigrationEndpoint} from './owner-migration-preview.mjs';
 import {pushHealth} from './push-health.mjs';
 import {pushPilotApi} from './push-pilot.mjs';
@@ -214,9 +215,11 @@ async function api(request,env,url,ctx){
   if(url.pathname==='/api/orders/finalization'&&request.method==='GET')return json(await listFinalization(env,auth));
   const finalizationMatch=url.pathname.match(/^\/api\/orders\/finalization\/([a-f0-9-]{36})$/);
   if(finalizationMatch&&request.method==='POST')return json(await closeFinalization(request,env,finalizationMatch[1],auth));
-  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','accounting','dispatch');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','accounting','partial_delivery','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['accounting','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status)||order.workflow.deliveries?.length);return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>sameConsultant(order.snapshot.consultant,auth.consultantName)):result.orders});}
+  if(url.pathname==='/api/orders/workflow' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','stock','maintenance','accounting','dispatch','ceo');const result=await listWorkflowOrders(env);if(auth.role==='maintenance')result.orders=result.orders.filter(order=>['maintenance','maintenance_in_progress','accounting','partial_delivery','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status));if(auth.role==='dispatch')result.orders=result.orders.filter(order=>['accounting','dispatch_pending','dispatch_preparing','dispatched','completed','cancelled'].includes(order.status)||order.workflow.deliveries?.length);return json({...result,orders:auth.role==='commercial'?result.orders.filter(order=>sameConsultant(order.snapshot.consultant,auth.consultantName)):result.orders});}
   const stageMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/accounting-document$/);
   if(stageMatch){requireRole(auth,'admin','accounting');return json(await stageAccountingDocument(request,env,stageMatch[1],auth));}
+  const deadlineMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/dispatch-deadline$/);
+  if(deadlineMatch && request.method==='POST')return json(await setOrderDeadline(request,env,deadlineMatch[1],auth));
   const proposalMatch=url.pathname.match(/^\/api\/orders\/([a-f0-9-]{36})\/proposal$/);
   if(proposalMatch)return orderProposal(request,env,proposalMatch[1],auth);
   const orderDocumentMatch=url.pathname.match(/^\/api\/orders\/documents\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
