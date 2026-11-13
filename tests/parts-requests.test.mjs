@@ -1,4 +1,7 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {environment} from './helpers.mjs';import {partsRequestsApi} from '../server/parts-requests.mjs';
+import test,{before} from 'node:test';
+// Existing quantity-based requisitions predate the serial-control cutover.
+before(()=>test.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-12T12:00:00-03:00')}));
+import assert from 'node:assert/strict';import {environment} from './helpers.mjs';import {partsRequestsApi} from '../server/parts-requests.mjs';
 const post=(env,auth,data)=>partsRequestsApi(new Request('https://boreal.test/api/parts-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}),env,auth);
 const tech={role:'maintenance',id:'tech',name:'Técnico'},stock={role:'stock',id:'stock',name:'Estoque'},id='12345678-1234-4123-8123-123456789abc';
 function setup(){const env=environment();env.sqlite.prepare("UPDATE app_users SET role='maintenance'").run();env.sqlite.prepare("INSERT INTO inventory_items(id,sku,name,kind,condition,location,balance,minimum,created_at) VALUES ('piece','PC','Peça','accessory','new','Boreal',10,0,'2026-01-01')").run();return env;}
