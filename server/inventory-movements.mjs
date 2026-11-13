@@ -12,7 +12,7 @@ const archive=`SELECT l.id,l.item_id,COALESCE(json_extract(l.payload,'$.entry'),
  json_object('client',json_extract(l.payload,'$.client'),'reference',b.filename||' · '||json_extract(l.payload,'$.sheet')||' · linha '||json_extract(l.payload,'$.line'),
  'model',json_extract(l.payload,'$.movement'),'number',json_extract(l.payload,'$.reference'),'project',json_extract(l.payload,'$.project'),'consultant',json_extract(l.payload,'$.consultant'),
  'contact',COALESCE(NULLIF(json_extract(l.payload,'$.contact'),''),json_extract(l.payload,'$.raw.contact'),json_extract(l.payload,'$.raw.contato'),(SELECT value FROM json_each(l.payload,'$.original') WHERE upper(trim(key)) LIKE '%. CONTATO' LIMIT 1)),
- 'source',b.filename,'batchId',b.id,'sheet',json_extract(l.payload,'$.sheet'),'line',json_extract(l.payload,'$.line'),'noStockImpact',1) context,
+ 'serialIdentifications',json_extract(l.payload,'$.serialIdentifications'),'source',b.filename,'batchId',b.id,'sheet',json_extract(l.payload,'$.sheet'),'line',json_extract(l.payload,'$.line'),'noStockImpact',1) context,
  COALESCE(n.note,json_extract(l.payload,'$.note'),'') note,COALESCE(n.revision,1) revision,b.author_id,b.created_at
  FROM inventory_import_lines l JOIN inventory_import_batches b ON b.id=l.batch_id LEFT JOIN inventory_movement_notes n ON n.movement_id=l.id WHERE l.status='accepted' AND l.item_id IS NOT NULL`;
 
