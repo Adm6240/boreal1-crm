@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, index, uniqueIndex, check, primaryKey } from 'drizzle-orm/sqlite-core';
 import {sql} from 'drizzle-orm';
 
 export const crmResetRuns = sqliteTable('crm_reset_runs', {
@@ -270,3 +270,13 @@ export const purchaseOrders = sqliteTable('purchase_orders', {
 export const purchaseOrderEvents = sqliteTable('purchase_order_events', {
  id:text('id').primaryKey(), orderId:text('order_id').notNull().references(()=>purchaseOrders.id), revision:integer('revision').notNull(), payload:text('payload').notNull(), authorId:text('author_id').notNull(), createdAt:text('created_at').notNull(),
 },t=>[index('idx_purchase_order_events').on(t.orderId,t.revision)]);
+
+export const accessConnector = sqliteTable('access_connector', {
+ id:text('id').primaryKey(),tokenHash:text('token_hash'),generation:text('generation'),capturedAt:text('captured_at'),syncedAt:text('synced_at'),rowCount:integer('row_count').notNull().default(0),enabled:integer('enabled').notNull().default(0),
+});
+export const accessSyncRuns = sqliteTable('access_sync_runs', {
+ id:text('id').primaryKey(),capturedAt:text('captured_at').notNull(),fingerprint:text('fingerprint').notNull(),expectedCount:integer('expected_count').notNull(),status:text('status').notNull().default('staging'),createdAt:text('created_at').notNull(),
+});
+export const accessOsMirror = sqliteTable('access_os_mirror', {
+ generation:text('generation').notNull().references(()=>accessSyncRuns.id),externalId:text('external_id').notNull(),payload:text('payload').notNull(),
+},t=>[primaryKey({columns:[t.generation,t.externalId]})]);

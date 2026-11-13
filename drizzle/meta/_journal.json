@@ -302,6 +302,13 @@
       "when": 1794500000000,
       "tag": "0042_camera_kit_serials",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1794597736141,
+      "tag": "0043_access_integrator",
+      "breakpoints": true
     }
   ]
 }

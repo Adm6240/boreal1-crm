@@ -1,3 +1,4 @@
+import {accessIngest,accessAdmin} from './access-integrator.mjs';
 import {updateOrderDate} from './orders.mjs';
 import {setOrderDeadline} from './order-deadline.mjs';
 import {ownerMigrationEndpoint} from './owner-migration-preview.mjs';
@@ -91,6 +92,7 @@ async function receiveCopy(request,env){
 }
 async function api(request,env,url,ctx){
   bindings(env);
+  if(url.pathname==='/api/integrations/access/ingest')return json(await accessIngest(request,env));
   if(url.pathname==='/api/maintenance/owner-migration-20261110')return json(await ownerMigrationEndpoint(request,env));
   if(url.pathname==='/api/client-history/inbound' && request.method==='POST')return receiveCopy(request,env);
   if(request.method!=='GET' && request.method!=='HEAD')requireOrigin(request);
@@ -108,6 +110,7 @@ async function api(request,env,url,ctx){
   const principal=await currentUser(request,env),auth=principal.role==='executive-director'?{...principal,role:'admin',profileRole:principal.role}:principal,user=auth.authId;
   const ensureForUser=(e,c)=>ensureClient(e,c,auth);
   if(url.pathname==='/api/auth/password' && request.method==='POST')return changePassword(request,env,auth);
+  if(url.pathname==='/api/integrations/access')return json(await accessAdmin(request,env,auth));
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:principal});
   const inventoryReset=url.pathname==='/api/inventory/reset'&&request.method==='POST';
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);

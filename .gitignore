@@ -6,3 +6,8 @@ node_modules/
 *.tar.gz
 test-results/
 server/static-assets.generated.mjs
+
+# Access connector: local runtime and credentials
+__pycache__/
+integrations/access/config.json
+integrations/access/state/
