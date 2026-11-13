@@ -7,7 +7,7 @@ const locations=['Boreal','Aurora','Boreal Filial ES'];
 const technicianKey=n=>n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('pt-BR');
 const technicianPosition=name=>technicianKey(name)===technicianKey('Fernando Teixeira')?'Gerente Técnico':'Técnico';
 const serialControlCutoff=Date.parse('2026-11-13T00:00:00-03:00');
-const serialRequired=row=>row.status==='delivered'?JSON.parse(row.payload).serialControl==='serial':Date.parse(row.created_at)>=serialControlCutoff;
+const serialRequired=row=>['delivered','awaiting_receipt','received'].includes(row.status)?JSON.parse(row.payload).serialControl==='serial':Date.parse(row.created_at)>=serialControlCutoff;
 const quantityOnlyRequests=new Set(['10462f57-7c85-4844-95cf-8390936a8385','f2e7aeb6-e7d8-42b8-be02-5a2dc06e5dec']);
 const init=env=>env.DB.prepare(`CREATE TABLE IF NOT EXISTS maintenance_part_requests (id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1)`).run();
 export async function partsRequestsApi(request,env,auth){
@@ -18,7 +18,7 @@ export async function partsRequestsApi(request,env,auth){
   const rows=(await env.DB.prepare('SELECT * FROM maintenance_part_requests ORDER BY created_at DESC LIMIT 1000').all()).results||[];
   const accounts=(await env.DB.prepare("SELECT id,name FROM app_users WHERE active=1 AND role='maintenance' ORDER BY name").all()).results||[];const names=new Set(accounts.map(u=>technicianKey(u.name)));const technicians=[...accounts,...[...maintenanceTeam].filter(name=>!names.has(technicianKey(name))).map(name=>({id:'team:'+name,name}))].map(t=>({...t,position:technicianPosition(t.name)})).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   const serials=['admin','stock'].includes(auth.role)?(await env.DB.prepare("SELECT id,item_id,serial,kind FROM inventory_serial_units WHERE kind IN ('equipment','battery','charger','base') AND status='available' AND parent_id IS NULL ORDER BY serial").all()).results||[]:[];
-  return {items,technicians,serials,requests:rows.map(r=>({...JSON.parse(r.payload),id:r.id,quantityOnly:!serialRequired(r)&&quantityOnlyRequests.has(r.id),serialRequired:serialRequired(r),status:r.status,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at}))};
+  return {items,technicians,serials,requests:rows.map(r=>({...JSON.parse(r.payload),id:r.id,quantityOnly:!serialRequired(r)&&quantityOnlyRequests.has(r.id),serialRequired:serialRequired(r),canConfirmReceipt:auth.role==='maintenance'&&r.status==='awaiting_receipt',status:r.status,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at}))};
  }
  if(request.method!=='POST')fail('Método não permitido.',405);
  let b;try{b=JSON.parse(new TextDecoder().decode(await limitedBody(request,65536)))}catch{fail('Dados inválidos.')}
@@ -33,11 +33,22 @@ export async function partsRequestsApi(request,env,auth){
   const id=clean(b.id,'identificador',36);if(!/^[a-f0-9-]{36}$/i.test(id))fail('Identificador inválido.');const payload={location,reason,reference,items,requester:'Fernando Teixeira',requesterPosition:'Gerente Técnico',technician:null,technicianId:null,events:[{action:'requested',at:now,by:auth.name||actor,actorId:actor}]};
   try{await env.DB.prepare('INSERT INTO maintenance_part_requests VALUES (?,?,?,?,?,?,?,1)').bind(id,JSON.stringify(payload),'pending',actor,now,actor,now).run()}catch(e){if(/UNIQUE/.test(String(e))){const previous=await env.DB.prepare('SELECT created_by FROM maintenance_part_requests WHERE id=?').bind(id).first();if(previous?.created_by===actor)return {id,alreadyCreated:true};}throw e;}return {id};
  }
+ if(b.action==='confirm_receipt'){
+  if(auth.role!=='maintenance')fail('Somente a Manutenção pode confirmar o recebimento do solicitante Fernando Teixeira.',403);
+  const id=clean(b.id,'a requisição',36);if(!Number.isSafeInteger(b.revision))fail('Atualize a requisição.',409);if(b.confirm!==true)fail('Confirme que conferiu os equipamentos, acessórios, quantidades e seriais recebidos.');
+  const row=await env.DB.prepare('SELECT * FROM maintenance_part_requests WHERE id=?').bind(id).first();if(!row)fail('Requisição não encontrada.',404);const p=JSON.parse(row.payload);
+  if(row.status==='received'&&p.receiptConfirmation)return {id,status:'received',alreadyConfirmed:true};
+  if(row.status!=='awaiting_receipt'||row.revision!==b.revision)fail('A entrega ainda não está disponível para confirmação ou a requisição foi alterada. Atualize a lista.',409);
+  if(p.delivery?.actorId===actor)fail('Quem registrou a entrega não pode confirmar o recebimento.',403);
+  p.receiptConfirmation={requester:p.requester,at:now,by:auth.name||actor,actorId:actor,serials:[...(p.serials||[])],items:p.items.map(line=>({itemId:line.itemId,quantity:line.quantity}))};
+  p.events.push({action:'confirm_receipt',at:now,by:auth.name||actor,actorId:actor,requester:p.requester,serials:[...(p.serials||[])]});
+  const updated=await env.DB.prepare("UPDATE maintenance_part_requests SET payload=?,status='received',updated_by=?,updated_at=?,revision=revision+1 WHERE id=? AND status='awaiting_receipt' AND revision=? RETURNING id").bind(JSON.stringify(p),actor,now,id,b.revision).first();if(!updated)fail('A requisição foi alterada. Atualize a lista.',409);return {id,status:'received'};
+ }
  if(!['admin','stock'].includes(auth.role))fail('Somente o Estoque pode autorizar ou recusar.',403);
  const id=clean(b.id,'a requisição',36);if(!Number.isSafeInteger(b.revision))fail('Atualize a requisição.',409);const row=await env.DB.prepare('SELECT * FROM maintenance_part_requests WHERE id=?').bind(id).first();if(!row||row.status!=='pending'||row.revision!==b.revision)fail('Esta requisição já foi alterada. Atualize a lista.',409);
  const required=serialRequired(row);const p=JSON.parse(row.payload),reason=clean(b.note||'','observação',1000,false);if(!['deliver','reject'].includes(b.action))fail('Ação inválida.');if(b.action==='reject'&&!reason)fail('Informe o motivo da recusa.');
  if(b.action==='deliver'){const technicianId=clean(b.technicianId||'','o técnico que receberá o item',100);const teamName=technicianId.startsWith('team:')?technicianId.slice(5):'';const technician=maintenanceTeam.has(teamName)?{id:technicianId,name:teamName}:await env.DB.prepare("SELECT id,name FROM app_users WHERE id=? AND active=1 AND role='maintenance'").bind(technicianId).first();if(!technician)fail('Selecione um técnico ativo da Manutenção.');p.technician=technician.name;p.technicianId=technician.id;p.technicianPosition=technicianPosition(technician.name);}
- p.events.push({action:b.action,at:now,by:auth.name||actor,actorId:actor,note:reason,technician:b.action==='deliver'?p.technician:null,technicianId:b.action==='deliver'?p.technicianId:null});const status=b.action==='deliver'?'delivered':'rejected';
+ p.events.push({action:b.action,at:now,by:auth.name||actor,actorId:actor,note:reason,technician:b.action==='deliver'?p.technician:null,technicianId:b.action==='deliver'?p.technicianId:null});const status=b.action==='deliver'?'awaiting_receipt':'rejected';if(b.action==='deliver')p.delivery={at:now,by:auth.name||actor,actorId:actor};
  if(b.action==='deliver'&&b.serialIdsByItem!==undefined){if(!b.serialIdsByItem||typeof b.serialIdsByItem!=='object'||Array.isArray(b.serialIdsByItem)||Object.keys(b.serialIdsByItem).some(itemId=>!p.items.some(l=>l.itemId===itemId))||b.serialId||b.serialIds?.length)fail('Confira os seriais por item.');}
  const deliveredSerials=[],usedSerialIds=new Set();
  const statements=[env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM maintenance_part_requests WHERE id=? AND status='pending' AND revision=?) THEN 1 ELSE json('request_conflict') END").bind(id,b.revision)];
