@@ -280,3 +280,7 @@ export const accessSyncRuns = sqliteTable('access_sync_runs', {
 export const accessOsMirror = sqliteTable('access_os_mirror', {
  generation:text('generation').notNull().references(()=>accessSyncRuns.id),externalId:text('external_id').notNull(),payload:text('payload').notNull(),
 },t=>[primaryKey({columns:[t.generation,t.externalId]})]);
+
+export const maintenanceServicePilot = sqliteTable('maintenance_service_pilot', {
+ id:text('id').primaryKey(),osCode:text('os_code').notNull(),kind:text('kind').notNull(),technician:text('technician').notNull(),occurredAt:text('occurred_at').notNull(),osStatus:text('os_status').notNull(),
+});

@@ -1,3 +1,4 @@
+import {maintenanceServicePilot} from './maintenance-service-pilot.mjs';
 import {accessIngest,accessAdmin} from './access-integrator.mjs';
 import {updateOrderDate} from './orders.mjs';
 import {setOrderDeadline} from './order-deadline.mjs';
@@ -140,6 +141,7 @@ async function api(request,env,url,ctx){
   }
   if(url.pathname==='/api/contracts'||url.pathname.startsWith('/api/contracts/'))return json(await contractsApi(request,env,auth));
   if(url.pathname==='/api/parts-requests')return json(await partsRequestsApi(request,env,auth));
+  if(url.pathname==='/api/maintenance/service-pilot')return json(await maintenanceServicePilot(request,env,auth));
   if(url.pathname==='/api/maintenance'||url.pathname.startsWith('/api/maintenance/'))return json(await maintenanceApi(request,env,url,auth));
   if(url.pathname==='/api/users/default-password' && request.method==='PUT')return json(await setDefaultPassword(request,env,auth));
   const resetMatch=url.pathname.match(/^\/api\/users\/([a-f0-9-]{36})\/password$/);
