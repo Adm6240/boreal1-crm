@@ -32,7 +32,7 @@ try {
  $b['Provider']='Microsoft.ACE.OLEDB.12.0';$b['Data Source']=[string]$copy;$b['Mode']='Read';$b['Persist Security Info']=$false
  $conn=[System.Data.OleDb.OleDbConnection]::new($b.get_ConnectionString());$conn.Open()
  $cmd=$conn.CreateCommand();$cmd.CommandTimeout=120
- $cmd.CommandText='SELECT TOP 500001 [Código],[Status_OS],[Orçado_por],[E-mail_Orcamento_Data],[Finalizado_por],[E-mail_Fechamento_Data] FROM [OS] WHERE [E-mail_Orcamento_Data] IS NOT NULL OR [E-mail_Fechamento_Data] IS NOT NULL ORDER BY [Código]'
+ $cmd.CommandText='SELECT TOP 500001 [Código],[Status_OS],[Orçado_por],[E-mail_Orcamento_Data],[Finalizado_por],[E-mail_Fechamento_Data],[Valor_Orçado],[Valor_Cobrado] FROM [OS] WHERE [E-mail_Orcamento_Data] IS NOT NULL OR [E-mail_Fechamento_Data] IS NOT NULL ORDER BY [Código]'
  $zone=[TimeZoneInfo]::FindSystemTimeZoneById('E. South America Standard Time')
  $reader=$cmd.ExecuteReader();$rows=[Collections.Generic.List[object]]::new();$osCount=0;$excluded=0
  while($reader.Read()) {
@@ -47,7 +47,15 @@ try {
    if($reader[$spec[1]] -is [DBNull] -or [string]::IsNullOrWhiteSpace([string]$reader[$spec[1]])){$excluded++;continue}
    $local=[datetime]::SpecifyKind($value,[DateTimeKind]::Unspecified)
    $at=[TimeZoneInfo]::ConvertTimeToUtc($local,$zone).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
-   $rows.Add(@{id=$id+':'+$spec[0];number=$id;serviceType=$spec[0];technician=([string]$reader[$spec[1]]).Trim();completedAt=$at;status=$status;quantity=1})
+   $amountColumn=if($spec[0] -eq 'budget'){'Valor_Orçado'}else{'Valor_Cobrado'}
+   $amount=$reader[$amountColumn];$cents=$null
+   if($amount -isnot [DBNull]){
+    if($amount -isnot [decimal] -and $amount -isnot [double] -and $amount -isnot [int] -and $amount -isnot [long]){throw 'Valor monetario precisa ser numerico.'}
+    $rounded=[decimal]::Round(([decimal]$amount)*100,0,[MidpointRounding]::AwayFromZero)
+    if([decimal]::Abs($rounded) -gt 1000000000){throw 'Valor monetario acima do limite por OS. Confira o Access.'}
+    $cents=[long]$rounded
+   }
+   $rows.Add(@{id=$id+':'+$spec[0];number=$id;serviceType=$spec[0];technician=([string]$reader[$spec[1]]).Trim();completedAt=$at;status=$status;quantity=1;amountCents=$cents})
   }
  }
  $reader.Close();$reader=$null;$cmd.Dispose();$cmd=$null;$conn.Dispose();$conn=$null

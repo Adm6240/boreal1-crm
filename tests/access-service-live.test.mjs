@@ -20,3 +20,14 @@ test('Historical sync exposes different years from authenticated Access events a
  await history([{...a,technician:'Fernando'},b],'2026-11-14T00:01:00.000Z');d=await period('2025-07-01','2025-07-31');assert.equal(d.rows.length,1);assert.equal(d.rows[0].technician,'Fernando');
  assert.equal((await period('2024-01-01','2024-12-31')).rows.length,0);
 });
+
+test('Monetary sync preserves integer cents, zero and missing values and applies each service date',async()=>{
+ const {e,token}=await setup(),runId=crypto.randomUUID();
+ const base={action:'begin',runId,count:4,capturedAt:'2026-11-14T00:00:00.000Z',fingerprint:'c'.repeat(64),contract:'maintenance-services-v3',month:'all',sourceMode:'local-test'};
+ await accessIngest(req(base,token),e);
+ for(const bad of [0.1,'200',9007199254740992,1000000001])await assert.rejects(()=>accessIngest(req({action:'rows',runId,rows:[{...row('budget','Daniel','2026-11-03T13:00:00.000Z'),amountCents:bad}]},token),e));
+ await assert.rejects(()=>accessIngest(req({action:'rows',runId,rows:[row('budget','Daniel','2026-11-03T13:00:00.000Z')]},token),e));
+ await accessIngest(req({action:'rows',runId,rows:[{...row('budget','Daniel','2026-11-03T13:00:00.000Z'),amountCents:10001},{...row('closure','Martins','2026-11-05T12:00:00.000Z'),amountCents:9999},{...row('budget','Daniel','2026-11-03T13:00:00.000Z'),id:'100:budget',number:'100',amountCents:0},{...row('budget','Daniel','2026-11-03T13:00:00.000Z'),id:'101:budget',number:'101',amountCents:null}]},token),e);
+ await accessIngest(req({action:'commit',runId},token),e);
+ const d=await maintenanceServicePilot(new Request('https://boreal.test/api/maintenance/service-pilot?from=2026-11-03&to=2026-11-03'),e,admin);assert.equal(d.amountsAvailable,true);assert.equal(d.rows.length,3);assert.deepEqual(d.rows.map(r=>r.amountCents).sort((a,b)=>(a??-1)-(b??-1)),[null,0,10001]);
+});

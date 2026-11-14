@@ -11,7 +11,7 @@ def upload(data,state,send):
     # turn lost commit acknowledgements into duplicate generations.
     captured=old['capturedAt'] if old.get('fingerprint')==fingerprint else data['capturedAt']
     def service_send(b):
-        if b['action']=='begin':b={**b,'contract':'maintenance-services-v2','month':'all','sourceMode':'local-test'}
+        if b['action']=='begin':b={**b,'contract':'maintenance-services-v3','month':'all','sourceMode':'local-test'}
         result=send(b)
         if b['action']=='rows':print('Lote de',len(b['rows']),'servicos recebido.',flush=True)
         return result
@@ -24,7 +24,7 @@ def main():
     exe=pathlib.Path(os.environ.get('WINDIR',r'C:\Windows'))/'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
     if not exe.exists():raise SystemExit('PowerShell de 32 bits nao encontrado.')
     send=None if a.dry_run else transport({'endpoint':endpoint})
-    print('TESTE LOCAL - Historico de servicos. Origem:',SOURCE,flush=True)
+    print('TESTE LOCAL - Historico de servicos e valores. Origem:',SOURCE,flush=True)
     print('Salve e feche o Access apos cada alteracao. Ctrl+C para parar.',flush=True)
     last_signature=None
     with lock(STATE/'local-test.lock'):
@@ -40,7 +40,7 @@ def main():
                     else:
                         data=json.loads(result.stdout.lstrip('\ufeff'));validate(data['rows'])
                         print('OS no historico:',data['sourceOS'],'Servicos:',len(data['rows']),'Sem responsavel:',data['excludedMissingAuthor'],flush=True)
-                        outcome={'dryRun':True} if a.dry_run else upload(data,STATE/'history-checkpoint.json',send)
+                        outcome={'dryRun':True} if a.dry_run else upload(data,STATE/'values-checkpoint.json',send)
                         print('Resultado:',json.dumps(outcome),flush=True);last_signature=signature
                 else:print('Copia local sem mudanca. Aguardando...',flush=True)
             except KeyboardInterrupt:return
