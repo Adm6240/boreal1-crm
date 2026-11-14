@@ -5,7 +5,7 @@ runs ACE on an isolated disposable local copy. No SQL supplied by users.
 import argparse, datetime as dt, hashlib, json, logging, os, pathlib, shutil
 import subprocess, sys, tempfile, time, urllib.request, uuid, contextlib
 BASE = pathlib.Path(__file__).resolve().parent
-MAX_ROWS = 100_000
+MAX_ROWS = 1_000_000
 FIELDS = {'id','number','technician','status','openedAt','startedAt','completedAt','equipment','serial','serviceType','quantity'}
 def utc(value):
     d = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
@@ -48,7 +48,7 @@ def extract(c, snapshot, inspect=False):
     if r.returncode: raise RuntimeError('Falha de leitura ACE. Confira provedor, arquitetura, tabela e permissões na cópia; execute o diagnóstico local.')
     return json.loads(r.stdout.lstrip('\ufeff'))
 def validate(rows):
-    if not isinstance(rows,list) or not 1 <= len(rows) <= MAX_ROWS: raise ValueError('Snapshot vazio ou acima de 100.000 linhas; painel anterior preservado.')
+    if not isinstance(rows,list) or not 1 <= len(rows) <= MAX_ROWS: raise ValueError('Snapshot vazio ou acima de 1.000.000 linhas; painel anterior preservado.')
     ids=set()
     for row in rows:
         if not isinstance(row,dict) or not row.keys() <= FIELDS: raise ValueError('Campos inválidos.')
@@ -68,7 +68,7 @@ def transport(c):
     token=os.environ.get('BOREAL_INTEGRATOR_TOKEN','')
     if len(token)!=67 or not token.startswith('bi_'): raise ValueError('Defina BOREAL_INTEGRATOR_TOKEN na conta executora.')
     def send(payload):
-        req=urllib.request.Request(endpoint,json.dumps(payload,ensure_ascii=False).encode('utf-8'),{'Authorization':'Bearer '+token,'Content-Type':'application/json'},method='POST')
+        req=urllib.request.Request(endpoint,json.dumps(payload,ensure_ascii=False).encode('utf-8'),{'Authorization':'Bearer '+token,'Content-Type':'application/json','User-Agent':'Boreal-Access-Integrator/2.0','Accept':'application/json'},method='POST')
         with opener.open(req,timeout=60) as response:
             result=json.load(response)
             if result.get('ok') is not True: raise RuntimeError('Recebimento não confirmado.')

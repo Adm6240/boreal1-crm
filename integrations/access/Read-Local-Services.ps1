@@ -29,22 +29,21 @@ try {
  $db.Close();[Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)|Out-Null;$db=$null
  [Runtime.InteropServices.Marshal]::FinalReleaseComObject($engine)|Out-Null;$engine=$null
  $b=[System.Data.OleDb.OleDbConnectionStringBuilder]::new()
- $b['Provider']='Microsoft.ACE.OLEDB.12.0';$b['Data Source']=$copy;$b['Mode']='Read';$b['Persist Security Info']=$false
+ $b['Provider']='Microsoft.ACE.OLEDB.12.0';$b['Data Source']=[string]$copy;$b['Mode']='Read';$b['Persist Security Info']=$false
  $conn=[System.Data.OleDb.OleDbConnection]::new($b.get_ConnectionString());$conn.Open()
  $cmd=$conn.CreateCommand();$cmd.CommandTimeout=120
- $cmd.CommandText='SELECT TOP 50001 [Código],[Status_OS],[Orçado_por],[E-mail_Orcamento_Data],[Finalizado_por],[E-mail_Fechamento_Data] FROM [OS] WHERE ([E-mail_Orcamento_Data]>=? AND [E-mail_Orcamento_Data]<?) OR ([E-mail_Fechamento_Data]>=? AND [E-mail_Fechamento_Data]<?) ORDER BY [Código]'
- foreach($date in @([datetime]'2026-11-01',[datetime]'2026-12-01',[datetime]'2026-11-01',[datetime]'2026-12-01')) { $p=$cmd.Parameters.Add('?', [System.Data.OleDb.OleDbType]::Date);$p.Value=$date }
+ $cmd.CommandText='SELECT TOP 500001 [Código],[Status_OS],[Orçado_por],[E-mail_Orcamento_Data],[Finalizado_por],[E-mail_Fechamento_Data] FROM [OS] WHERE [E-mail_Orcamento_Data] IS NOT NULL OR [E-mail_Fechamento_Data] IS NOT NULL ORDER BY [Código]'
  $zone=[TimeZoneInfo]::FindSystemTimeZoneById('E. South America Standard Time')
  $reader=$cmd.ExecuteReader();$rows=[Collections.Generic.List[object]]::new();$osCount=0;$excluded=0
  while($reader.Read()) {
-  $osCount++;if($osCount -gt 50000){throw 'Mais de 50.000 OS no mes. Teste interrompido.'}
+  $osCount++;if($osCount -gt 500000){throw 'Mais de 500.000 OS no historico. Teste interrompido.'}
   $id=[string]$reader['Código'];if($id -notmatch '^\d{1,20}$'){throw 'Codigo de OS invalido.'}
   $status=if($reader['Status_OS'] -is [DBNull] -or [string]::IsNullOrWhiteSpace([string]$reader['Status_OS'])){'Nao informado'}else{[string]$reader['Status_OS']}
   foreach($spec in @(@('budget','Orçado_por','E-mail_Orcamento_Data'),@('closure','Finalizado_por','E-mail_Fechamento_Data'))) {
    $value=$reader[$spec[2]]
    if($value -is [DBNull]){continue}
    if($value -isnot [datetime]){throw 'Data precisa ser Date/Time.'}
-   if($value -lt [datetime]'2026-11-01' -or $value -ge [datetime]'2026-12-01'){continue}
+   if($value.Year -lt 1900 -or $value.Year -gt 2100){throw 'Data fora do intervalo 1900 a 2100. Confira o Access.'}
    if($reader[$spec[1]] -is [DBNull] -or [string]::IsNullOrWhiteSpace([string]$reader[$spec[1]])){$excluded++;continue}
    $local=[datetime]::SpecifyKind($value,[DateTimeKind]::Unspecified)
    $at=[TimeZoneInfo]::ConvertTimeToUtc($local,$zone).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')

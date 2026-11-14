@@ -1,4 +1,4 @@
-"""November-only local copy -> authenticated snapshot -> Workstation dashboard."""
+"""Historical local copy -> authenticated snapshot -> Workstation dashboard."""
 import argparse,datetime as dt,hashlib,json,os,pathlib,subprocess,sys,time
 from integrator import BASE,lock,load,sync,transport,validate
 SOURCE=pathlib.Path(r'C:\TesteBoreal\SistManut2015-2007.accdb')
@@ -11,8 +11,10 @@ def upload(data,state,send):
     # turn lost commit acknowledgements into duplicate generations.
     captured=old['capturedAt'] if old.get('fingerprint')==fingerprint else data['capturedAt']
     def service_send(b):
-        if b['action']=='begin':b={**b,'contract':'maintenance-services-v1','month':'2026-11','sourceMode':'local-test'}
-        return send(b)
+        if b['action']=='begin':b={**b,'contract':'maintenance-services-v2','month':'all','sourceMode':'local-test'}
+        result=send(b)
+        if b['action']=='rows':print('Lote de',len(b['rows']),'servicos recebido.',flush=True)
+        return result
     return sync(rows,captured,state,service_send)
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--once',action='store_true');parser.add_argument('--dry-run',action='store_true');a=parser.parse_args()
@@ -22,7 +24,7 @@ def main():
     exe=pathlib.Path(os.environ.get('WINDIR',r'C:\Windows'))/'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
     if not exe.exists():raise SystemExit('PowerShell de 32 bits nao encontrado.')
     send=None if a.dry_run else transport({'endpoint':endpoint})
-    print('TESTE LOCAL - OS de novembro/2026. Origem:',SOURCE,flush=True)
+    print('TESTE LOCAL - Historico de servicos. Origem:',SOURCE,flush=True)
     print('Salve e feche o Access apos cada alteracao. Ctrl+C para parar.',flush=True)
     last_signature=None
     with lock(STATE/'local-test.lock'):
@@ -37,8 +39,8 @@ def main():
                         if a.once or a.dry_run:raise SystemExit(1)
                     else:
                         data=json.loads(result.stdout.lstrip('\ufeff'));validate(data['rows'])
-                        print('OS no mes:',data['sourceOS'],'Servicos:',len(data['rows']),'Sem responsavel:',data['excludedMissingAuthor'],flush=True)
-                        outcome={'dryRun':True} if a.dry_run else upload(data,STATE/'services-checkpoint.json',send)
+                        print('OS no historico:',data['sourceOS'],'Servicos:',len(data['rows']),'Sem responsavel:',data['excludedMissingAuthor'],flush=True)
+                        outcome={'dryRun':True} if a.dry_run else upload(data,STATE/'history-checkpoint.json',send)
                         print('Resultado:',json.dumps(outcome),flush=True);last_signature=signature
                 else:print('Copia local sem mudanca. Aguardando...',flush=True)
             except KeyboardInterrupt:return
