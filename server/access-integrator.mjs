@@ -9,11 +9,12 @@ export async function accessIngest(request,env){
  if(!token||!c?.enabled||await digest(new TextEncoder().encode(token))!==c.token_hash)fail('Credencial da integração inválida.',401);
  const b=await body(request);if(!/^[a-f0-9-]{36}$/.test(b.runId||''))fail('Identificador de sincronização inválido.');
  if(b.action==='begin'){
+  const contract=b.contract||'legacy';if(!['legacy','maintenance-services-v1'].includes(contract))fail('Contrato desconhecido.');if(contract==='maintenance-services-v1'&&(b.month!=='2026-11'||b.sourceMode!=='local-test'))fail('Este piloto aceita somente novembro de 2026 e cópia local.');
   if(c.generation===b.runId)return {ok:true,committed:true,count:c.row_count};
   if(!iso(b.capturedAt)||Date.parse(b.capturedAt)>Date.now()+300000||c.captured_at&&Date.parse(b.capturedAt)<=Date.parse(c.captured_at))fail('Cópia antiga ou data inválida.',409);
   if(!Number.isSafeInteger(b.count)||b.count<1||b.count>100000||! /^[a-f0-9]{64}$/.test(b.fingerprint||''))fail('Confira a contagem da cópia (1 a 100.000 O.S.).');
-  await env.DB.prepare('INSERT INTO access_sync_runs(id,captured_at,fingerprint,expected_count,created_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(b.runId,b.capturedAt,b.fingerprint,b.count,new Date().toISOString()).run();
-  const run=await env.DB.prepare('SELECT * FROM access_sync_runs WHERE id=?').bind(b.runId).first();if(run.captured_at!==b.capturedAt||run.fingerprint!==b.fingerprint||run.expected_count!==b.count)fail('Lote já existe com outra configuração.',409);return {ok:true};
+  await env.DB.prepare('INSERT INTO access_sync_runs(id,captured_at,fingerprint,expected_count,created_at,contract,month,source_mode) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(b.runId,b.capturedAt,b.fingerprint,b.count,new Date().toISOString(),contract,b.month||null,b.sourceMode||null).run();
+  const run=await env.DB.prepare('SELECT * FROM access_sync_runs WHERE id=?').bind(b.runId).first();if(run.captured_at!==b.capturedAt||run.fingerprint!==b.fingerprint||run.expected_count!==b.count||run.contract!==contract||run.month!==(b.month||null)||run.source_mode!==(b.sourceMode||null))fail('Lote já existe com outra configuração.',409);return {ok:true};
  }
  const run=await env.DB.prepare('SELECT * FROM access_sync_runs WHERE id=?').bind(b.runId).first();if(!run)fail('Inicie o lote antes de enviar.',409);
  if(b.action==='commit'&&c.generation===b.runId)return {ok:true,count:c.row_count};
@@ -21,6 +22,7 @@ export async function accessIngest(request,env){
  if(b.action==='rows'){
   if(!Array.isArray(b.rows)||!b.rows.length||b.rows.length>100)fail('Envie de 1 a 100 O.S. por lote.');
   const ids=new Set(),statements=[env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM access_sync_runs r,access_connector c WHERE r.id=? AND r.status='staging' AND c.id='maintenance' AND c.enabled=1 AND c.token_hash=? AND (c.generation IS NULL OR c.generation<>?)) THEN 1 ELSE json('sync_closed') END").bind(b.runId,c.token_hash,b.runId)];for(const row of b.rows){if(!row||Object.keys(row).some(k=>!fields.includes(k)))fail('Campo não permitido.');if(typeof row.id!=='string'||!row.id.trim()||row.id.length>160||ids.has(row.id))fail('Identificador ausente ou duplicado.');ids.add(row.id);for(const [key,v]of Object.entries(row)){if(key==='quantity'){if(!Number.isSafeInteger(v)||v<1||v>1000000)fail('Quantidade inválida.');}else if(v!==null&&(typeof v!=='string'||v.length>500))fail('Valor inválido.');if(['openedAt','startedAt','completedAt'].includes(key)&&v!==null&&!iso(v))fail('Data inválida.');}if(!row.technician||!row.status)fail('Técnico e situação são obrigatórios.');
+   if(run.contract==='maintenance-services-v1'){if(!['budget','closure'].includes(row.serviceType)||!/^\d{1,20}$/.test(row.number||'')||row.id!==row.number+':'+row.serviceType||!iso(row.completedAt))fail('Serviço, O.S. ou data inválidos.');const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).formatToParts(new Date(row.completedAt));if(parts.find(p=>p.type==='year').value!=='2026'||parts.find(p=>p.type==='month').value!=='11')fail('Serviço fora de novembro de 2026.');}
    statements.push(env.DB.prepare('INSERT INTO access_os_mirror(generation,external_id,payload) VALUES (?,?,?) ON CONFLICT(generation,external_id) DO UPDATE SET payload=excluded.payload').bind(b.runId,row.id,JSON.stringify(row)));
   }await env.DB.batch(statements);return {ok:true};
  }

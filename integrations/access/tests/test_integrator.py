@@ -1,6 +1,7 @@
 import unittest, tempfile, pathlib, sys, hashlib, json, datetime as dt
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 import integrator as m
+import local_test as local
 class Tests(unittest.TestCase):
  def test_retry_same_id_and_lost_commit_ack(self):
   with tempfile.TemporaryDirectory() as d:
@@ -45,4 +46,17 @@ class Tests(unittest.TestCase):
    with m.lock(p):
     with self.assertRaises((OSError,BlockingIOError)):
      with m.lock(p):pass
+
+ def test_local_upload_contract_and_unchanged_capture(self):
+  with tempfile.TemporaryDirectory() as d:
+   path=pathlib.Path(d)/'local.json';calls=[]
+   def send(b):calls.append(b);return {'ok':True}
+   data={'rows':[{'id':'1:budget','number':'1','technician':'T','status':'S','serviceType':'budget','completedAt':'2026-11-03T13:00:00.000Z'}],'capturedAt':'2026-11-14T12:00:00.000Z'}
+   local.upload(data,path,send)
+   self.assertEqual(calls[0]['contract'],'maintenance-services-v1')
+   self.assertEqual(calls[0]['month'],'2026-11')
+   self.assertEqual(calls[0]['sourceMode'],'local-test')
+   count=len(calls);data['capturedAt']='2026-11-14T12:01:00.000Z'
+   self.assertTrue(local.upload(data,path,send)['skipped']);self.assertEqual(count,len(calls))
+
 if __name__=='__main__':unittest.main()

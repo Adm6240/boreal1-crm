@@ -275,7 +275,7 @@ export const accessConnector = sqliteTable('access_connector', {
  id:text('id').primaryKey(),tokenHash:text('token_hash'),generation:text('generation'),capturedAt:text('captured_at'),syncedAt:text('synced_at'),rowCount:integer('row_count').notNull().default(0),enabled:integer('enabled').notNull().default(0),
 });
 export const accessSyncRuns = sqliteTable('access_sync_runs', {
- id:text('id').primaryKey(),capturedAt:text('captured_at').notNull(),fingerprint:text('fingerprint').notNull(),expectedCount:integer('expected_count').notNull(),status:text('status').notNull().default('staging'),createdAt:text('created_at').notNull(),
+ id:text('id').primaryKey(),capturedAt:text('captured_at').notNull(),fingerprint:text('fingerprint').notNull(),contract:text('contract').notNull().default('legacy'),month:text('month'),sourceMode:text('source_mode'),expectedCount:integer('expected_count').notNull(),status:text('status').notNull().default('staging'),createdAt:text('created_at').notNull(),
 });
 export const accessOsMirror = sqliteTable('access_os_mirror', {
  generation:text('generation').notNull().references(()=>accessSyncRuns.id),externalId:text('external_id').notNull(),payload:text('payload').notNull(),

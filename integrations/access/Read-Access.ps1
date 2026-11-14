@@ -8,7 +8,7 @@ if ([IO.Path]::GetFileName($c.path) -ne 'snapshot.accdb') { throw 'Somente cópi
 Add-Type -AssemblyName System.Data
 $b = [System.Data.OleDb.OleDbConnectionStringBuilder]::new()
 $b.Provider = $c.provider
-$b.DataSource = $c.path
+$b['Data Source'] = $c.path
 $b['Mode'] = 'Read'
 $b['Persist Security Info'] = $false
 $conn = [System.Data.OleDb.OleDbConnection]::new($b.ConnectionString)
