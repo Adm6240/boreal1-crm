@@ -330,6 +330,13 @@
       "when": 1794835800000,
       "tag": "0046_maintenance_technicians",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1794849900000,
+      "tag": "0047_deleted_user_accounts",
+      "breakpoints": true
     }
   ]
 }

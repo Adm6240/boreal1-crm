@@ -8,7 +8,7 @@ const normalizeEmail=value=>String(value||'').trim().toLowerCase();
 const hashToken=value=>digest(new TextEncoder().encode(value));
 const cookieName='__Host-boreal-session';
 const avatarUrl=row=>row.avatar_key?`/api/users/${row.id}/avatar?v=${encodeURIComponent(row.updated_at||'1')}`:'';
-const publicUser=row=>({id:row.id,userCode:row.user_code||row.id,email:row.email.includes('@')?row.email:'',name:row.name,role:row.role,roleName:roleNames[row.role],consultantName:row.consultant_name||'',avatarUrl:avatarUrl(row),active:!!row.active,importedInactive:row.created_by==='pipedrive-import',mustChangePassword:!!row.must_change_password});
+const publicUser=row=>({id:row.id,userCode:row.user_code||row.id,email:row.email.includes('@')?row.email:'',name:row.name,role:row.role,roleName:roleNames[row.role],consultantName:row.consultant_name||'',avatarUrl:avatarUrl(row),active:!!row.active,canDelete:!row.active&&!row.deleted_at&&row.email!==ownerEmail,importedInactive:row.created_by==='pipedrive-import',mustChangePassword:!!row.must_change_password});
 const cookie=(token,age=28800)=>`${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${age}`;
 function sessionHeaders(token,age=28800){const headers=new Headers({'Content-Type':'application/json','Cache-Control':'no-store'});headers.append('Set-Cookie',cookie(token,age));headers.append('Set-Cookie',`${cookieName}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0`);return headers;}
 const tokenFrom=request=>request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';
@@ -17,7 +17,7 @@ async function body(request){if(!request.headers.get('content-type')?.startsWith
 function validPassword(value){if(typeof value!=='string'||value.length<11||new TextEncoder().encode(value).length>72)throw new UserError('Use uma senha de pelo menos 11 caracteres e no máximo 72 bytes.');return value;}
 async function passwordHash(value){return bcrypt.hash(validPassword(value),12);}
 async function throttle(env,key,limit=10){const now=Date.now();await env.DB.prepare('DELETE FROM auth_attempts WHERE expires_at < ?').bind(now).run();await env.DB.prepare('DELETE FROM app_sessions WHERE expires_at < ?').bind(now).run();const row=await env.DB.prepare('INSERT INTO auth_attempts (key,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN expires_at < ? THEN 1 ELSE attempts + 1 END, expires_at = CASE WHEN expires_at < ? THEN ? ELSE expires_at END RETURNING attempts').bind(key,now+900000,now,now,now+900000).first();if(row.attempts>limit)throw new UserError('Muitas tentativas. Aguarde 15 minutos e tente novamente.',429);}
-async function sessionResponse(env,row){const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');const inserted=await env.DB.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) SELECT ?,id,? FROM app_users WHERE id = ? AND password_hash = ? AND active = 1 RETURNING token_hash').bind(await hashToken(token),Date.now()+28800000,row.id,row.password_hash).first();if(!inserted)throw new UserError('Seu acesso mudou. Entre novamente.',401);return new Response(JSON.stringify({user:publicUser(row)}),{headers:sessionHeaders(token)});}
+async function sessionResponse(env,row){const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');const inserted=await env.DB.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) SELECT ?,id,? FROM app_users WHERE id = ? AND password_hash = ? AND active = 1 AND deleted_at IS NULL RETURNING token_hash').bind(await hashToken(token),Date.now()+28800000,row.id,row.password_hash).first();if(!inserted)throw new UserError('Seu acesso mudou. Entre novamente.',401);return new Response(JSON.stringify({user:publicUser(row)}),{headers:sessionHeaders(token)});}
 async function ownerBootstrap(request,env){
  const authId=request.headers.get('oai-authenticated-user-id');
  if(!authId||normalizeEmail(request.headers.get('oai-authenticated-user-email'))!==ownerEmail)return null;
@@ -42,7 +42,7 @@ async function ownerBootstrap(request,env){
 }
 export async function currentUser(request,env){
  const token=tokenFrom(request);let row;
- if(token){row=await env.DB.prepare('SELECT u.* FROM app_users u JOIN app_sessions s ON s.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1').bind(await hashToken(token),Date.now()).first();}
+ if(token){row=await env.DB.prepare('SELECT u.* FROM app_users u JOIN app_sessions s ON s.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1 AND u.deleted_at IS NULL').bind(await hashToken(token),Date.now()).first();}
  if(!row){const bootstrap=await ownerBootstrap(request,env);if(bootstrap)return {...publicUser(bootstrap),authId:bootstrap.id,bootstrap:true};throw new UserError('Entre com seu e-mail ou ID e senha.',401);}
  return {...publicUser(row),authId:row.id};
 }
@@ -50,7 +50,7 @@ export async function login(request,env){const data=await body(request);let emai
  await ownerBootstrap(request,env);
  await throttle(env,'ip:'+await hashToken(request.headers.get('cf-connecting-ip')||request.headers.get('oai-authenticated-user-id')||'unknown'),50);
  await throttle(env,'email:'+await hashToken(email));
- const matches=await env.DB.prepare('SELECT * FROM app_users WHERE lower(email) = ? OR lower(user_code) = ?').bind(email,email).all();const row=matches.results?.length===1?matches.results[0]:null;
+ const matches=await env.DB.prepare('SELECT * FROM app_users WHERE deleted_at IS NULL AND (lower(email) = ? OR lower(user_code) = ?)').bind(email,email).all();const row=matches.results?.length===1?matches.results[0]:null;
  // A fixed dummy hash equalizes password checks for unregistered addresses.
  const hash=row?.password_hash||'$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW';
  const correct=await bcrypt.compare(data.password,hash);
@@ -67,7 +67,7 @@ export async function changePassword(request,env,actor){const data=await body(re
  if(data.keepCurrent===true)throw new UserError('Defina uma senha pessoal diferente da senha inicial.');
  if(row.password_hash&&await bcrypt.compare(validPassword(data.password),row.password_hash))throw new UserError('Escolha uma senha diferente da atual.');
  const hash=await passwordHash(data.password);
- const changed=await env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ? AND password_hash IS ? RETURNING id').bind(hash,new Date().toISOString(),actor.id,row.password_hash).first();
+ const changed=await env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ? AND password_hash IS ? AND active=1 AND deleted_at IS NULL RETURNING id').bind(hash,new Date().toISOString(),actor.id,row.password_hash).first();
  if(!changed)throw new UserError('Seu acesso mudou. Entre novamente.',409);
  await env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(actor.id).run();
  await audit(env,actor,'password_changed');
@@ -82,7 +82,7 @@ async function ensureDefaultPassword(env){
   env.DB.prepare('INSERT INTO auth_settings (id,default_hash) VALUES (2,?) ON CONFLICT(id) DO UPDATE SET default_hash = excluded.default_hash').bind(hash)
  ]);
 }
-export async function listUsers(env){await ensureDefaultPassword(env);const rows=await env.DB.prepare('SELECT * FROM app_users ORDER BY name COLLATE NOCASE').all();const settings=await env.DB.prepare('SELECT id FROM auth_settings WHERE id = 1').first();return {users:(rows.results||[]).map(publicUser),hasDefaultPassword:!!settings};}
+export async function listUsers(env){await ensureDefaultPassword(env);const rows=await env.DB.prepare('SELECT * FROM app_users WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE').all();const settings=await env.DB.prepare('SELECT id FROM auth_settings WHERE id = 1').first();return {users:(rows.results||[]).map(publicUser),hasDefaultPassword:!!settings};}
 export async function listConsultants(env){const rows=await env.DB.prepare("SELECT id,consultant_name,avatar_key,updated_at FROM app_users WHERE active = 1 AND consultant_name IS NOT NULL AND trim(consultant_name) != '' ORDER BY consultant_name COLLATE NOCASE").all();const seen=new Set(),consultants=[],avatars={};for(const row of rows.results||[]){const name=String(row.consultant_name).trim(),key=name.normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');if(!seen.has(key)){seen.add(key);consultants.push(name);avatars[name]=avatarUrl(row);}}return {consultants,avatars};}
 async function input(request){const data=await body(request),email=normalizeEmail(data.email||(['stock','maintenance','dispatch','technical-director'].includes(data.role)?data.userCode:'')),name=String(data.name||'').trim(),role=data.role,consultantName=String(data.consultantName||'').trim(),userCode=String(data.userCode||'').trim();
  if((!['stock','maintenance','dispatch','technical-director'].includes(role)&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||!email||email.length>254||!name||name.length>160||!roles.has(role)||consultantName.length>160||userCode.length>60)throw new UserError('Informe nome, e-mail, ID e perfil válidos.');
@@ -92,15 +92,16 @@ async function initialHash(env,password){if(!password)throw new UserError('Defin
 export async function createUser(request,env,actor){requireRole(actor,'admin');const user=await input(request),now=new Date().toISOString(),id=crypto.randomUUID(),hash=await initialHash(env,user.password);
  try{await env.DB.prepare('INSERT INTO app_users (id,user_code,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,?,?,?,?)').bind(id,user.userCode||id,user.email,user.name,user.role,user.consultantName||null,hash,user.active?1:0,actor.id,now,now).run();}catch(e){if(String(e).includes('UNIQUE'))throw new UserError('Este e-mail ou ID já está cadastrado.',409);throw e;}
  await audit(env,actor,'user_saved',id);return publicUser(await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first());}
-export async function updateUser(request,env,id,actor){requireRole(actor,'admin');const user=await input(request),current=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first();if(!current)throw new UserError('Usuário não encontrado.',404);
+export async function updateUser(request,env,id,actor){requireRole(actor,'admin');const user=await input(request),current=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first();if(!current||current.deleted_at)throw new UserError('Usuário não encontrado.',404);
  if((id===actor.id||current.email===ownerEmail)&&(!['admin','executive-director'].includes(user.role)||!user.active||user.email!==current.email))throw new UserError('Esta conta precisa manter seu acesso administrativo.');
- try{await env.DB.prepare('UPDATE app_users SET user_code = ?, email = ?, name = ?, role = ?, consultant_name = ?, active = ?, updated_at = ? WHERE id = ?').bind(user.userCode||id,user.email,user.name,user.role,user.consultantName||null,user.active?1:0,new Date().toISOString(),id).run();}catch(e){if(String(e).includes('UNIQUE'))throw new UserError('Este e-mail ou ID já está cadastrado.',409);throw e;}
+ let saved;try{saved=await env.DB.prepare('UPDATE app_users SET user_code = ?, email = ?, name = ?, role = ?, consultant_name = ?, active = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING *').bind(user.userCode||id,user.email,user.name,user.role,user.consultantName||null,user.active?1:0,new Date().toISOString(),id).first();}catch(e){if(String(e).includes('UNIQUE'))throw new UserError('Este e-mail ou ID já está cadastrado.',409);throw e;}
+ if(!saved)throw new UserError('Usuário não encontrado.',404);
  if(user.role!==current.role||user.email!==current.email||!user.active)await env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(id).run();
- await audit(env,actor,'user_saved',id);return publicUser(await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first());}
-export async function resetPassword(request,env,id,actor){const technical=actor.profileRole==='technical-director'||actor.role==='technical-director';if(actor.role!=='admin'&&!technical)throw new UserError('Sem permissão para redefinir senhas.',403);if(id===actor.id)throw new UserError('Use Alterar minha senha na aba Conta.');const row=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first();if(!row)throw new UserError('Usuário não encontrado.',404);if(technical&&row.role!=='maintenance')throw new UserError('O Diretor Técnico só redefine senhas de usuários da Manutenção.',403);const data=await body(request),hash=await initialHash(env,data.password);
- await env.DB.batch([...(technical?[env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM app_users WHERE id=? AND role='maintenance') THEN 1 ELSE json('role_changed') END").bind(id)]:[]),env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').bind(hash,new Date().toISOString(),id),env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(id)]);await audit(env,actor,'password_reset',id);return {ok:true};}
+ await audit(env,actor,'user_saved',id);return publicUser(saved);}
+export async function resetPassword(request,env,id,actor){const technical=actor.profileRole==='technical-director'||actor.role==='technical-director';if(actor.role!=='admin'&&!technical)throw new UserError('Sem permissão para redefinir senhas.',403);if(id===actor.id)throw new UserError('Use Alterar minha senha na aba Conta.');const row=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(id).first();if(!row||row.deleted_at)throw new UserError('Usuário não encontrado.',404);if(technical&&row.role!=='maintenance')throw new UserError('O Diretor Técnico só redefine senhas de usuários da Manutenção.',403);const data=await body(request),hash=await initialHash(env,data.password);
+ await env.DB.batch([env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM app_users WHERE id=? AND deleted_at IS NULL"+(technical?" AND role='maintenance'":"")+") THEN 1 ELSE json('user_reset_conflict') END").bind(id),env.DB.prepare('UPDATE app_users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').bind(hash,new Date().toISOString(),id),env.DB.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(id)]);await audit(env,actor,'password_reset',id);return {ok:true};}
 export async function userAvatar(request,env,id,actor){
- const row=await env.DB.prepare('SELECT * FROM app_users WHERE id=?').bind(id).first();if(!row)throw new UserError('Usuário não encontrado.',404);
+ const row=await env.DB.prepare('SELECT * FROM app_users WHERE id=?').bind(id).first();if(!row||row.deleted_at)throw new UserError('Usuário não encontrado.',404);
  if(request.method==='GET'){
   if(!row.avatar_key)throw new UserError('Foto não cadastrada.',404);const object=await env.BUCKET.get(row.avatar_key);if(!object)throw new UserError('Foto indisponível.',404);
   const type=row.avatar_key.endsWith('.png')?'image/png':row.avatar_key.endsWith('.webp')?'image/webp':'image/jpeg';
@@ -120,4 +121,20 @@ export async function userAvatar(request,env,id,actor){
 }
 export async function setDefaultPassword(request,env,actor){requireRole(actor,'admin');await ensureDefaultPassword(env);const data=await body(request),hash=await passwordHash(data.password);await env.DB.prepare('INSERT INTO auth_settings (id,default_hash) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET default_hash = excluded.default_hash').bind(hash).run();return {ok:true};}
 
-export async function deleteImportedConsultant(env,id,actor){requireRole(actor,'admin');const user=await env.DB.prepare('SELECT * FROM app_users WHERE id=?').bind(id).first();if(!user)throw new UserError('Consultor não encontrado.',404);if(user.active||user.created_by!=='pipedrive-import'||user.role!=='commercial'||user.id===actor.id)throw new UserError('Somente consultores importados e inativos podem ser excluídos por esta opção.',409);const a=await env.DB.prepare('SELECT payload FROM user_activities WHERE user_id=?').bind(id).first();if(a&&JSON.parse(a.payload).length)throw new UserError('Este consultor tem atividades pessoais. Preserve a conta desativada.',409);await env.DB.batch([env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM app_users WHERE id=? AND active=0 AND role='commercial' AND created_by='pipedrive-import') AND NOT EXISTS(SELECT 1 FROM user_activities WHERE user_id=? AND json_array_length(payload)>0) THEN 1 ELSE json('consultant_delete_conflict') END").bind(id,id),env.DB.prepare('DELETE FROM client_access WHERE user_id=?').bind(id),env.DB.prepare('DELETE FROM app_sessions WHERE user_id=?').bind(id),env.DB.prepare('DELETE FROM user_activities WHERE user_id=?').bind(id),env.DB.prepare("DELETE FROM app_users WHERE id=? AND active=0 AND created_by='pipedrive-import'").bind(id)]);await audit(env,actor,'imported_consultant_deleted',user.consultant_name);return {deleted:true,activitiesPreserved:true};}
+// Retain the historical identity and personal activities; remove the login and management entry.
+export async function deleteInactiveUser(env,id,actor){
+ requireRole(actor,'admin');
+ const user=await env.DB.prepare('SELECT * FROM app_users WHERE id=?').bind(id).first();
+ if(!user||user.deleted_at)throw new UserError('Usuário não encontrado.',404);
+ if(user.id===actor.id||user.email===ownerEmail)throw new UserError('Esta conta administrativa não pode ser excluída.',409);
+ if(user.active)throw new UserError('Desative a conta antes de excluí-la.',409);
+ const now=new Date().toISOString();
+ await env.DB.batch([
+  env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM app_users WHERE id=? AND active=0 AND deleted_at IS NULL AND email<>? AND id<>?) THEN 1 ELSE json('user_delete_conflict') END").bind(id,ownerEmail,actor.id),
+  env.DB.prepare('DELETE FROM client_access WHERE user_id=?').bind(id),
+  env.DB.prepare('DELETE FROM app_sessions WHERE user_id=?').bind(id),
+  env.DB.prepare('UPDATE app_users SET email=?,user_code=NULL,auth_user_id=NULL,password_hash=NULL,active=0,deleted_at=?,deleted_by=?,updated_at=? WHERE id=? AND active=0 AND deleted_at IS NULL').bind('deleted-'+id+'@users.boreal.invalid',now,actor.id,now,id),
+  env.DB.prepare("INSERT INTO security_events(actor_id,action,target,created_at) VALUES (?,'user_deleted',?,?)").bind(actor.id,id,now),
+ ]);
+ return {deleted:true,activitiesPreserved:true};
+}

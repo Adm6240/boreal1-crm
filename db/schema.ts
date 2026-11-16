@@ -121,6 +121,8 @@ export const appUsers = sqliteTable('app_users', {
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+  deletedAt: text('deleted_at'),
+  deletedBy: text('deleted_by'),
 }, table => [uniqueIndex('idx_app_users_email').on(table.email), uniqueIndex('idx_app_users_auth').on(table.authUserId), uniqueIndex('idx_app_users_code').on(table.userCode)]);
 
 export const goalSettings = sqliteTable('goal_settings', {

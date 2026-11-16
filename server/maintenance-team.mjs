@@ -10,7 +10,7 @@ export async function maintenanceTeam(env){
 export async function maintenanceTeamApi(request,env,actor){
  if(!['admin','technical-director','maintenance','stock','dispatch','accounting','commercial','coordinator','ceo'].includes(actor.role))throw new UserError('Acesso não permitido.',403);
  const manage=canManageTeam(actor);
- if(request.method==='GET')return {technicians:await maintenanceTeam(env),canManage:manage,...(manage?{accounts:(await env.DB.prepare("SELECT id,user_code AS userCode,name,active FROM app_users WHERE role='maintenance' ORDER BY name").all()).results||[]}: {})};
+ if(request.method==='GET')return {technicians:await maintenanceTeam(env),canManage:manage,...(manage?{accounts:(await env.DB.prepare("SELECT id,user_code AS userCode,name,active FROM app_users WHERE role='maintenance' AND deleted_at IS NULL ORDER BY name").all()).results||[]}: {})};
  if(!manage)throw new UserError('Somente o Diretor Técnico ou administrador pode gerenciar técnicos.',403);
  if(!['POST','DELETE'].includes(request.method))throw new UserError('Método não permitido.',405);
  let b;try{b=JSON.parse(new TextDecoder().decode(await limitedBody(request,2048)));}catch{throw new UserError('Dados inválidos.');}
