@@ -44,6 +44,7 @@ export async function currentUser(request,env){
  const token=tokenFrom(request);let row;
  if(token){row=await env.DB.prepare('SELECT u.* FROM app_users u JOIN app_sessions s ON s.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1 AND u.deleted_at IS NULL').bind(await hashToken(token),Date.now()).first();}
  if(!row){const bootstrap=await ownerBootstrap(request,env);if(bootstrap)return {...publicUser(bootstrap),authId:bootstrap.id,bootstrap:true};throw new UserError('Entre com seu e-mail ou ID e senha.',401);}
+ const expected=request.headers.get('X-Boreal-Tab-User');if(expected&&expected!==row.id)throw new UserError('A conta desta aba difere da sessão do navegador. Entre novamente nesta aba.',401);
  return {...publicUser(row),authId:row.id};
 }
 export async function login(request,env){const data=await body(request);let email=normalizeEmail(data.email);email=({manutencao:'manutenção',expedicao:'expedição'})[email]||email;if(email.length>254||typeof data.password!=='string'||new TextEncoder().encode(data.password).length>72)throw new UserError('E-mail, ID ou senha inválidos.',401);
@@ -60,7 +61,7 @@ export async function login(request,env){const data=await body(request);let emai
  await audit(env,row,'login_success');
  return sessionResponse(env,row);
 }
-export async function logout(request,env){const token=tokenFrom(request);if(token)await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash = ?').bind(await hashToken(token)).run();return new Response('{}',{headers:sessionHeaders('',0)});}
+export async function logout(request,env){if(request.headers.has('X-Boreal-Tab-User'))await currentUser(request,env);const token=tokenFrom(request);if(token)await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash = ?').bind(await hashToken(token)).run();return new Response('{}',{headers:sessionHeaders('',0)});}
 export async function changePassword(request,env,actor){const data=await body(request),row=await env.DB.prepare('SELECT * FROM app_users WHERE id = ?').bind(actor.id).first();
  await throttle(env,'change:'+actor.id);
  if(!actor.bootstrap && !(typeof data.currentPassword==='string'&&await bcrypt.compare(data.currentPassword,row.password_hash)))throw new UserError('A senha atual não confere.',403);

@@ -87,7 +87,7 @@ test('Director UI adds and removes names and resets a Maintenance account withou
  try{
   w.confirm=()=>true;w.scrollTo=()=>{};
   w.fetch=async(path,opts={})=>{const response=await worker.fetch(new Request('https://boreal.test'+path,{...opts,headers:{...opts.headers,cookie:'__Host-boreal-session='+sessionToken}}),env);const match=response.headers.get('set-cookie')?.match(/__Host-boreal-session=([^;]+)/);if(match)sessionToken=match[1];return response;};
-  w.eval(readFileSync('public/assets/auth.js','utf8'));w.eval(readFileSync('public/assets/app.js','utf8'));w.eval(readFileSync('public/assets/settings.js','utf8'));await w.BorealAuth.ready;
+  w.sessionStorage.setItem('boreal-tab-user',actor.id);w.eval(readFileSync('public/assets/auth.js','utf8'));w.eval(readFileSync('public/assets/app.js','utf8'));w.eval(readFileSync('public/assets/settings.js','utf8'));await w.BorealAuth.ready;
   assert.equal(w.BorealAuth.user.role,'maintenance');assert.equal(w.BorealAuth.user.profileRole,'technical-director');assert.equal(w.BorealAuth.canView('maintenance'),true);assert.equal(w.BorealAuth.canView('maintenance-aftersales'),true);assert.equal(w.BorealAuth.canView('settings'),true);assert.equal(w.BorealAuth.canWorkflow('stock'),false);assert.equal(w.document.querySelector('[data-settings-tab="users"]').hidden,true);
   w.eval(readFileSync('public/assets/maintenance-team.js','utf8'));await until(()=>w.document.querySelector('[data-mt-add]'));
   const settings=w.document.querySelector('.sidebar [data-view="settings"]');assert.equal(settings.hidden,false);settings.click();assert.ok(w.document.getElementById('settings').classList.contains('active'));assert.ok(w.document.querySelector('[data-settings-pane="account"]').classList.contains('active'));
@@ -108,7 +108,7 @@ test('The Maintenance settings tab is restricted to directors and administrators
   const env=environment(),actor=account(env,role),dom=new JSDOM(readFileSync('public/index.html','utf8'),{url:'https://boreal.test',runScripts:'outside-only'}),w=dom.window;
   try{
    w.fetch=async(path,opts={})=>worker.fetch(new Request('https://boreal.test'+path,{...opts,headers:{...opts.headers,cookie:'__Host-boreal-session='+actor.token}}),env);
-   w.eval(readFileSync('public/assets/auth.js','utf8'));await w.BorealAuth.ready;w.eval(readFileSync('public/assets/maintenance-team.js','utf8'));
+   w.sessionStorage.setItem('boreal-tab-user',actor.id);w.eval(readFileSync('public/assets/auth.js','utf8'));await w.BorealAuth.ready;w.eval(readFileSync('public/assets/maintenance-team.js','utf8'));
    const manage=role==='admin';assert.equal(w.document.querySelector('[data-settings-tab="maintenance-team"]').hidden,!manage);assert.equal(w.document.querySelector('[data-settings-pane="maintenance-team"]').hidden,!manage);assert.equal(w.BorealAuth.canView('settings'),['admin','commercial'].includes(role));
    if(manage)await until(()=>w.document.querySelector('[data-mt-add]'));else assert.equal(w.document.getElementById('maintenanceTeamManager').hidden,true);
   }finally{w.close();}

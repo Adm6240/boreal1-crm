@@ -72,7 +72,7 @@ test('Administrator sees Excluir conta for inactive accounts and can cancel or c
  try{
   let allow=false,deletes=0;w.confirm=()=>allow;w.scrollTo=()=>{};
   w.fetch=async(path,options={})=>{if(options.method==='DELETE')deletes++;return worker.fetch(request(path,options),env);};
-  w.eval(readFileSync('public/assets/auth.js','utf8'));w.eval(readFileSync('public/assets/app.js','utf8'));w.eval(readFileSync('public/assets/settings.js','utf8'));w.eval(readFileSync('public/assets/users.js','utf8'));await w.BorealAuth.ready;await until(()=>w.document.querySelector('[data-delete-user]'));
+  w.sessionStorage.setItem('boreal-tab-user',owner);w.eval(readFileSync('public/assets/auth.js','utf8'));w.eval(readFileSync('public/assets/app.js','utf8'));w.eval(readFileSync('public/assets/settings.js','utf8'));w.eval(readFileSync('public/assets/users.js','utf8'));await w.BorealAuth.ready;await until(()=>w.document.querySelector('[data-delete-user]'));
   w.document.querySelector('.sidebar [data-view="settings"]').click();w.document.querySelector('[data-settings-tab="users"]').click();
   assert.ok(w.document.getElementById('settings').classList.contains('active'));assert.ok(w.document.querySelector('[data-settings-pane="users"]').classList.contains('active'));
   const button=w.document.querySelector('[data-delete-user="'+inactive.id+'"]');assert.equal(button.textContent,'Excluir conta');assert.equal(w.document.querySelector('[data-delete-user="'+active.id+'"]'),null);assert.equal(w.document.querySelector('[data-delete-user="'+owner+'"]'),null);
