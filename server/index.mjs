@@ -208,6 +208,15 @@ async function api(request,env,url,ctx){
   if(clientMatch && request.method==='DELETE'){requireRole(auth,'admin');return json(await deleteProfile(request,env,clientMatch[1]));}
   const classificationMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/classification$/);
   if(classificationMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json({client:await classifyProfile(request,env,classificationMatch[1],user)});}
+  if(url.pathname==='/api/client-transfer-directory'&&request.method==='GET'){
+    requireRole(auth,'admin','coordinator','commercial');const q=String(url.searchParams.get('q')||'').trim().slice(0,180);if(q.length<2)return json({clients:[]});
+    const rows=await env.DB.prepare("SELECT id,revision,json_extract(payload,'$.legalName') AS name,json_extract(payload,'$.state') AS state,json_extract(payload,'$.consultant') AS consultant FROM client_profiles WHERE LOWER(json_extract(payload,'$.legalName')) LIKE '%'||LOWER(?)||'%' ORDER BY name LIMIT 50").bind(q).all();return json({clients:rows.results||[]});
+  }
+  const transferHistory=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/consultant-history$/);
+  if(transferHistory&&request.method==='GET'){
+    requireRole(auth,'admin','coordinator','commercial');const id=transferHistory[1];if(!await env.DB.prepare('SELECT id FROM client_profiles WHERE id=?').bind(id).first())throw new UserError('Cliente não encontrado.',404);
+    const rows=await env.DB.prepare("SELECT e.id,e.target,e.created_at,u.name AS actor_name FROM security_events e LEFT JOIN app_users u ON u.id=e.actor_id WHERE e.action='client_consultant_changed' AND json_valid(e.target) AND json_extract(e.target,'$.client')=? ORDER BY e.created_at DESC,e.id DESC LIMIT 500").bind(id).all();return json({events:(rows.results||[]).map(row=>{const data=JSON.parse(row.target);return {id:row.id,from:data.from||'',to:data.to||'',by:data.actorName||row.actor_name||'Usuário não identificado',at:row.created_at};})});
+  }
   const consultantMatch=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})\/consultant$/);
   if(consultantMatch && request.method==='PATCH'){requireRole(auth,'admin','coordinator','commercial');return json(await assignConsultant(request,env,consultantMatch[1],user,auth));}
   if(url.pathname==='/api/client-orders' && request.method==='GET'){requireRole(auth,'admin','coordinator','commercial','ceo');const orders=await listOrders(env,await lookupClient(env,context(url)));return json({orders:auth.role==='commercial'?orders.filter(order=>sameConsultant(order.snapshot.consultant,auth.consultantName)):orders});}
