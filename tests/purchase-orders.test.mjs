@@ -9,3 +9,26 @@ test('Commercial Trade-in appears automatically in stock, separately, and record
  let receipt=await api(env,{type:'trade_in',id,sourceOrderId:id,revision:0,status:'received',confirmedBy:'',note:''});assert.equal(receipt.status,400);receipt=await api(env,{type:'trade_in',id,sourceOrderId:id,revision:0,status:'received',confirmedBy:'Fernando',note:''});assert.equal(receipt.status,200,await receipt.clone().text());data=await (await api(env)).json();trade=data.orders.find(o=>o.type==='trade_in');assert.equal(trade.status,'received');assert.equal(trade.confirmedBy,'Fernando');assert.equal(env.sqlite.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);assert.equal((await api(env,{type:'trade_in',id,sourceOrderId:id,revision:0,status:'partial',confirmedBy:'',note:''})).status,409);const edited=await worker.fetch(request('/api/client-orders?client=Cliente%20Troca&state=MG',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,revision:1,tradeIn:null})}),env);assert.equal(edited.status,409);
 });
 test('Supplier receipt requires the name of the person confirming the shipment',async()=>{const env=environment();assert.equal((await api(env,{...order,status:'received'})).status,400);const r=await api(env,{...order,status:'received',confirmedBy:'Fernando'});assert.equal(r.status,200,await r.clone().text());assert.equal((await (await api(env)).json()).orders[0].confirmedBy,'Fernando');});
+
+test('Stock creates and edits standalone Trade-in with receipt validation, audit and no duplicate or stock movement',async()=>{
+ const env=environment();env.sqlite.prepare("UPDATE app_users SET role='stock'").run();
+ const trade={...order,type:'trade_in',number:'TI-10',supplier:'Cliente de origem',currency:'BRL',items:[{description:'Zebra ZQ-520 usada',code:'',quantity:5,unitPrice:null},{description:'DT-40 danificado',code:'',quantity:2,unitPrice:null}]};
+ const created=await api(env,trade);assert.equal(created.status,200,await created.clone().text());const {id}=await created.json();
+ let list=(await (await api(env)).json()).orders;assert.equal(list.length,1);assert.equal(list[0].type,'trade_in');assert.equal(list[0].sourceOrderId,undefined);assert.equal(list[0].supplier,'Cliente de origem');assert.deepEqual(list[0].items,trade.items);
+ let r=await api(env,{...trade,id,revision:1,status:'received'});assert.equal(r.status,400);assert.equal(env.sqlite.prepare('SELECT revision FROM purchase_orders WHERE id=?').get(id).revision,1);
+ r=await api(env,{...trade,id,revision:1,status:'received',confirmedBy:'Fernando'});assert.equal(r.status,200,await r.clone().text());
+ r=await api(env,{...trade,id,revision:1,status:'partial'});assert.equal(r.status,409);
+ r=await api(env,{...trade,type:'supplier',id,revision:2});assert.equal(r.status,409);
+ list=(await (await api(env)).json()).orders;assert.equal(list.length,1);assert.equal(list[0].confirmedBy,'Fernando');assert.equal(list[0].status,'received');assert.equal(list[0].revision,2);
+ assert.equal(env.sqlite.prepare('SELECT count(*) n FROM purchase_order_events WHERE order_id=?').get(id).n,2);assert.equal(env.sqlite.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);
+ env.sqlite.prepare("UPDATE app_users SET role='commercial'").run();assert.equal((await api(env,trade)).status,403);
+});
+
+test('Standalone Trade-in stays separate from a commercial Trade-in and cannot overwrite its tracking record',async()=>{
+ const env=environment(),sourceId=crypto.randomUUID(),p={id:sourceId,revision:0,snapshot:{project:'Troca',consultant:'Danielle',value:100},movement:'Venda',orderValue:100,company:'Boreal',delivery:{recipient:'Cliente',postalCode:'30100000',street:'Rua A',number:'1',district:'Centro',city:'Belo Horizonte',state:'MG'},items:[{kind:'equipment',supplyMode:'single',description:'XM7',quantity:1}],tradeIn:{items:[{description:'Impressora usada',quantity:5}]}};
+ const created=await worker.fetch(request('/api/client-orders?client=Cliente%20Comercial&state=MG',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}),env);assert.equal(created.status,201);
+ assert.equal((await api(env,{type:'trade_in',id:sourceId,sourceOrderId:sourceId,revision:0,status:'partial',note:'Separado pelo Comercial'})).status,200);
+ assert.equal((await api(env,{...order,type:'trade_in',supplier:'Cliente do Estoque'})).status,200);
+ assert.equal((await api(env,{...order,type:'trade_in',id:sourceId,revision:1})).status,409);assert.equal((await api(env,{...order,id:sourceId,revision:1})).status,409);
+ const list=(await (await api(env)).json()).orders;assert.equal(list.length,2);const linked=list.find(o=>o.sourceOrderId===sourceId);assert.equal(linked.note,'Separado pelo Comercial');assert.equal(linked.status,'partial');assert.equal(linked.items[0].quantity,5);assert.equal(list.filter(o=>!o.sourceOrderId).length,1);
+});
