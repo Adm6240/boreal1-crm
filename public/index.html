@@ -28,12 +28,12 @@
     <div class="sidebar-divider" role="separator" aria-label="Gerenciamento de pedidos"><span>Gerenciamento de pedidos</span></div>
     <button class="nav" type="button" data-view="stock" title="Estoque" aria-label="Estoque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4 9-4V7M12 11v10"/></svg><span>Estoque</span></button>
     <button class="nav" type="button" data-view="maintenance" aria-expanded="false" aria-controls="maintenanceSubsections" title="Manutenção" aria-label="Manutenção"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5a6 6 0 0 1-7.5 7.5l-7.8 7.8a2 2 0 0 1-2.8-2.8l7.8-7.8A6 6 0 0 1 18.5 2L15 5.5 18.5 9 21 5Z"/></svg><span>Manutenção</span><i class="sidebar-subsection-arrow" aria-hidden="true">⌄</i></button>
-    <div class="sidebar-subsections" data-sector="maintenance" id="maintenanceSubsections" data-subsections-open="false" role="group" aria-label="Subseções de Manutenção"><button type="button" data-operation-jump="maintenance">Gerenciamento de Pedido</button><button type="button" data-operation-jump="maintenance-aftersales">Pós-venda</button></div>
+    <div class="sidebar-subsections" data-sector="maintenance" id="maintenanceSubsections" data-subsections-open="false" role="group" aria-label="Subseções de Manutenção"><button type="button" data-operation-jump="maintenance">Gerenciamento de Pedido</button><button type="button" data-operation-jump="maintenance-aftersales">Pós-venda</button><button type="button" data-operation-jump="maintenance-production">Análise de Produção</button></div>
     <button class="nav" type="button" data-view="accounting" title="Contábil" aria-label="Contábil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm9 0v5h4M8 12h8M8 16h8M8 20h5"/></svg><span>Contábil</span></button>
     <button class="nav" type="button" data-view="dispatch" aria-expanded="false" aria-controls="dispatchSubsections" title="Expedição" aria-label="Expedição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h12v12H2V7Zm12 4h4l4 4v4h-8v-8ZM6 19a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0M5 10h6"/></svg><span>Expedição</span><i class="sidebar-subsection-arrow" aria-hidden="true">⌄</i></button>
     <div class="sidebar-subsections" data-sector="dispatch" id="dispatchSubsections" data-subsections-open="false" role="group" aria-label="Subseções de Expedição"><button type="button" data-operation-jump="dispatch">Gerenciamento de Pedido</button><button type="button" data-operation-jump="dispatch-aftersales">Pós-venda</button></div>
   </nav>
-<div class="sidebar-footer">  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button><p class="sidebar-version" aria-label="Versão 2.82"><i aria-hidden="true"></i><span class="version-full">Versão 2.82</span><span class="version-short">v2.82</span></p><button type="button" id="sidebarToggle" aria-expanded="false" aria-controls="borealSidebar" title="Expandir menu"><b aria-hidden="true">»</b><span>Expandir</span></button></div>
+<div class="sidebar-footer">  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button><p class="sidebar-version" aria-label="Versão 2.83"><i aria-hidden="true"></i><span class="version-full">Versão 2.83</span><span class="version-short">v2.83</span></p><button type="button" id="sidebarToggle" aria-expanded="false" aria-controls="borealSidebar" title="Expandir menu"><b aria-hidden="true">»</b><span>Expandir</span></button></div>
 </aside><button type="button" id="sidebarScrim" aria-label="Recolher menu" hidden></button>
 <main>
   <header>
@@ -188,7 +188,7 @@
 
   <section id="maintenance" class="view order-area">
     <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Manutenção</h1><p>Configuração de pedidos novos</p></div><div class="mt-settings-actions"><button type="button" class="secondary" id="maintenanceSettingsShortcut" hidden>Configurações da Manutenção</button><button type="button" class="secondary" data-operation-jump="maintenance-aftersales">Solicitar item</button></div></div>
-    <section id="maintenanceServicePilot" class="msp" hidden aria-label="Piloto de produtividade da manutenção"></section><details id="accessIntegrator" class="panel" hidden style="padding:16px;margin-bottom:16px"></details><p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p><div class="kanban order-board maintenance-board" id="maintenanceBoard"></div>
+<p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p><div class="kanban order-board maintenance-board" id="maintenanceBoard"></div>
   </section>
 
   <section id="accounting" class="view order-area">
@@ -201,6 +201,9 @@
     <p class="flow-status" id="dispatchStatus" role="status" aria-live="polite"></p><div class="kanban order-board dispatch-board" id="dispatchBoard"></div>
   </section>
 
+  <section id="maintenance-production" class="view"><div class="title-row"><div><p class="eyebrow">MANUTENÇÃO</p><h1>Análise de Produção</h1><p>Indicadores, metas e evolução dos serviços por técnico.</p></div></div>
+    <section id="maintenanceServicePilot" class="msp" hidden aria-label="Piloto de produtividade da manutenção"></section><details id="accessIntegrator" class="panel" hidden style="padding:16px;margin-bottom:16px"></details>
+  </section>
   <section id="maintenance-aftersales" class="view"><div class="title-row"><div><p class="eyebrow">MANUTENÇÃO</p><h1>Pós-venda</h1></div></div><div id="partsMaintenance"></div><div id="maintenanceAftersalesSection"></div></section>
   <section id="dispatch-aftersales" class="view"><div class="title-row"><div><p class="eyebrow">EXPEDIÇÃO</p><h1>Pós-venda</h1></div></div><div id="dispatchAftersalesSection"></div></section>
   <section id="settings" class="view">
