@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  let maintenanceTeam=[];
   const technicianLabel=name=>name==='Fernando Teixeira'?name+' — Gerente Técnico':name;
   const stages=[['awaiting_setup','Pedidos pendentes'],['awaiting_goods','Aguardando mercadoria'],['maintenance','Em manutenção'],['accounting','No Contábil'],['dispatch_pending','Disponível para Expedição'],['dispatch_preparing','Em preparo'],['dispatched','Despachado'],['partial_delivery','Entrega parcial'],['completed','Concluído']];
   const cancelStages={commercial:['awaiting_setup','awaiting_goods','maintenance','maintenance_in_progress','accounting','dispatch_pending','dispatch_preparing'],stock:['awaiting_setup','awaiting_goods'],maintenance:['maintenance','maintenance_in_progress'],dispatch:['dispatch_pending','dispatch_preparing'],accounting:['accounting']};
@@ -109,7 +110,7 @@
     try{
       const response=await fetch('/api/orders/workflow',{credentials:'same-origin'});if(!response.ok)throw new Error();
       const data=await response.json();if(version!==loadVersion||!window.document)return;
-      orders=data.orders.sort((a,b)=>Number(b.workflow?.dispatchDeadline?.mode==='urgent')-Number(a.workflow?.dispatchDeadline?.mode==='urgent'));notifyOrders(orders);render();
+      maintenanceTeam=Array.isArray(data.technicians)?data.technicians:[];orders=data.orders.sort((a,b)=>Number(b.workflow?.dispatchDeadline?.mode==='urgent')-Number(a.workflow?.dispatchDeadline?.mode==='urgent'));notifyOrders(orders);render();
       if(window.BorealAuth?.user?.role==='ceo'){let panel=el('ceoDeadlinePanel');if(!panel){panel=document.createElement('section');panel.id='ceoDeadlinePanel';panel.className='settings-card';el('overview').prepend(panel);}const active=orders.filter(o=>!['completed','cancelled','dispatched'].includes(o.status));panel.innerHTML=`<h2>Prazo e prioridade dos pedidos</h2><p>Selecione um pedido para definir o despacho.</p><div class="order-board">${active.map(ticket).join('')||'Nenhum pedido em andamento.'}</div>`;panel.querySelectorAll('[data-workflow-order]').forEach(b=>b.onclick=()=>open(b.dataset.workflowOrder));}
 
     }catch{if(version!==loadVersion||!window.document)return;orders=[];render();for(const area of areas)el(area+'Status').textContent='Não foi possível carregar os pedidos. Abra esta área novamente para tentar.';}
@@ -144,7 +145,7 @@
     if(action==='stock_direct_accounting')return `<p>Esta remessa está aguardando a Manutenção. Se os itens reservados forem somente acessórios e não precisarem de configuração, encaminhe-a diretamente ao Contábil.</p>`;
     if(action==='stock_next_delivery')return `${shipmentFields()}<div id="reservationStockSelection"></div>${nextSectorFields()}`;
     if(action==='stock_arrived')return `<p>${selected.workflow.stockReviewRequired?'Pedido alterado: confira os itens e registre uma nova reserva antes de encaminhar.':'A mercadoria chegou ao Estoque? Confira os itens e escolha a próxima etapa.'}</p>${shipmentFields()}<div id="reservationStockSelection"></div>${nextSectorFields()}`;
-    if(action==='maintenance_start')return `<fieldset class="workflow-technicians"><legend>Técnicos responsáveis pela manutenção</legend><p>Selecione um ou mais técnicos e clique em Iniciar manutenção. O tempo da manutenção começa nessa confirmação.</p>${['Daniel','Felipe M.','Vitor','Fernando Teixeira'].map(name=>`<label class="workflow-radio"><input type="checkbox" name="technicians" value="${name}"> ${escape(technicianLabel(name))}</label>`).join('')}</fieldset>`;
+    if(action==='maintenance_start')return `<fieldset class="workflow-technicians"><legend>Técnicos responsáveis pela manutenção</legend><p>Selecione um ou mais técnicos e clique em Iniciar manutenção. O tempo da manutenção começa nessa confirmação.</p>${maintenanceTeam.map(t=>t.name).map(name=>`<label class="workflow-radio"><input type="checkbox" name="technicians" value="${escape(name)}"> ${escape(technicianLabel(name))}</label>`).join('')}</fieldset>`;
     if(action==='maintenance_finish')return `<label>Configuração realizada<textarea name="configurationNotes" required maxlength="2000" rows="4" placeholder="Descreva o que foi configurado"></textarea></label>`;
     if(action==='dispatch_prepare')return `<p>O pedido passará para Em preparo. É possível separar os itens, conferir seriais e registrar o transporte enquanto o Contábil trabalha. O despacho depende da liberação contábil.</p>`;
     if(action==='dispatch_save'){
@@ -287,6 +288,7 @@
   });
   async function refreshCancelledCommercial(data){if(!['admin','coordinator','commercial'].includes(window.BorealAuth?.user?.role))return;await Promise.allSettled([window.BorealGoals?.refresh(),window.BorealReloadImported?.()]);if(!window.document)return;const order=data.order;if(data.project)window.BorealProjectStages?.apply(order.snapshot.client,order.snapshot.state,order.snapshot.project,data.project.stage,data.project.value);if(window.currentClientHistoryRecord)window.BorealHistory?.render(window.currentClientHistoryRecord);}
   document.addEventListener('boreal:view',event=>{if(areas.has(event.detail))refresh();});
+  window.addEventListener('boreal:maintenance-team-changed',refresh);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&window.BorealAuth?.user&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||(window.BorealAuth.user.role!=='executive-director'&&document.querySelector('.order-area.active'))))refresh();});
   window.BorealAuth?.ready.then(user=>{if(['stock','maintenance','dispatch','accounting','admin','ceo'].includes(user?.role)){alertStarted=Date.now();refresh();}});
   setInterval(()=>{if(window.document&&window.BorealAuth?.user&&!window.BorealAuth.expired&&(document.visibilityState==='visible'||window.BorealDesktopAlerts?.enabled())&&!saving&&(['stock','maintenance','dispatch','accounting','admin'].includes(window.BorealAuth.user.role)||(window.BorealAuth.user.role!=='executive-director'&&document.querySelector('.order-area.active'))))refresh();},30000);

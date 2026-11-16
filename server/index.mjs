@@ -1,3 +1,4 @@
+import {maintenanceTeamApi} from './maintenance-team.mjs';
 import {maintenanceServicePilot} from './maintenance-service-pilot.mjs';
 import {accessIngest,accessAdmin} from './access-integrator.mjs';
 import {updateOrderDate} from './orders.mjs';
@@ -108,7 +109,7 @@ async function api(request,env,url,ctx){
   if(url.pathname==='/api/maintenance/activity-import-20261021')return json(await fileImportMaintenance(request,env));
   if(url.pathname==='/api/auth/login' && request.method==='POST')return login(request,env);
   if(url.pathname==='/api/auth/logout' && request.method==='POST')return logout(request,env);
-  const principal=await currentUser(request,env),auth=principal.role==='executive-director'?{...principal,role:'admin',profileRole:principal.role}:principal,user=auth.authId;
+  const principal=await currentUser(request,env),auth=principal.role==='executive-director'?{...principal,role:'admin',profileRole:principal.role}:principal.role==='technical-director'?{...principal,role:'maintenance',profileRole:principal.role}:principal,user=auth.authId;
   const ensureForUser=(e,c)=>ensureClient(e,c,auth);
   if(url.pathname==='/api/auth/password' && request.method==='POST')return changePassword(request,env,auth);
   if(url.pathname==='/api/integrations/access')return json(await accessAdmin(request,env,auth));
@@ -141,6 +142,7 @@ async function api(request,env,url,ctx){
   }
   if(url.pathname==='/api/contracts'||url.pathname.startsWith('/api/contracts/'))return json(await contractsApi(request,env,auth));
   if(url.pathname==='/api/parts-requests')return json(await partsRequestsApi(request,env,auth));
+  if(url.pathname==='/api/maintenance-team')return json(await maintenanceTeamApi(request,env,auth));
   if(url.pathname==='/api/maintenance/service-pilot')return json(await maintenanceServicePilot(request,env,auth));
   if(url.pathname==='/api/maintenance'||url.pathname.startsWith('/api/maintenance/'))return json(await maintenanceApi(request,env,url,auth));
   if(url.pathname==='/api/users/default-password' && request.method==='PUT')return json(await setDefaultPassword(request,env,auth));

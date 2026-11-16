@@ -284,3 +284,7 @@ export const accessOsMirror = sqliteTable('access_os_mirror', {
 export const maintenanceServicePilot = sqliteTable('maintenance_service_pilot', {
  id:text('id').primaryKey(),osCode:text('os_code').notNull(),kind:text('kind').notNull(),technician:text('technician').notNull(),occurredAt:text('occurred_at').notNull(),osStatus:text('os_status').notNull(),
 });
+
+export const maintenanceTechnicians = sqliteTable('maintenance_technicians', {
+ nameKey:text('name_key').primaryKey(),name:text('name').notNull(),active:integer('active').notNull().default(1),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
+});

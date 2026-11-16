@@ -323,6 +323,13 @@
       "when": 1794633307604,
       "tag": "0045_access_service_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1794835800000,
+      "tag": "0046_maintenance_technicians",
+      "breakpoints": true
     }
   ]
 }

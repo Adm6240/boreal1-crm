@@ -1,3 +1,4 @@
+import {maintenanceTeam} from './maintenance-team.mjs';
 import {validateKitOutbound} from './kit-composition.mjs';
 import {remainingItems,shipmentItems,selectShipment,accountingDocument,stagedAccountingDocument} from './order-deliveries.mjs';
 import {reservationGuard,sameReservedLines,reservationMismatch} from './inventory-reservations.mjs';
@@ -25,7 +26,6 @@ const steps={
   stock_tracking:{module:'stock',from:'dispatched',to:'dispatched',label:'Rastreamento registrado pelo Estoque'},
   stock_complete:{module:'stock',from:'dispatched',to:'completed',label:'Entrega confirmada no cliente'}
 };
-export const technicians=new Set(['Daniel','Felipe M.','Vitor','Fernando Teixeira']);
 const carriers=new Set(['Correios','Latam','Interna','Transportadora']);
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
 function date(value,label){if(typeof value!=='string'||!datePattern.test(value)||Number.isNaN(Date.parse(value+'T12:00:00Z'))||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw new UserError(`Informe a ${label} válida.`);return value;}
@@ -59,7 +59,7 @@ async function validateEquipmentReservation(env,items,lines){
 
 export async function listWorkflowOrders(env){
   const rows=await env.DB.prepare('SELECT * FROM client_orders ORDER BY created_at DESC').all();
-  return {orders:(rows.results||[]).map(orderData)};
+  return {orders:(rows.results||[]).map(orderData),technicians:await maintenanceTeam(env)};
 }
 
 export async function advanceWorkflow(request,env,id,user,actor=null){
@@ -112,6 +112,7 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     workflow.warrantyMonths=body.warrantyMonths;workflow.saleAt=date(body.saleAt,'data de venda');details={warrantyMonths:workflow.warrantyMonths,saleAt:workflow.saleAt};
   }
   if(body.action==='maintenance_start'){
+    const technicians=new Set((await maintenanceTeam(env)).map(t=>t.name));
     if(!Array.isArray(body.technicians)||body.technicians.length<1||body.technicians.length>technicians.size||new Set(body.technicians).size!==body.technicians.length||body.technicians.some(name=>!technicians.has(name)))throw new UserError('Selecione um ou mais técnicos responsáveis pela Manutenção, sem repetições.');
     const team=[...body.technicians];workflow.technicians=team;workflow.maintenanceStartedAt=now;delete workflow.maintenanceFinishedAt;
     workflow.maintenancePeriods=[...(workflow.maintenancePeriods||[]),{technicians:team,technician:team.join(', '),startAt:now,finishAt:null}];
