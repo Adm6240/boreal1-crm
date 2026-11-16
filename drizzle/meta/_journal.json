@@ -337,6 +337,13 @@
       "when": 1794849900000,
       "tag": "0047_deleted_user_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1794859200000,
+      "tag": "0048_technical_director_not_consultant",
+      "breakpoints": true
     }
   ]
 }

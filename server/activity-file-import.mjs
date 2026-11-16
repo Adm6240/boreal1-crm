@@ -5,7 +5,7 @@ const text=v=>String(v??'').trim();
 const hash=v=>digest(new TextEncoder().encode(v));
 const rows=async(env,sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results||[];
 export const isClientActivityFile=body=>body?.format==='client-activities-v1'||Array.isArray(body?.rows)&&body.rows.some(r=>r?.row?.pre_cadastro===true);
-export async function importConsultants(env){return rows(env,"SELECT id,name,consultant_name,active FROM app_users WHERE deleted_at IS NULL AND trim(COALESCE(consultant_name,''))!='' ORDER BY name");}
+export async function importConsultants(env){return rows(env,"SELECT id,name,consultant_name,active FROM app_users WHERE deleted_at IS NULL AND role != 'technical-director' AND trim(COALESCE(consultant_name,''))!='' ORDER BY name");}
 export function matchImportConsultant(users,source){const key=norm(source),exact=users.filter(u=>norm(u.consultant_name)===key||norm(u.name)===key);if(exact.length===1)return exact[0];if(exact.length>1)return null;const first=key.split(' ')[0],short=users.filter(u=>[norm(u.name),norm(u.consultant_name)].some(n=>n===first));return first.length>=4&&short.length===1?short[0]:null;}
 export async function planClientActivities(env,body,auth){
  if(auth.role!=='admin')throw new UserError('A importação é exclusiva do administrador.',403);
