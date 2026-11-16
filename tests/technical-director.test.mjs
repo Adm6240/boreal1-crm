@@ -83,17 +83,34 @@ const until=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await
 test('Director UI adds and removes names and resets a Maintenance account without exposing general user settings',async()=>{
  const env=environment(),actor=account(env,'technical-director'),maintenance=account(env,'maintenance','Manutenção');
  const dom=new JSDOM(readFileSync('public/index.html','utf8'),{url:'https://boreal.test',runScripts:'outside-only'}),w=dom.window;
+ const currentPassword='Ricardo-current-fixture-2026!';env.sqlite.prepare('UPDATE app_users SET password_hash=? WHERE id=?').run(await bcrypt.hash(currentPassword,4),actor.id);let sessionToken=actor.token;
  try{
-  w.confirm=()=>true;
-  w.fetch=async(path,opts={})=>worker.fetch(new Request('https://boreal.test'+path,{...opts,headers:{...opts.headers,cookie:'__Host-boreal-session='+actor.token}}),env);
-  w.eval(readFileSync('public/assets/auth.js','utf8'));await w.BorealAuth.ready;
-  assert.equal(w.BorealAuth.user.role,'maintenance');assert.equal(w.BorealAuth.user.profileRole,'technical-director');assert.equal(w.BorealAuth.canView('maintenance'),true);assert.equal(w.BorealAuth.canView('maintenance-aftersales'),true);assert.equal(w.BorealAuth.canView('settings'),false);assert.equal(w.BorealAuth.canWorkflow('stock'),false);assert.equal(w.document.querySelector('[data-settings-tab="users"]').hidden,true);
+  w.confirm=()=>true;w.scrollTo=()=>{};
+  w.fetch=async(path,opts={})=>{const response=await worker.fetch(new Request('https://boreal.test'+path,{...opts,headers:{...opts.headers,cookie:'__Host-boreal-session='+sessionToken}}),env);const match=response.headers.get('set-cookie')?.match(/__Host-boreal-session=([^;]+)/);if(match)sessionToken=match[1];return response;};
+  w.eval(readFileSync('public/assets/auth.js','utf8'));w.eval(readFileSync('public/assets/app.js','utf8'));w.eval(readFileSync('public/assets/settings.js','utf8'));await w.BorealAuth.ready;
+  assert.equal(w.BorealAuth.user.role,'maintenance');assert.equal(w.BorealAuth.user.profileRole,'technical-director');assert.equal(w.BorealAuth.canView('maintenance'),true);assert.equal(w.BorealAuth.canView('maintenance-aftersales'),true);assert.equal(w.BorealAuth.canView('settings'),true);assert.equal(w.BorealAuth.canWorkflow('stock'),false);assert.equal(w.document.querySelector('[data-settings-tab="users"]').hidden,true);
   w.eval(readFileSync('public/assets/maintenance-team.js','utf8'));await until(()=>w.document.querySelector('[data-mt-add]'));
-  const root=w.document.getElementById('maintenanceTeamManager');assert.equal(root.hidden,false);
+  const settings=w.document.querySelector('.sidebar [data-view="settings"]');assert.equal(settings.hidden,false);settings.click();assert.ok(w.document.getElementById('settings').classList.contains('active'));assert.ok(w.document.querySelector('[data-settings-pane="account"]').classList.contains('active'));
+  const teamTab=w.document.querySelector('[data-settings-tab="maintenance-team"]');assert.equal(teamTab.hidden,false);for(const tab of w.document.querySelectorAll('[data-settings-tab]'))assert.equal(tab.hidden,!['account','maintenance-team'].includes(tab.dataset.settingsTab));teamTab.click();assert.ok(w.document.querySelector('[data-settings-pane="maintenance-team"]').classList.contains('active'));
+  const root=w.document.getElementById('maintenanceTeamManager');assert.equal(root.hidden,false);assert.equal(root.closest('[data-settings-pane]').dataset.settingsPane,'maintenance-team');
+  w.document.querySelector('.sidebar [data-view="maintenance"]').click();const shortcut=w.document.getElementById('maintenanceSettingsShortcut');assert.equal(shortcut.hidden,false);shortcut.click();assert.ok(w.document.getElementById('settings').classList.contains('active'));assert.ok(w.document.querySelector('[data-settings-pane="maintenance-team"]').classList.contains('active'));
   let add=root.querySelector('[data-mt-add]');add.elements.name.value='Técnico UI';add.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await until(()=>root.querySelector('[data-mt-remove="Técnico UI"]'));
   root.querySelector('[data-mt-remove="Técnico UI"]').click();await until(()=>!root.querySelector('[data-mt-remove="Técnico UI"]'));
   const form=root.querySelector('[data-mt-password]');form.elements.id.value=maintenance.id;form.elements.password.value='UI-exclusive-reset-2026!';form.elements.confirmation.value=form.elements.password.value;form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
   await until(()=>root.querySelector('[data-mt-status]').textContent.includes('Senha redefinida'));
   assert.equal(form.elements.password.value,'');assert.equal(form.elements.confirmation.value,'');assert.equal(env.sqlite.prepare('SELECT must_change_password FROM app_users WHERE id=?').get(maintenance.id).must_change_password,1);
+  w.document.querySelector('[data-settings-tab="account"]').click();const own=w.document.getElementById('changePasswordForm');own.elements.currentPassword.value=currentPassword;own.elements.password.value='Ricardo-new-fixture-password-2026!';own.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await until(()=>own.querySelector('[role="status"]').textContent.includes('Senha alterada'));assert.equal(own.elements.password.value,'');assert.ok(await bcrypt.compare('Ricardo-new-fixture-password-2026!',env.sqlite.prepare('SELECT password_hash FROM app_users WHERE id=?').get(actor.id).password_hash));assert.equal((await worker.fetch(as(actor,'/api/me'),env)).status,401);assert.equal((await worker.fetch(as({...actor,token:sessionToken},'/api/me'),env)).status,200);
  }finally{w.close();}
+});
+
+test('The Maintenance settings tab is restricted to directors and administrators',async()=>{
+ for(const role of ['maintenance','commercial','stock','admin']){
+  const env=environment(),actor=account(env,role),dom=new JSDOM(readFileSync('public/index.html','utf8'),{url:'https://boreal.test',runScripts:'outside-only'}),w=dom.window;
+  try{
+   w.fetch=async(path,opts={})=>worker.fetch(new Request('https://boreal.test'+path,{...opts,headers:{...opts.headers,cookie:'__Host-boreal-session='+actor.token}}),env);
+   w.eval(readFileSync('public/assets/auth.js','utf8'));await w.BorealAuth.ready;w.eval(readFileSync('public/assets/maintenance-team.js','utf8'));
+   const manage=role==='admin';assert.equal(w.document.querySelector('[data-settings-tab="maintenance-team"]').hidden,!manage);assert.equal(w.document.querySelector('[data-settings-pane="maintenance-team"]').hidden,!manage);assert.equal(w.BorealAuth.canView('settings'),['admin','commercial'].includes(role));
+   if(manage)await until(()=>w.document.querySelector('[data-mt-add]'));else assert.equal(w.document.getElementById('maintenanceTeamManager').hidden,true);
+  }finally{w.close();}
+ }
 });

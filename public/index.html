@@ -33,7 +33,7 @@
     <button class="nav" type="button" data-view="dispatch" aria-expanded="false" aria-controls="dispatchSubsections" title="Expedição" aria-label="Expedição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h12v12H2V7Zm12 4h4l4 4v4h-8v-8ZM6 19a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0M5 10h6"/></svg><span>Expedição</span><i class="sidebar-subsection-arrow" aria-hidden="true">⌄</i></button>
     <div class="sidebar-subsections" data-sector="dispatch" id="dispatchSubsections" data-subsections-open="false" role="group" aria-label="Subseções de Expedição"><button type="button" data-operation-jump="dispatch">Gerenciamento de Pedido</button><button type="button" data-operation-jump="dispatch-aftersales">Pós-venda</button></div>
   </nav>
-<div class="sidebar-footer">  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button><p class="sidebar-version" aria-label="Versão 2.79"><i aria-hidden="true"></i><span class="version-full">Versão 2.79</span><span class="version-short">v2.79</span></p><button type="button" id="sidebarToggle" aria-expanded="false" aria-controls="borealSidebar" title="Expandir menu"><b aria-hidden="true">»</b><span>Expandir</span></button></div>
+<div class="sidebar-footer">  <button class="nav bottom" data-view="settings" title="Configurações">⚙<span>Configurações</span></button><p class="sidebar-version" aria-label="Versão 2.80"><i aria-hidden="true"></i><span class="version-full">Versão 2.80</span><span class="version-short">v2.80</span></p><button type="button" id="sidebarToggle" aria-expanded="false" aria-controls="borealSidebar" title="Expandir menu"><b aria-hidden="true">»</b><span>Expandir</span></button></div>
 </aside><button type="button" id="sidebarScrim" aria-label="Recolher menu" hidden></button>
 <main>
   <header>
@@ -187,8 +187,8 @@
   </section>
 
   <section id="maintenance" class="view order-area">
-    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Manutenção</h1><p>Configuração de pedidos novos</p></div><button type="button" class="secondary" data-operation-jump="maintenance-aftersales">Solicitar item</button></div>
-    <details id="maintenanceTeamManager" class="panel" hidden style="padding:18px;margin-bottom:18px"></details><section id="maintenanceServicePilot" class="msp" hidden aria-label="Piloto de produtividade da manutenção"></section><details id="accessIntegrator" class="panel" hidden style="padding:16px;margin-bottom:16px"></details><p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p><div class="kanban order-board maintenance-board" id="maintenanceBoard"></div>
+    <div class="title-row"><div><p class="eyebrow">GERENCIAMENTO DE PEDIDOS</p><h1>Manutenção</h1><p>Configuração de pedidos novos</p></div><div class="mt-settings-actions"><button type="button" class="secondary" id="maintenanceSettingsShortcut" hidden>Configurações da Manutenção</button><button type="button" class="secondary" data-operation-jump="maintenance-aftersales">Solicitar item</button></div></div>
+    <section id="maintenanceServicePilot" class="msp" hidden aria-label="Piloto de produtividade da manutenção"></section><details id="accessIntegrator" class="panel" hidden style="padding:16px;margin-bottom:16px"></details><p class="flow-status" id="maintenanceStatus" role="status" aria-live="polite"></p><div class="kanban order-board maintenance-board" id="maintenanceBoard"></div>
   </section>
 
   <section id="accounting" class="view order-area">
@@ -208,6 +208,7 @@
     <div class="settings-layout panel">
       <nav class="settings-tabs" aria-label="Configurações da conta"><button type="button" data-settings-tab="imports" hidden><span>⇧</span><div><b>Importação</b><small>Excel e CSV</small></div></button>
         <button type="button" data-settings-tab="account"><span>◎</span><div><b>Conta</b><small>Empresa e perfil</small></div></button>
+        <button type="button" data-settings-tab="maintenance-team" hidden><span>⚒</span><div><b>Manutenção</b><small>Técnicos e senha do setor</small></div></button>
         <button type="button" data-settings-tab="users"><span>♙</span><div><b>Usuários</b><small>Perfis e permissões</small></div></button>
         <button type="button" data-settings-tab="inventory-approvals" hidden><span>✓</span><div><b>Autorizações de estoque <em data-pending>0</em></b><small>Solicitações e código do ADM</small></div></button>
         <button type="button" data-settings-tab="activities"><span>◷</span><div><b>Atividades</b><small>Próximo follow-up</small></div></button>
@@ -232,6 +233,7 @@
           <p id="connectedUserEmail"></p><button type="button" class="secondary auth-logout">Sair da conta</button>
           <form id="changePasswordForm" class="user-form"><h3 class="wide">Alterar minha senha</h3><label>Senha atual<input name="currentPassword" type="password" required autocomplete="current-password"></label><label>Nova senha<input name="password" type="password" minlength="11" maxlength="72" required autocomplete="new-password"></label><button class="primary">Alterar senha</button><p class="wide" role="status"></p></form>
         </section>
+        <section class="settings-pane" data-settings-pane="maintenance-team" hidden><div id="maintenanceTeamManager" hidden></div></section>
         <section class="settings-pane" data-settings-pane="users">
 <div class="settings-section-head"><div><p class="eyebrow">CONTROLE DE ACESSO</p><h2>Gerenciar usuários</h2><p>Defina o perfil e os dados de acesso de cada pessoa.</p></div><button type="button" class="primary" id="addUser">Adicionar usuário</button></div>
 <p id="usersStatus" role="status"></p><div class="users-list" id="usersList"></div>
