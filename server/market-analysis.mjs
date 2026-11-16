@@ -17,14 +17,16 @@ export async function marketComplete(request,env,auth){requireRole(auth,'admin')
 export async function marketHistory(env,auth){requireRole(auth,'admin');const rows=await env.DB.prepare('SELECT filename,state,summary,created_at FROM market_import_batches ORDER BY created_at DESC LIMIT 30').all();return {batches:rows.results||[]};}
 
 // Match exact identities only: a shared acronym must never join different companies.
+const companyIdentity=value=>norm(value).replace(/(?:\s+(?:spe|ltda|epp|me|sa|s a|limitada))+$/g,'').trim();
 export function companyProfiles(entries,profiles,purchasingClientIds=new Set()){
- const index=new Map(),acronymCompanies=new Map(),localEntities=new Map();
+ const index=new Map(),acronymCompanies=new Map(),localEntities=new Map(),localIdentity=new Map();
+ for(const profile of profiles){const city=norm(profile.delivery?.city),uf=String(profile.delivery?.state||profile.state||'').toUpperCase();if(!city||!statePrefixes[uf])continue;for(const name of new Set([profile.legalName,profile.tradeName,profile.originName].map(companyIdentity).filter(Boolean))){const key=uf+'|'+city+'|'+name;if(!localIdentity.has(key))localIdentity.set(key,new Map());localIdentity.get(key).set(profile.id,profile);}}
  for(const row of entries){const acronym=norm(row.acronym),name=norm(row.company);if(acronym){if(!acronymCompanies.has(acronym))acronymCompanies.set(acronym,new Set());acronymCompanies.get(acronym).add(name);}if(norm(row.scope)==='local'){if(!localEntities.has(name))localEntities.set(name,new Set());localEntities.get(name).add(row.state+'|'+norm(row.municipality));}}
  for(const profile of profiles){for(const name of new Set([profile.legalName,profile.tradeName,profile.originName].map(norm).filter(Boolean))){if(!index.has(name))index.set(name,[]);index.get(name).push(profile);}}
  return entries.map(row=>{
   const find=(name,acronym=false)=>{if(acronym&&(acronymCompanies.get(norm(name))?.size||0)>1)return null;let candidates=index.get(norm(name))||[];if(norm(row.scope)==='local')candidates=candidates.filter(profile=>!profile.state||profile.state===row.state);if(norm(row.scope)==='local'&&(localEntities.get(norm(row.company))?.size||0)>1)candidates=candidates.filter(profile=>profile.state===row.state&&norm(profile.delivery?.city)===norm(row.municipality));if(candidates.length>1)candidates=candidates.filter(profile=>profile.state===row.state);return candidates.length===1?candidates[0]:null;};
-  const profile=find(row.company)||find(row.acronym,true);
-  return {...row,borealClient:profile?.hasBought==='yes'||profile?.borealCustomer==='yes'||purchasingClientIds.has(profile?.id),client:profile?{id:profile.id,name:profile.legalName,hasBought:profile.hasBought||'',equipment:profile.equipment||'',software:profile.software||'',lastSaleDate:profile.lastSaleDate||'',lastSaleDescription:profile.lastSaleDescription||''}:null};
+  const exact=find(row.company)||find(row.acronym,true),identity=companyIdentity(row.company),local=identity.length>=12?localIdentity.get(row.state+'|'+norm(row.municipality)+'|'+identity):null,profile=exact||(local?.size===1?[...local.values()][0]:null);
+  return {...row,...(!exact&&profile?{clientMatch:'nome e município'}:{}),borealClient:profile?.hasBought==='yes'||profile?.borealCustomer==='yes'||purchasingClientIds.has(profile?.id),client:profile?{id:profile.id,name:profile.legalName,hasBought:profile.hasBought||'',equipment:profile.equipment||'',software:profile.software||'',lastSaleDate:profile.lastSaleDate||'',lastSaleDescription:profile.lastSaleDescription||''}:null};
  });
 }
 // The sale description often contains only quantity/model; the separate equipment
