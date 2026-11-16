@@ -28,7 +28,9 @@ test('Two physical shipments keep pending billing visible, debit only each shipm
   assert.equal(s.order.workflow.shipping.documentType,s.order.workflow.billings.at(-1).status==='pending'?'pending':'invoice');
   await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt});
   const stale=s.order.revision-1;await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt,revision:stale},409);
-  await move({module:'stock',action:'stock_complete',receivedAt});
+  await move({module:'stock',action:'stock_complete',receivedAt,confirmedBy:'Cliente'},400);
+  await move({module:'stock',action:'stock_tracking',trackingCode:'TRACK-'+serials[0]});assert.equal(s.order.status,'dispatched');
+  await move({module:'stock',action:'stock_complete',receivedAt,confirmedBy:'Cliente'});assert.equal(s.order.workflow.deliveries.at(-1).tracking.code,'TRACK-'+serials[0]);assert.equal(s.order.workflow.deliveries.at(-1).confirmedBy,'Cliente');
  }
  await ship(['A1','A2'],'2026-10-02','2026-10-03');
  assert.equal((await (await worker.fetch(request('/api/coverage'),env)).json()).entries.reduce((n,e)=>n+e.quantity,0),2);

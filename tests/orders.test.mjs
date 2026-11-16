@@ -110,8 +110,9 @@ test('A generated order moves through Stock, Maintenance, Accounting and Dispatc
  const prepared=await move({...base,serialChecked:true});assert.equal((await prepared.json()).order.workflow.shipping.invoiceNumber,'NF-1234');
  await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-09-25',delivery:null},400);
  await move({module:'dispatch',action:'dispatch',approved:true,dispatchAt:'2026-09-25'});
- await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-24'},400);
- const completed=await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-28'}),{order}=await completed.json();
+ await move({module:'stock',action:'stock_tracking',trackingCode:'TRACK-001'});
+ await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-24',confirmedBy:'Maria'},400);
+ const completed=await move({module:'stock',action:'stock_complete',receivedAt:'2026-09-28',confirmedBy:'Maria'}),{order}=await completed.json();
  assert.equal(order.status,'completed');assert.equal(order.workflow.receivedAt,'2026-09-28');assert.equal(order.workflow.deliveries.length,1);
  assert.equal(order.workflow.maintenancePeriods[0].finishAt,order.workflow.maintenanceFinishedAt);
  assert.deepEqual(order.workflow.events.filter(e=>['maintenance_finish','accounting_save'].includes(e.action)).map(e=>e.status),['accounting','dispatch_pending']);

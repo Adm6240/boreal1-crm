@@ -22,6 +22,7 @@ const steps={
   dispatch_prepare:{module:'dispatch',from:null,to:'dispatch_preparing',label:'Expedição iniciou o preparo'},
   dispatch_save:{module:'dispatch',from:'dispatch_preparing',to:'dispatch_preparing',label:'Dados da expedição salvos'},
   dispatch:{module:'dispatch',from:'dispatch_preparing',to:'dispatched',label:'Enviado pela expedição'},
+  stock_tracking:{module:'stock',from:'dispatched',to:'dispatched',label:'Rastreamento registrado pelo Estoque'},
   stock_complete:{module:'stock',from:'dispatched',to:'completed',label:'Entrega confirmada no cliente'}
 };
 export const technicians=new Set(['Daniel','Felipe M.','Vitor','Fernando Teixeira']);
@@ -204,18 +205,22 @@ export async function advanceWorkflow(request,env,id,user,actor=null){
     if(workflow.stockReservation&&!sameReservedLines(workflow.stockReservation.lines,workflow.shipping.stockLines))throw new UserError('Os itens não correspondem à reserva deste pedido.',409);
     if(workflow.shipping.serialException){if(!['5975','5972'].includes(row.order_ref))throw new UserError('Esta liberação de teste é exclusiva dos pedidos 5972 e 5975.',403);serialPlan=await serialReconciliationPlan(env,workflow.shipping.stockLines);workflow.shipping.serialException.heldSerials=serialPlan.touched.filter(u=>u.action==='reconcile_pending').map(u=>({id:u.id,serial:u.serial,itemId:u.itemId}));}
     else serialPlan=await validateSerialDispatch(env,workflow.shipping.stockLines,workflow.shipping.serialStock,workflow.shipping.equipmentSerials);
-    workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
+    delete workflow.tracking;workflow.dispatchAt=date(body.dispatchAt,'data de despacho');if(workflow.dispatchAt<workflow.saleAt)throw new UserError('Despacho anterior à venda.');details={dispatchAt:workflow.dispatchAt};
+  }
+  if(body.action==='stock_tracking'){
+    const code=String(body.trackingCode||'').trim();if(!code||code.length>200||/[\x00-\x1f]/.test(code))throw new UserError('Informe o código de rastreamento (até 200 caracteres).');workflow.tracking={code,at:now,by:user};details={trackingCode:code};
   }
   if(body.action==='stock_complete'){
+    const confirmedBy=String(body.confirmedBy||'').trim();if(!confirmedBy||confirmedBy.length>180||/[\x00-\x1f]/.test(confirmedBy))throw new UserError('Informe quem confirmou a entrega da carga.');if(!workflow.tracking?.code)throw new UserError('Registre o código de rastreamento antes de confirmar a entrega.');
     const receivedAt=date(body.receivedAt,'data de recebimento');
     if(receivedAt<workflow.dispatchAt)throw new UserError('O recebimento não pode ser anterior ao despacho.');
     if(receivedAt>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))throw new UserError('A confirmação de recebimento não pode estar no futuro.');
     const quantities=workflow.batchItems||payload.items.map(item=>item.quantity);
-    workflow.deliveries=[...(workflow.deliveries||[]),{number:(workflow.deliveries||[]).length+1,quantities:[...quantities],dispatchAt:workflow.dispatchAt,receivedAt,shipping:workflow.shipping,at:now,by:user}];
+    workflow.deliveries=[...(workflow.deliveries||[]),{number:(workflow.deliveries||[]).length+1,quantities:[...quantities],dispatchAt:workflow.dispatchAt,receivedAt,confirmedBy,tracking:workflow.tracking,shipping:workflow.shipping,at:now,by:user}];
     workflow.receivedAt=workflow.receivedAt||receivedAt;
     statusOverride=remainingItems(payload,workflow).some(item=>item.quantity>0)?'partial_delivery':'completed';
     delete workflow.stockReservation;
-    details={receivedAt,deliveryNumber:workflow.deliveries.length,quantities};
+    details={receivedAt,confirmedBy,trackingCode:workflow.tracking.code,deliveryNumber:workflow.deliveries.length,quantities};
   }
   let status=statusOverride||(typeof step.to==='function'?step.to(body):(step.to||row.status));if(status==='maintenance'&&body.nextSector===undefined&&!shipmentItems(payload,workflow).some(item=>item.kind==='equipment'&&item.quantity>0)){status='accounting';workflow.flowVersion=2;}workflow.mutationKey=crypto.randomUUID();
   workflow.events=[...(workflow.events||[]),{action:body.action,label:body.action==='accounting_save'?(body.pendingBilling?'Liberado à Expedição · PENDENTE FATURAMENTO':'Faturamento concluído no Contábil'):status==='partial_delivery'?'Entrega parcial confirmada · saldo de mercadoria pendente':status==='accounting'&&step.module==='stock'?'Mercadoria disponível; enviado ao Contábil':step.label,status,at:now,by:user,...details}];
