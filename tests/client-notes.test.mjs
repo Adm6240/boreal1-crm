@@ -48,13 +48,13 @@ test('Changed previews, duplicated IDs and concurrent disappearance abort withou
  const batch=env.DB.batch;env.DB.batch=async statements=>{env.sqlite.prepare("UPDATE client_profiles SET revision=revision+1 WHERE json_extract(payload,'$.legalName')='Leveros'").run();return batch(statements);};await assert.rejects(()=>applyNotesImport(env,{...b,previewId:preview.previewId},auth),e=>e.status===409);
  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM client_notes').get().n,0);assert.equal(env.sqlite.prepare("SELECT COUNT(*) AS n FROM security_events WHERE action='client_notes_imported'").get().n,0);
 });
-test('Notes for pre-registered clients have 50-row pages and enforce the authenticated consultant wallet and admin-only import',async()=>{
+test('Notes for pre-registered clients have 50-row pages and allow shared consultant reading and enforce admin-only import',async()=>{
  const env=await seed();await apply(env,Array.from({length:51},(_,i)=>note(i+1,{dealTitle:'Cebi',pinned:false})));
  const id=env.sqlite.prepare("SELECT id FROM client_profiles WHERE json_extract(payload,'$.legalName')='Cebi'").get().id,url=`/api/clients/${id}/notes`;
  let response=await worker.fetch(request(url),env),page=await response.json();assert.equal(response.status,200);assert.equal(page.notes.length,50);assert.equal(page.hasMore,true);page=await (await worker.fetch(request(url+'?offset=50'),env)).json();assert.equal(page.notes.length,1);assert.equal(page.hasMore,false);
  const uid='88888888-8888-4888-8888-888888888888';env.sqlite.prepare("INSERT INTO app_users (id,email,name,role,consultant_name,password_hash,must_change_password,active,created_by,created_at,updated_at) VALUES (?,?,'Outro','commercial','Outro','fixture-hash',0,1,'fixture','2026-10-26','2026-10-26')").run(uid,'other@example.test');env.sqlite.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update('notes-commercial').digest('hex'),uid,Date.now()+60000);
  const call=(path,options={})=>new Request('https://boreal.test'+path,{...options,headers:{cookie:'__Host-boreal-session=notes-commercial',...options.headers}});
- assert.equal((await worker.fetch(call(url),env)).status,403);assert.equal((await worker.fetch(call('/api/imports/notes/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body([note(99)]))}),env)).status,403);
+ assert.equal((await worker.fetch(call(url),env)).status,200);assert.equal((await worker.fetch(call('/api/imports/notes/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body([note(99)]))}),env)).status,403);
  env.sqlite.prepare("UPDATE app_users SET consultant_name='Danielle' WHERE id=?").run(uid);assert.equal((await worker.fetch(call(url),env)).status,200);env.sqlite.prepare("UPDATE app_users SET role='stock' WHERE id=?").run(uid);assert.equal((await worker.fetch(call(url),env)).status,403);assert.equal((await worker.fetch(new Request('https://boreal.test'+url),env)).status,401);
 });
 test('Deleting a client removes only its own imported notes through the schema relationship',async()=>{

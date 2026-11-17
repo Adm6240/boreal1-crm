@@ -1,19 +1,21 @@
 import {UserError,limitedBody} from './email.mjs';
 import {listConsultants} from './users.mjs';
+import {sameConsultant} from './consultant-identity.mjs';
 const norm=v=>String(v||'').normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 const elevated=actor=>['admin','coordinator'].includes(actor.role);
 const valid=r=>r&&Number.isSafeInteger(r.id)&&typeof r.subject==='string'&&typeof r.client==='string'&&!r.importRecordId&&!r.deletedAt;
-export async function sharedActivities(env,actor){
+export async function sharedActivities(env,actor,{assignedOnly=false}={}){
+ // Reading covers all consultants; portfolio write checks request assignedOnly.
  if(!['admin','coordinator','commercial'].includes(actor.role))return [];
  const sources=(await env.DB.prepare('SELECT user_id,payload FROM user_activities WHERE user_id<>?').bind(actor.id||actor.authId||'').all()).results||[],records=[];
  const profiles=(await env.DB.prepare('SELECT id,payload FROM client_profiles').all()).results.map(r=>({id:r.id,...JSON.parse(r.payload)}));
  for(const source of sources){let rows;try{rows=JSON.parse(source.payload);}catch{continue;}for(const raw of rows){
-  if(!valid(raw)||!elevated(actor)&&norm(raw.owner)!==norm(actor.consultantName))continue;
+  if(!valid(raw)||assignedOnly&&!elevated(actor)&&!sameConsultant(raw.owner,actor.consultantName))continue;
   const matches=profiles.filter(p=>norm(p.legalName)===norm(raw.client)&&(!raw.state||norm(p.state)===norm(raw.state))),profile=profiles.find(p=>p.id===raw.clientProfileId&&norm(p.legalName)===norm(raw.client))||(matches.length===1?matches[0]:null);
   if(raw.clientProfileId&&!profile)continue;
   const key=`shared:${source.user_id}:${raw.id}`,hash=await digest(key);
-  records.push({...raw,id:-parseInt(hash.slice(0,12),16)-1,importRecordId:key,revision:await digest(JSON.stringify(raw)),clientProfileId:profile?.id||null,state:profile?.state||raw.state||'',segment:profile?.segment||raw.segment||'Não informado'});
+  records.push({...raw,readOnly:!elevated(actor)&&!sameConsultant(raw.owner,actor.consultantName),id:-parseInt(hash.slice(0,12),16)-1,importRecordId:key,revision:await digest(JSON.stringify(raw)),clientProfileId:profile?.id||null,state:profile?.state||raw.state||'',segment:profile?.segment||raw.segment||'Não informado'});
  }}return records;
 }
 export async function updateSharedActivity(request,env,actor,sourceId,recordId){

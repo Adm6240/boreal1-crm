@@ -135,7 +135,7 @@ async function api(request,env,url,ctx){
     const profileId=url.pathname.match(/^\/api\/clients\/([a-f0-9-]{36})(?:\/classification)?$/)?.[1];
     if(profileId)await requireClient(env,auth,profileId);
     if(url.searchParams.has('client')&&['/api/client-history','/api/client-history/address','/api/client-history/import','/api/client-orders','/api/project-stages'].includes(url.pathname)){
-      const client=await lookupClient(env,context(url));if(client)await requireClient(env,auth,client.id);
+      const client=await lookupClient(env,context(url));if(client&&!(request.method==='GET'&&['/api/client-history','/api/project-stages'].includes(url.pathname)))await requireClient(env,auth,client.id);
     }
     const privateId=url.pathname.match(/^\/api\/client-history\/(messages|files|original)\/([a-f0-9-]{36})$/);
     if(privateId){const row=privateId[1]==='files'?await env.DB.prepare('SELECT e.client_id FROM history_attachments a JOIN history_emails e ON e.id=a.email_id WHERE a.id=?').bind(privateId[2]).first():await env.DB.prepare('SELECT client_id FROM history_emails WHERE id=?').bind(privateId[2]).first();if(!row)throw new UserError('Documento não encontrado.',404);await requireClient(env,auth,row.client_id);}

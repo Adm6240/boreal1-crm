@@ -13,7 +13,8 @@ function consultant(env){
 }
 test('Wallet checks deny unrelated messages and files; an admin grant permits them',async()=>{
  const env=environment(),call=consultant(env);const imported=await worker.fetch(upload(eml(),'fixture.eml','Outro cliente'),env);assert.equal(imported.status,201);const id=(await imported.json()).id;
- for(const path of ['/api/client-history/messages/'+id,'/api/client-history/original/'+id,'/api/client-history?client=Outro%20cliente&state=MG'])assert.equal((await worker.fetch(call(path),env)).status,403);
+ for(const path of ['/api/client-history/messages/'+id,'/api/client-history/original/'+id])assert.equal((await worker.fetch(call(path),env)).status,403);
+ assert.equal((await worker.fetch(call('/api/client-history?client=Outro%20cliente&state=MG'),env)).status,200);
  const client=env.sqlite.prepare('SELECT client_id FROM history_emails WHERE id=?').get(id);
  assert.equal((await worker.fetch(call('/api/clients/'+client.client_id+'/access',{userId,grant:true}),env)).status,403);
  const grant=await worker.fetch(request('/api/clients/'+client.client_id+'/access',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId,grant:true})}),env);assert.equal(grant.status,200);

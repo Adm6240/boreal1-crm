@@ -1,7 +1,7 @@
 import {contactIndex,primaryContact} from './contact-records.mjs';
 import '../public/assets/activity-identity.js';
 import {UserError,limitedBody,clientKey} from './email.mjs';
-import {allowedClients,requireClient} from './security.mjs';
+import {requireClient} from './security.mjs';
 import {listConsultants} from './users.mjs';
 
 const states=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
@@ -45,7 +45,7 @@ function origin(body,profile){
   if(!states.has(state))throw new UserError('UF original inválida.');return {name,state};
 }
 export function profileData(row){const payload=JSON.parse(row.payload);if(!payload.icmsStatus)payload.icmsStatus=payload.isCnpjExempt==='yes'?'exempt':'taxpayer';delete payload.isCnpjExempt;return {id:row.id,revision:row.revision,origin:row.origin_name?{name:row.origin_name,state:row.origin_state}:null,createdAt:row.created_at,updatedAt:row.updated_at,...payload};}
-export async function listProfiles(env,actor){const allowed=actor?await allowedClients(env,actor):null;const rows=await env.DB.prepare('SELECT * FROM client_profiles ORDER BY created_at DESC, id DESC').all();const contacts=contactIndex((await env.DB.prepare("SELECT client_id,source_key,payload FROM import_records WHERE kind='Contatos' ORDER BY id").all()).results||[]);return (rows.results||[]).filter(row=>!allowed||allowed.has(row.id)).map(row=>{const p=profileData(row);p.importContacts=contacts.get(p.id)||[];p.commercial=primaryContact(p.commercial,p.importContacts);return p;}).filter(profile=>!globalThis.BorealActivityIdentity.group(profile.legalName));}
+export async function listProfiles(env,actor){const rows=await env.DB.prepare('SELECT * FROM client_profiles ORDER BY created_at DESC, id DESC').all();const contacts=contactIndex((await env.DB.prepare("SELECT client_id,source_key,payload FROM import_records WHERE kind='Contatos' ORDER BY id").all()).results||[]);return (rows.results||[]).map(row=>{const p=profileData(row);p.importContacts=contacts.get(p.id)||[];p.commercial=primaryContact(p.commercial,p.importContacts);return p;}).filter(profile=>!globalThis.BorealActivityIdentity.group(profile.legalName));}
 export async function saveProfile(request,env,id,ensureClient,user,actor){
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new UserError('Formato do cadastro inválido.',415);
   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(request,64*1024)));}catch(error){if(error instanceof UserError)throw error;throw new UserError('Os dados do cadastro são inválidos.');}

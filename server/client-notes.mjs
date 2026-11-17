@@ -1,6 +1,5 @@
 import {UserError,digest,limitedBody} from './email.mjs';
 import {crmEpoch,checkCrmEpoch} from './crm-reset.mjs';
-import {requireClient} from './security.mjs';
 import '../public/assets/activity-identity.js';
 
 const text=value=>String(value??'').trim();
@@ -88,7 +87,7 @@ export async function applyNotesImport(env,body,auth){
 
 export async function clientNotesApi(request,env,auth,clientId){
  if(!['admin','coordinator','commercial'].includes(auth.role))throw new UserError('Seu perfil não tem acesso às notas dos clientes.',403);
- await requireClient(env,auth,clientId);
+
  if(!await env.DB.prepare('SELECT id FROM client_profiles WHERE id=?').bind(clientId).first())throw new UserError('Cliente não encontrado.',404);
  if(request.method!=='GET')throw new UserError('Método não permitido.',405);
  const offset=Number(new URL(request.url).searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0||offset>100000)throw new UserError('Página inválida.');
