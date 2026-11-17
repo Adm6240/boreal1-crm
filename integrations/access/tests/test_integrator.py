@@ -53,7 +53,7 @@ class Tests(unittest.TestCase):
    def send(b):calls.append(b);return {'ok':True}
    data={'rows':[{'id':'1:budget','number':'1','technician':'T','status':'S','serviceType':'budget','completedAt':'2026-11-03T13:00:00.000Z'}],'capturedAt':'2026-11-14T12:00:00.000Z'}
    local.upload(data,path,send)
-   self.assertEqual(calls[0]['contract'],'maintenance-services-v3')
+   self.assertEqual(calls[0]['contract'],'maintenance-services-v4')
    self.assertEqual(calls[0]['month'],'all')
    self.assertEqual(calls[0]['sourceMode'],'local-test')
    count=len(calls);data['capturedAt']='2026-11-14T12:01:00.000Z'

@@ -1,0 +1,25 @@
+const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const repair=new Set(['garantia','locacao','retorno','orcamento','sla copasa','sla cemig','sla']);
+function plusMonths(value,n){const d=new Date(value+'T12:00:00Z'),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const end=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,end));return d.toISOString().slice(0,10);}
+const inRange=(d,from,to)=>!!d&&d>=from&&d<=to;
+const stats=values=>{if(!values.length)return {count:0,average:null,median:null};const a=values.slice().sort((x,y)=>x-y),m=Math.floor(a.length/2);return {count:a.length,average:a.reduce((s,x)=>s+x,0)/a.length,median:a.length%2?a[m]:(a[m-1]+a[m])/2};};
+export function productionAnalytics(receipts,{from,to,asOf,category=''}){
+ const all=receipts.filter(r=>!category||r.category===category),incoming=all.filter(r=>inRange(r.entryDate,from,to)),categories=new Map(),models=new Map(),defects=new Map();
+ const duration={releaseDate:[],dispatchDate:[],deliveryDate:[]},invalidDuration={releaseDate:0,dispatchDate:0,deliveryDate:0};
+ let materials=0,materialLines=0,unknownParts=0,misuse=0,unmapped=0;
+ for(const r of incoming){const c=r.category||'Não informado';categories.set(c,(categories.get(c)||0)+1);const model=r.equipment||'Modelo não identificado';if(!r.equipment)unmapped++;const key=c+'\u0000'+model;const group=models.get(key)||{category:c,model,count:0,partsValueCents:0};group.count++;group.partsValueCents+=r.partsValueCents||0;models.set(key,group);
+  const defect=(r.defect||'Não informado').trim().replace(/\s+/g,' ');const dk=c+'\u0000'+norm(defect);const dg=defects.get(dk)||{category:c,defect,count:0};dg.count++;defects.set(dk,dg);
+  materials+=r.partsValueCents||0;materialLines+=r.partsLines||0;unknownParts+=r.unclassifiedParts||0;if(r.misuse)misuse++;
+  for(const field of Object.keys(duration)){const end=r[field];if(!end)continue;const d=(Date.parse(end)-Date.parse(r.entryDate))/86400000;if(d>=0&&end<=asOf&&r.entryDate<=asOf)duration[field].push(d);else invalidDuration[field]++;}
+ }
+ const quotes=all.filter(r=>norm(r.category)==='orcamento'&&inRange(r.budgetDate,from,to));
+ const refused=r=>norm(r.status)==='nao autorizado'||norm(r.status)==='trade-in';
+ const closedQuote=quotes.filter(r=>!refused(r)&&r.closureDate&&r.closureDate>=r.budgetDate&&r.closureDate<=asOf);
+ const closedRepairs=all.filter(r=>repair.has(norm(r.category))&&!refused(r)&&inRange(r.closureDate,from,to)&&r.closureDate<=asOf);
+ const eligible=closedRepairs.filter(r=>r.serialUsable&&r.serial&&r.entryDate&&r.entryDate<=r.closureDate&&plusMonths(r.closureDate,3)<=asOf);
+ const returned=eligible.filter(r=>r.nextEntryDate&&r.nextEntryDate>r.closureDate&&r.nextEntryDate<plusMonths(r.closureDate,3));
+ const returnModels=new Map();for(const r of eligible){const key=r.equipment||'Modelo não identificado';const g=returnModels.get(key)||{model:key,eligible:0,returned:0};g.eligible++;if(r.nextEntryDate&&r.nextEntryDate>r.closureDate&&r.nextEntryDate<plusMonths(r.closureDate,3))g.returned++;returnModels.set(key,g);}
+ const postWarrantyModels=new Map();let unknownWarranty=0;for(const r of incoming.filter(r=>norm(r.category)==='orcamento')){if(!r.soldDate||!r.warrantyMonths){unknownWarranty++;continue;}if(r.soldDate<=r.entryDate&&r.entryDate>plusMonths(r.soldDate,r.warrantyMonths)){const key=r.equipment||'Modelo não identificado';postWarrantyModels.set(key,(postWarrantyModels.get(key)||0)+1);}}
+ const serials=new Set(incoming.map(r=>r.serial?.trim().toUpperCase()).filter(Boolean));
+ return {returnModels:[...returnModels.values()].sort((a,b)=>b.returned-a.returned||b.eligible-a.eligible).slice(0,10),postWarrantyModels:[...postWarrantyModels].map(([model,count])=>({model,count})).sort((a,b)=>b.count-a.count).slice(0,10),unknownWarranty,from,to,asOf,category,incoming:incoming.length,uniqueSerials:serials.size,modelsMissing:unmapped,categories:[...categories].map(([category,count])=>({category,count})).sort((a,b)=>b.count-a.count),models:[...models.values()].sort((a,b)=>b.count-a.count),defects:[...defects.values()].sort((a,b)=>b.count-a.count).slice(0,200),time:Object.fromEntries(Object.entries(duration).map(([field,a])=>[field,{...stats(a),invalid:invalidDuration[field]}])),parts:{valueCents:materials,lines:materialLines,unclassified:unknownParts,misuseOS:misuse},factory:{count:incoming.filter(r=>norm(r.category)==='fabrica').length,denominator:incoming.length},conversion:{quoted:quotes.length,closed:closedQuote.length,refused:quotes.filter(refused).length,open:quotes.length-closedQuote.length-quotes.filter(refused).length},returns:{eligible:eligible.length,returned:returned.length,immature:closedRepairs.filter(r=>plusMonths(r.closureDate,3)>asOf).length,declared:incoming.filter(r=>norm(r.category)==='retorno').length},records:incoming.slice(0,200).map(r=>({number:r.number,serial:r.serial,model:r.equipment,category:r.category,entry:r.entryDate,closure:r.closureDate,release:r.releaseDate,dispatch:r.dispatchDate,partsValueCents:r.partsValueCents}))};
+}

@@ -6,7 +6,7 @@ import argparse, datetime as dt, hashlib, json, logging, os, pathlib, shutil
 import subprocess, sys, tempfile, time, urllib.request, uuid, contextlib
 BASE = pathlib.Path(__file__).resolve().parent
 MAX_ROWS = 1_000_000
-FIELDS = {'id','number','technician','status','openedAt','startedAt','completedAt','equipment','serial','serviceType','quantity'}
+FIELDS = {'id','number','technician','status','openedAt','startedAt','completedAt','equipment','serial','serviceType','quantity','amountCents','category','entryDate','budgetDate','closureDate','releaseDate','dispatchDate','deliveryDate','defect','soldDate','warrantyMonths','partsValueCents','partsLines','unclassifiedParts','misuse','serialUsable','nextEntryDate'}
 def utc(value):
     d = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
     if d.tzinfo is None: raise ValueError('Data da cópia precisa conter fuso horário.')
