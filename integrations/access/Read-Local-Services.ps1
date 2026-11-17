@@ -73,7 +73,7 @@ try {
    if($amount -isnot [DBNull]){
     if($amount -isnot [decimal] -and $amount -isnot [double] -and $amount -isnot [int] -and $amount -isnot [long]){throw 'Valor monetario precisa ser numerico.'}
     $rounded=[decimal]::Round(([decimal]$amount)*100,0,[MidpointRounding]::AwayFromZero)
-    if([decimal]::Abs($rounded) -gt 1000000000){throw 'Valor monetario acima do limite por OS. Confira o Access.'}
+    if([Math]::Abs([decimal]$rounded) -gt 1000000000){throw 'Valor monetario acima do limite por OS. Confira o Access.'}
     $cents=[long]$rounded
    }
    $rows.Add(@{id=$id+':'+$spec[0];number=$id;serviceType=$spec[0];technician=([string]$reader[$spec[1]]).Trim();completedAt=$at;status=$status;quantity=1;amountCents=$cents;category=$category;entryDate=$entry;serial=$serial})
@@ -83,6 +83,9 @@ try {
  if((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne $before){throw 'Copia de trabalho alterada durante a leitura. Envio cancelado.'}
  [Console]::Error.WriteLine('Leitura concluida. Preparando dados para envio...')
  @{equipment=$equipment;models=$models;prices=$prices;rows=@($rows.ToArray());sourceOS=$osCount;excludedMissingAuthor=$excluded;capturedAt=[datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')}|ConvertTo-Json -Depth 6 -Compress
+} catch {
+ [Console]::Error.WriteLine(('Falha no leitor, linha '+$_.InvocationInfo.ScriptLineNumber+': '+$_.Exception.Message))
+ throw
 } finally {
  if($reader){$reader.Dispose()};if($cmd){$cmd.Dispose()};if($conn){$conn.Dispose()}
  if($td){[Runtime.InteropServices.Marshal]::FinalReleaseComObject($td)|Out-Null}

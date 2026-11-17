@@ -47,6 +47,18 @@ class Tests(unittest.TestCase):
     with self.assertRaises((OSError,BlockingIOError)):
      with m.lock(p):pass
 
+ def test_failed_reader_displays_captured_powershell_error(self):
+  from io import StringIO
+  from contextlib import redirect_stdout
+  from types import SimpleNamespace
+  output=StringIO()
+  with redirect_stdout(output):local.report_reader_failure(SimpleNamespace(stdout='Falha na invocacao: System.Decimal nao possui Abs.'))
+  self.assertIn('System.Decimal nao possui Abs',output.getvalue())
+  self.assertIn('painel anterior preservado',output.getvalue())
+  output=StringIO()
+  with redirect_stdout(output):local.report_reader_failure(SimpleNamespace(stdout=''))
+  self.assertIn('PowerShell acima',output.getvalue())
+
  def test_local_upload_contract_and_unchanged_capture(self):
   with tempfile.TemporaryDirectory() as d:
    path=pathlib.Path(d)/'local.json';calls=[]

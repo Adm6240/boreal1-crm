@@ -17,6 +17,11 @@ def upload(data,state,send):
         if b['action']=='rows':print('Lote de',len(b['rows']),'servicos recebido.',flush=True)
         return result
     return sync(rows,captured,state,service_send)
+def report_reader_failure(result):
+    print('Falha de leitura; painel anterior preservado. Detalhes do leitor:',flush=True)
+    detail=(result.stdout or '').strip()
+    if detail: print(detail[-3500:],flush=True)
+    else: print('Consulte a mensagem do PowerShell acima.',flush=True)
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--once',action='store_true');parser.add_argument('--dry-run',action='store_true');a=parser.parse_args()
     if sys.platform!='win32':raise SystemExit('Este teste precisa ser executado no Windows do usuario.')
@@ -25,7 +30,7 @@ def main():
     exe=pathlib.Path(os.environ.get('WINDIR',r'C:\Windows'))/'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
     if not exe.exists():raise SystemExit('PowerShell de 32 bits nao encontrado.')
     send=None if a.dry_run else transport({'endpoint':endpoint})
-    print('TESTE LOCAL - Historico de entradas, categorias, servicos e valores. Origem:',SOURCE,flush=True)
+    print('TESTE LOCAL V5.1 - Historico de entradas, categorias, servicos e valores. Origem:',SOURCE,flush=True)
     print('Salve e feche o Access apos cada alteracao. Ctrl+C para parar.',flush=True)
     last_signature=None
     with lock(STATE/'local-test.lock'):
@@ -35,8 +40,7 @@ def main():
                 if signature!=last_signature or a.once or a.dry_run:
                     result=subprocess.run([str(exe),'-NoProfile','-NonInteractive','-File',str(BASE/'Read-Local-Services.ps1')],input=json.dumps({'source':str(SOURCE)}),encoding='utf-8',stdout=subprocess.PIPE,timeout=600)
                     if result.returncode:
-                        print('Falha de leitura; painel anterior preservado. Salve/feche o Access. Diagnostico:',flush=True)
-                        print('Consulte a mensagem do PowerShell acima.',flush=True)
+                        report_reader_failure(result)
                         if a.once or a.dry_run:raise SystemExit(1)
                     else:
                         print('Cruzando modelos, pecas e historico por serial...',flush=True)
