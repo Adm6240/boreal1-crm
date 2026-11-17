@@ -4,7 +4,7 @@ function plusMonths(value,n){const d=new Date(value+'T12:00:00Z'),day=d.getUTCDa
 const inRange=(d,from,to)=>!!d&&d>=from&&d<=to;
 const stats=values=>{if(!values.length)return {count:0,average:null,median:null};const a=values.slice().sort((x,y)=>x-y),m=Math.floor(a.length/2);return {count:a.length,average:a.reduce((s,x)=>s+x,0)/a.length,median:a.length%2?a[m]:(a[m-1]+a[m])/2};};
 export function productionAnalytics(receipts,{from,to,asOf,category=''}){
- const all=receipts.filter(r=>!category||r.category===category),incoming=all.filter(r=>inRange(r.entryDate,from,to)),categories=new Map(),models=new Map(),defects=new Map();
+ const all=receipts.filter(r=>Array.isArray(category)?category.includes(r.category):!category||r.category===category),incoming=all.filter(r=>inRange(r.entryDate,from,to)),categories=new Map(),models=new Map(),defects=new Map();
  const duration={releaseDate:[],dispatchDate:[],deliveryDate:[]},invalidDuration={releaseDate:0,dispatchDate:0,deliveryDate:0};
  let materials=0,materialLines=0,unknownParts=0,misuse=0,unmapped=0;
  for(const r of incoming){const c=r.category||'Não informado';categories.set(c,(categories.get(c)||0)+1);const model=r.equipment||'Modelo não identificado';if(!r.equipment)unmapped++;const key=c+'\u0000'+model;const group=models.get(key)||{category:c,model,count:0,partsValueCents:0};group.count++;group.partsValueCents+=r.partsValueCents||0;models.set(key,group);
