@@ -1,5 +1,6 @@
 import {UserError,limitedBody} from './email.mjs';
 import {allReservationsGuard} from './inventory-reservations.mjs';
+import {entryIdentificationPlan,entrySerialInfo,entryUnitLink} from './inventory-entry-serials.mjs';
 const norm=v=>String(v||'').normalize('NFKC').replace(/\s+/g,'').toUpperCase();
 const text=(v,max=200)=>{if(typeof v!=='string'||v.length>max)throw new UserError('Confira os campos da correção.');return v.trim();};
 export async function movementEdit(request,env,id,actor,{deleting=false}={}){
@@ -12,13 +13,17 @@ export async function movementEdit(request,env,id,actor,{deleting=false}={}){
  if(request.method==='GET'){
   const units=tracked?(await env.DB.prepare("SELECT id,serial,status,receipt_id,order_id,parent_id FROM inventory_serial_units WHERE item_id=? AND ((receipt_id=? AND status='available') OR (order_id=? AND status='dispatched') OR (status='available' AND parent_id IS NULL)) ORDER BY serial LIMIT 2000").bind(row.item_id,receipt?.id||'',row.order_id||'').all()).results:[];
   const history=(await env.DB.prepare('SELECT c.*,COALESCE(u.name,c.author_id) author,COALESCE(a.name,e.created_by) approver FROM inventory_movement_corrections c LEFT JOIN app_users u ON u.id=c.author_id LEFT JOIN inventory_edit_codes e ON e.id=c.approval_id LEFT JOIN app_users a ON a.id=e.created_by WHERE c.movement_id=? ORDER BY c.created_at DESC').bind(id).all()).results;
-  return {movement:row,context,tracked:!!tracked,units,history};
+  const serialEntry=row.kind==='entry'?await entrySerialInfo(env,row):null;
+  const entryUnits=serialEntry?(await env.DB.prepare(`SELECT id,serial,status,receipt_id,order_id,parent_id FROM inventory_serial_units u WHERE u.item_id=? AND u.status<>'voided' AND ${entryUnitLink} ORDER BY serial LIMIT 2000`).bind(row.item_id,row.id,row.id).all()).results:[];
+  return {movement:row,context,tracked:!!tracked,units,history,serialEntry:serialEntry?{kind:serialEntry.kind,identified:serialEntry.identified,missing:serialEntry.missing,units:entryUnits}:null};
  }
  const b=JSON.parse(new TextDecoder().decode(await limitedBody(request,65536)));
  if(typeof b.id!=='string'||!/^[a-f0-9-]{36}$/i.test(b.id)||!Number.isSafeInteger(b.quantity)||b.quantity<0||b.quantity>1000000||b.confirmed!==true)throw new UserError('Confira a quantidade e confirme a correção física.');
  if(!deleting&&b.quantity===0)throw new UserError('Para retirar toda a entrada, use Excluir entrada. Informe uma quantidade maior que zero para corrigir.');
  const reason=text(b.reason,1000);if(!reason)throw new UserError('Informe o motivo da correção.');
  const after={quantity:b.quantity,date:text(b.date,10),note:text(b.note,3000),context:{...context}};
+ if(b.serialMode!==undefined&&!['quantity','identify'].includes(b.serialMode))throw new UserError('Confira a opção de seriais.');
+ if(Array.isArray(b.serials)&&b.serials.length)Object.assign(after,{serials:b.serials,serialMode:b.serialMode||'quantity'});
  if(deleting){if(b.quantity!==0)throw new UserError('A exclusão deve estornar toda a quantidade desta entrada.');Object.assign(after.context,{deleted:true,deletedQuantity:row.delta,deletedAt:new Date().toISOString(),deletionReason:reason,deletionRequestId:b.authorizationRequestId||null});}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(after.date)||!Number.isFinite(Date.parse(after.date+'T12:00:00Z'))||new Date(after.date+'T12:00:00Z').toISOString().slice(0,10)!==after.date)throw new UserError('Informe uma data válida.');
  for(const field of ['reference','client','model','number','project','contact','consultant'])if(b.context?.[field]!==undefined)after.context[field]=text(b.context[field]);
@@ -28,7 +33,10 @@ export async function movementEdit(request,env,id,actor,{deleting=false}={}){
  const delta=(row.kind==='entry'?1:-1)*b.quantity,difference=delta-row.delta,now=new Date().toISOString(),statements=[],serialStatements=[];
  const serials=Array.isArray(b.serials)?b.serials:[];
  if(serials.length>1000||serials.some(s=>typeof s!=='string'||!norm(s)||s.length>120)||new Set(serials.map(norm)).size!==serials.length)throw new UserError('Confira os seriais, sem repetições.');
- if(tracked&&difference){
+ if(b.serialMode==='identify'&&serials.length){
+  if(deleting||row.kind!=='entry'||difference)throw new UserError('Para complementar os seriais, mantenha a quantidade original da entrada.');
+  const plan=await entryIdentificationPlan(env,row,serials,{operationId:b.id,actor:actor.id,now,date:after.date,reference:after.context.reference||''});serialStatements.push(...plan.statements);
+ }else if(tracked&&difference){
   if(serials.length!==Math.abs(difference)||serials.length>1000)throw new UserError('Informe exatamente um serial para cada unidade acrescentada ou retirada (até 1.000 por correção).');
   for(const serial of serials){
    let unit=await env.DB.prepare("SELECT * FROM inventory_serial_units WHERE item_id=? AND serial_key=? ORDER BY CASE WHEN status <> 'voided' THEN 0 WHEN receipt_id=? THEN 1 ELSE 2 END LIMIT 1").bind(row.item_id,norm(serial),receipt?.id||'').first();
@@ -38,7 +46,7 @@ export async function movementEdit(request,env,id,actor,{deleting=false}={}){
     else{const unitId=crypto.randomUUID();serialStatements.push(env.DB.prepare("INSERT INTO inventory_serial_units (id,item_id,kind,serial,serial_key,status,receipt_id,payload,created_at) VALUES (?,?,?,?,?,'available',?,'{}',?)").bind(unitId,row.item_id,tracked.kind,serial.trim(),norm(serial),receipt.id,now));unit={id:unitId};}
    }else{
     const expected=difference<0?'available':'dispatched';
-    if(!unit||unit.status!==expected||row.kind==='entry'&&unit.receipt_id!==receipt?.id||row.kind==='dispatch'&&difference>0&&unit.order_id!==row.order_id)throw new UserError('O serial não está disponível para esta correção: '+serial,409);
+    if(!unit||unit.status!==expected||row.kind==='entry'&&!(unit.receipt_id===receipt?.id||JSON.parse(unit.payload||'{}').lateIdentification?.sourceMovementId===row.id)||row.kind==='dispatch'&&difference>0&&unit.order_id!==row.order_id)throw new UserError('O serial não está disponível para esta correção: '+serial,409);
     if(difference<0&&await env.DB.prepare("SELECT o.id FROM client_orders o,json_each(o.workflow,'$.shipping.serialStock.unitIds') j WHERE j.value=? AND o.id<>? AND o.status NOT IN ('completed','cancelled','dispatched') LIMIT 1").bind(unit.id,row.order_id||'').first())throw new UserError('O serial está separado para outro pedido.',409);
     if(difference<0&&unit.parent_id)throw new UserError('O serial está vinculado a outro componente do kit. Confira e corrija primeiro a composição física.',409);
     const status=row.kind==='entry'?'voided':difference>0?'available':'dispatched';

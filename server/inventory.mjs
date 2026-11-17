@@ -97,9 +97,11 @@ export async function inventoryApi(request,env,url,auth,user){
  if(itemMatch&&request.method==='PATCH'){
   role(auth,'stock');const id=key(decodeURIComponent(itemMatch[1])),b=await body(request),sku=txt(b.sku,'código do item',80).toUpperCase(),name=txt(b.name,'nome do item'),manufacturer=txt(b.manufacturer??'','fabricante',100,false),minimum=qty(b.minimum,0);
   const current=await env.DB.prepare('SELECT * FROM inventory_items WHERE id=?').bind(id).first();if(!current)throw new UserError('Item não encontrado.',404);
-  const original=b.original;if(!original||['sku','name','manufacturer','minimum'].some(field=>original[field]!==current[field]))throw new UserError('Este cadastro foi alterado. Atualize a página e tente novamente.',409);
+  const kind=b.kind??current.kind;if(!['equipment','accessory'].includes(kind))throw new UserError('Selecione Equipamento ou Acessório.');
+  if(kind!==current.kind&&await env.DB.prepare("SELECT id FROM inventory_serial_units WHERE item_id=? AND status<>'voided' AND CASE WHEN kind='equipment' THEN 'equipment' ELSE 'accessory' END<>? LIMIT 1").bind(id,kind).first())throw new UserError('O item possui seriais incompatíveis com o novo tipo. Confira a classificação dos seriais antes de alterar.',409);
+  const original=b.original;if(!original||['sku','name','manufacturer','minimum',...(b.kind!==undefined?['kind']:[])].some(field=>original[field]!==current[field]))throw new UserError('Este cadastro foi alterado. Atualize a página e tente novamente.',409);
   if(await env.DB.prepare('SELECT id FROM inventory_items WHERE upper(sku)=? AND location=? AND id<>?').bind(sku,current.location,id).first())throw new UserError('Já existe outro item com este código / SKU.',409);
-  const result=await env.DB.prepare('UPDATE inventory_items SET sku=?,name=?,manufacturer=?,minimum=? WHERE id=? AND sku=? AND name=? AND manufacturer=? AND minimum=? RETURNING id').bind(sku,name,manufacturer,minimum,id,current.sku,current.name,current.manufacturer,current.minimum).first();
+  const result=await env.DB.prepare("UPDATE inventory_items SET sku=?,name=?,manufacturer=?,minimum=?,kind=? WHERE id=? AND sku=? AND name=? AND manufacturer=? AND minimum=? AND kind=? AND (?=kind OR NOT EXISTS(SELECT 1 FROM inventory_serial_units WHERE item_id=? AND status<>'voided' AND CASE WHEN kind='equipment' THEN 'equipment' ELSE 'accessory' END<>?)) RETURNING id").bind(sku,name,manufacturer,minimum,kind,id,current.sku,current.name,current.manufacturer,current.minimum,current.kind,kind,id,kind).first();
   if(!result)throw new UserError('Este cadastro foi alterado. Atualize a página e tente novamente.',409);return {updated:true};
  }
  if(request.method==='POST'&&path==='/api/inventory/items'){

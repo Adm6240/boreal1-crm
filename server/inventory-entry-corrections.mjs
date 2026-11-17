@@ -6,10 +6,11 @@ async function receipt(env,id){
  const first=await env.DB.prepare('SELECT * FROM inventory_movements WHERE id=?').bind(id).first();
  if(!first)throw new UserError('Entrada não encontrada.',404);
  if(first.kind!=='entry'||first.order_id)throw new UserError('Somente entradas manuais podem ser corrigidas por esta opção.',409);
- if(await env.DB.prepare("SELECT id FROM inventory_serial_receipts WHERE id||':'||?=?").bind(first.item_id,id).first())throw new UserError('Esta entrada possui seriais vinculados. A correção deve considerar os seriais recebidos.',409);
+ if(await env.DB.prepare("SELECT id FROM inventory_serial_receipts WHERE id||':'||?=?").bind(first.item_id,id).first()||await env.DB.prepare("SELECT id FROM inventory_serial_units WHERE item_id=? AND status<>'voided' AND json_extract(payload,'$.lateIdentification.sourceMovementId')=? LIMIT 1").bind(first.item_id,id).first())throw new UserError('Esta entrada possui seriais vinculados. A correção deve considerar os seriais recebidos.',409);
  const context=JSON.parse(first.context);if(context.cancelled||context.deleted)throw new UserError('Esta entrada já foi cancelada.',409);const kit=!!context.kitId,entryId=kit?(context.entryId||id.slice(0,-first.item_id.length-1)):id;
  const rows=kit?(await env.DB.prepare("SELECT * FROM inventory_movements WHERE kind='entry' AND COALESCE(json_extract(context,'$.deleted'),0)=0 AND COALESCE(json_extract(context,'$.cancelled'),0)=0 AND json_extract(context,'$.kitId')=? AND COALESCE(json_extract(context,'$.entryId'),substr(id,1,length(id)-length(item_id)-1))=? ORDER BY id").bind(context.kitId,entryId).all()).results:[first];
  if(!rows?.length||rows.length>100)throw new UserError('Não foi possível conferir os componentes desta entrada.',409);
+ if(await env.DB.prepare("SELECT u.id FROM inventory_serial_units u JOIN json_each(?) j ON u.item_id=json_extract(j.value,'$.item_id') WHERE u.status<>'voided' AND (u.receipt_id||':'||u.item_id=json_extract(j.value,'$.id') OR json_extract(u.payload,'$.lateIdentification.sourceMovementId')=json_extract(j.value,'$.id')) LIMIT 1").bind(JSON.stringify(rows.map(r=>({id:r.id,item_id:r.item_id})))).first())throw new UserError('Esta entrada possui seriais vinculados. Corrija cada componente pela opção Corrigir entrada.',409);
  return {entryId,kit,rows,context};
 }
 const snapshot=rows=>rows.map(r=>({id:r.id,itemId:r.item_id,quantity:r.delta,date:r.date,context:JSON.parse(r.context),note:r.note,revision:r.revision}));
