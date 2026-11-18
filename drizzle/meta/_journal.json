@@ -344,6 +344,20 @@
       "when": 1794859200000,
       "tag": "0048_technical_director_not_consultant",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1794859200001,
+      "tag": "0049_production_snapshot_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1795004165070,
+      "tag": "0050_system_backups",
+      "breakpoints": true
     }
   ]
 }

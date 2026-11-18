@@ -1,3 +1,4 @@
+import {backupApi,backupMcp} from './backups.mjs';
 import {maintenanceTeamApi} from './maintenance-team.mjs';
 import {maintenanceServicePilot} from './maintenance-service-pilot.mjs';
 import {accessIngest,accessAdmin} from './access-integrator.mjs';
@@ -116,6 +117,7 @@ async function api(request,env,url,ctx){
   if(url.pathname==='/api/me' && request.method==='GET')return json({user:principal});
   const inventoryReset=url.pathname==='/api/inventory/reset'&&request.method==='POST';
   if(auth.mustChangePassword&&!inventoryReset)throw new UserError('Defina sua senha pessoal antes de continuar.',403);
+  if(url.pathname.startsWith('/api/admin/backups'))return backupApi(request,env,url,principal);
   if(url.pathname.startsWith('/api/push-pilot'))return json(await pushPilotApi(request,env,auth,url,ctx));
   if(url.pathname==='/api/crm-reset')return json(await resetApi(request,env,auth));
   if(url.pathname==='/api/activities')return json(await personalActivities(request,env,auth));
@@ -307,6 +309,7 @@ async function api(request,env,url,ctx){
 }
 
 const handler={async fetch(request,env,ctx){const url=new URL(request.url);try{
+  if(url.pathname==='/mcp'&&request.method==='POST')return backupMcp(request,env);
   if(url.pathname==='/push-health'&&request.method==='GET')return json(await pushHealth());
   if(url.pathname.startsWith('/api/'))return await api(request,env,url,ctx);
   if(!['GET','HEAD'].includes(request.method))return new Response('Método não permitido',{status:405});

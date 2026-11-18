@@ -290,3 +290,16 @@ export const maintenanceServicePilot = sqliteTable('maintenance_service_pilot', 
 export const maintenanceTechnicians = sqliteTable('maintenance_technicians', {
  nameKey:text('name_key').primaryKey(),name:text('name').notNull(),active:integer('active').notNull().default(1),updatedBy:text('updated_by').notNull(),updatedAt:text('updated_at').notNull(),
 });
+
+export const systemBackupRuns = sqliteTable('system_backup_runs', {
+ id:text('id').primaryKey(),slot:text('slot').notNull(),attempt:integer('attempt').notNull().default(1),status:text('status').notNull(),createdAt:text('created_at').notNull(),completedAt:text('completed_at'),verifiedAt:text('verified_at'),state:text('state').notNull(),summary:text('summary').notNull(),error:text('error'),manifestHash:text('manifest_hash'),leaseToken:text('lease_token'),leaseUntil:integer('lease_until').notNull().default(0),
+},t=>[uniqueIndex('idx_backup_slot_attempt').on(t.slot,t.attempt),index('idx_backup_created').on(t.createdAt)]);
+export const systemBackupRows = sqliteTable('system_backup_rows', {
+ id:integer('id').primaryKey({autoIncrement:true}),backupId:text('backup_id').notNull().references(()=>systemBackupRuns.id,{onDelete:'cascade'}),tableName:text('table_name').notNull(),rowData:text('row_data').notNull(),
+},t=>[index('idx_backup_rows_cursor').on(t.backupId,t.id)]);
+export const systemBackupFiles = sqliteTable('system_backup_files', {
+ id:integer('id').primaryKey({autoIncrement:true}),backupId:text('backup_id').notNull().references(()=>systemBackupRuns.id,{onDelete:'cascade'}),objectKey:text('object_key').notNull(),size:integer('size'),etag:text('etag'),required:integer('required').notNull().default(0),metadata:text('metadata').notNull(),copiedBytes:integer('copied_bytes').notNull().default(0),done:integer('done').notNull().default(0),
+},t=>[uniqueIndex('idx_backup_file_key').on(t.backupId,t.objectKey),index('idx_backup_files_work').on(t.backupId,t.done)]);
+export const systemBackupParts = sqliteTable('system_backup_parts', {
+ id:integer('id').primaryKey({autoIncrement:true}),backupId:text('backup_id').notNull().references(()=>systemBackupRuns.id,{onDelete:'cascade'}),partKey:text('part_key').notNull(),kind:text('kind').notNull(),size:integer('size').notNull(),sha256:text('sha256').notNull(),metadata:text('metadata').notNull(),verified:integer('verified').notNull().default(0),
+},t=>[uniqueIndex('idx_backup_part_key').on(t.backupId,t.partKey),index('idx_backup_verify').on(t.backupId,t.verified)]);
