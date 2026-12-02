@@ -65,5 +65,6 @@
   form.onsubmit=async event=>{if(!enabled){baseSubmit(event);return;}event.preventDefault();if(busy||!form.reportValidity())return;if(!plan){feedback.textContent='Confira a tabela de seriais antes de confirmar a entrada, ou remova os seriais.';return;}busy=true;const button=form.querySelector('[type="submit"]');button.disabled=true;feedback.textContent='Salvando entrada e seriais…';try{const result=await api('/integrated/apply',{...plan.payload,previewId:plan.id,confirmed:true});const msg=el('inventoryMessage');if(msg){msg.textContent=result.alreadyImported?'Esta entrada já foi registrada.':'Entrada e seriais salvos no estoque.';msg.className='inv-success';}await window.BorealInventory.refresh();}catch(error){feedback.textContent=error.message;}finally{busy=false;button.disabled=false;}};
  }
  const mode=el('importMode');function selectMode(){const active=mode?.value==='stock-serials'&&window.BorealAuth?.user?.role==='admin';const panel=el('serialImportPanel');if(!panel)return;panel.hidden=!active;if(active&&!panel.dataset.mounted){panel.dataset.mounted='true';mountImport();}}mode?.addEventListener('change',selectMode);window.BorealAuth?.ready.then(selectMode);
- window.BorealSerialStock={renderStock,attachDispatch,readDispatch,bindIntegratedEntry};
+  window.BorealSerialStock={renderStock,attachDispatch,readDispatch,bindIntegratedEntry};
+  const unidentifiedScript=document.createElement('script');unidentifiedScript.src='assets/inventory-unidentified.js?v=1';document.head.append(unidentifiedScript);
 })();
