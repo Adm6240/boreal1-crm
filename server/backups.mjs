@@ -162,10 +162,59 @@ export async function backupApi(request,env,url,actor){
  const encoder=new TextEncoder();const stream=new ReadableStream({async start(controller){try{controller.enqueue(encoder.encode(JSON.stringify({type:'manifest',volume,volumes:data.summary.volumes,data})+'\n'));for(const p of parts){if(!p.part_key.startsWith(key(row.id,'')))throw new Error('Invalid backup path');const object=await env.BUCKET.get(p.part_key);if(!object)throw new Error('Missing backup part');const bytes=new Uint8Array(await object.arrayBuffer());if(await digest(bytes)!==p.sha256)throw new Error('Backup checksum mismatch');controller.enqueue(encoder.encode(JSON.stringify({type:'part',key:p.part_key,data:base64(bytes)})+'\n'));}controller.close();}catch(e){controller.error(e);}}});
  return new Response(stream,{headers:{'Content-Type':'application/x-ndjson','Content-Disposition':`attachment; filename="Boreal-${row.created_at.slice(0,10)}-${row.id}-volume-${volume}.ndjson"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 }
+
+/** Re-read stored parts without changing backup or business data.
+ * Call sequentially with the returned runId and nextCursor until status=complete.
+ */
+export async function validateBackup(env,actor,{runId,cursor=0}={}){
+ admin(actor);
+ if(runId!==undefined&&!uuid.test(runId))throw new UserError('Identificador inválido.');
+ if(!Number.isSafeInteger(cursor)||cursor<0)throw new UserError('Cursor inválido.');
+ const row=runId
+  ?await env.DB.prepare("SELECT * FROM system_backup_runs WHERE id=? AND status='complete'").bind(runId).first()
+  :await env.DB.prepare("SELECT * FROM system_backup_runs WHERE status='complete' ORDER BY completed_at DESC LIMIT 1").first();
+ if(!row)throw new UserError('Backup completo não encontrado.',404);
+ const data=await manifest(env,row);
+ const fail=()=>{throw new UserError('O manifesto do backup contém uma divergência.',503);};
+ if(data.format!==FORMAT||data.id!==row.id||!Array.isArray(data.parts)||!Array.isArray(data.schema)||!data.summary)fail();
+ const parts=data.parts, summary=data.summary, seen=new Set(), files=new Map();
+ let totalBytes=0;
+ for(const p of parts){
+  if(!p||typeof p.part_key!=='string'||!p.part_key.startsWith(key(row.id,''))||seen.has(p.part_key)||!['database','file'].includes(p.kind)||!Number.isSafeInteger(p.size)||p.size<0||typeof p.sha256!=='string'||!/^[a-f0-9]{64}$/i.test(p.sha256))fail();
+  seen.add(p.part_key);totalBytes+=p.size;
+  if(p.kind==='file'){
+   const m=p.metadata;
+   if(!m||typeof m.key!=='string'||!m.key||!Number.isSafeInteger(m.offset)||m.offset<0||!Number.isSafeInteger(m.totalSize)||m.totalSize<0)fail();
+   if(!files.has(m.key))files.set(m.key,[]);
+   files.get(m.key).push({offset:m.offset,size:p.size,total:m.totalSize});
+  }
+ }
+ for(const chunks of files.values()){
+  chunks.sort((a,b)=>a.offset-b.offset);let offset=0;const total=chunks[0].total;
+  for(const c of chunks){if(c.offset!==offset||c.total!==total)fail();offset+=c.size;}
+  if(offset!==total||(total===0&&chunks.length!==1))fail();
+ }
+ if(summary.parts!==parts.length||summary.files!==files.size||summary.bytes!==totalBytes||summary.volumes!==Math.max(1,Math.ceil(parts.length/VOLUME))||cursor>parts.length)fail();
+ const end=Math.min(cursor+8,parts.length);let checkedBytes=0,dbRows=0,fileParts=0;
+ for(let i=cursor;i<end;i++){
+  const p=parts[i],object=await env.BUCKET.get(p.part_key);
+  if(!object)throw new UserError('Uma parte do backup está ausente (índice '+i+').',503);
+  const bytes=new Uint8Array(await object.arrayBuffer());
+  if(bytes.byteLength!==p.size||await digest(bytes)!==p.sha256)throw new UserError('Falha de integridade na parte '+i+'.',503);
+  if(p.kind==='database'){
+   let rows;try{rows=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new UserError('Parte de banco inválida (índice '+i+').',503);}
+   if(!Array.isArray(rows)||rows.some(r=>!r||typeof r.table!=='string'||!r.data||typeof r.data!=='object'))throw new UserError('Registros inválidos na parte '+i+'.',503);
+   dbRows+=rows.length;
+  }else fileParts++;
+  checkedBytes+=bytes.byteLength;
+ }
+ return {runId:row.id,status:end===parts.length?'complete':'in_progress',cursor,nextCursor:end===parts.length?null:end,partsTotal:parts.length,partsCheckedInBatch:end-cursor,bytesCheckedInBatch:checkedBytes,databaseRowsInBatch:dbRows,filePartsInBatch:fileParts,manifestValid:true,manifestSummary:{rows:summary.rows,files:summary.files,parts:summary.parts,volumes:summary.volumes},externalCopyChecked:false};
+}
+
 export async function backupMcp(request,env){
  let input;try{input=JSON.parse(new TextDecoder().decode(await limitedBody(request,16384)));}catch{return Response.json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Invalid JSON'}});}
  const result=value=>Response.json({jsonrpc:'2.0',id:input.id??null,result:value},{headers:{'Cache-Control':'no-store'}});
- const tools=[{name:'boreal_backup_run',description:'Cria ou continua o backup diário privado do Boreal, incluindo dados e arquivos. Repetir até status complete e cleanupPending false. Não restaura nem altera os dados comerciais.',inputSchema:{type:'object',properties:{runId:{type:'string'}},additionalProperties:false}},{name:'boreal_backup_status',description:'Consulta somente o estado e os totais dos backups, sem retornar dados comerciais.',inputSchema:{type:'object',properties:{},additionalProperties:false}}];
+ const tools=[{name:'boreal_backup_validate',description:'Relê manifesto e partes do backup privado, verificando SHA-256 e tamanhos sem alterações. Repetir com runId e nextCursor até complete. Não verifica cópias externas.',inputSchema:{type:'object',properties:{runId:{type:'string'},cursor:{type:'integer',minimum:0}},additionalProperties:false}},{name:'boreal_backup_run',description:'Cria ou continua o backup diário privado do Boreal, incluindo dados e arquivos. Repetir até status complete e cleanupPending false. Não restaura nem altera os dados comerciais.',inputSchema:{type:'object',properties:{runId:{type:'string'}},additionalProperties:false}},{name:'boreal_backup_status',description:'Consulta somente o estado e os totais dos backups, sem retornar dados comerciais.',inputSchema:{type:'object',properties:{},additionalProperties:false}}];
  if(input.method==='server/discover')return result({supportedVersions:['2026-07-28'],capabilities:{tools:{}}});
  if(input.method==='initialize')return result({protocolVersion:input.params?.protocolVersion||'2026-07-28',capabilities:{tools:{}},serverInfo:{name:'Boreal Backup',version:'1.0.0'}});
  if(input.method==='notifications/initialized')return new Response(null,{status:202});
@@ -175,7 +224,8 @@ export async function backupMcp(request,env){
   const id=request.headers.get('oai-authenticated-user-id'),email=request.headers.get('oai-authenticated-user-email');
   if(!id||!email)throw new UserError('Autenticação da plataforma necessária.',401);
   const actor=await env.DB.prepare("SELECT id,role FROM app_users WHERE auth_user_id=? AND lower(email)=? AND role='admin' AND active=1 AND deleted_at IS NULL AND must_change_password=0").bind(id,email.toLowerCase()).first();admin(actor);
-  let value;if(input.params?.name==='boreal_backup_run')value=await runBackup(env,actor,{runId:input.params.arguments?.runId,daily:true});
+  let value;if(input.params?.name==='boreal_backup_validate')value=await validateBackup(env,actor,input.params.arguments||{});
+  else if(input.params?.name==='boreal_backup_run')value=await runBackup(env,actor,{runId:input.params.arguments?.runId,daily:true});
   else if(input.params?.name==='boreal_backup_status')value={backups:(await all(env,'SELECT * FROM system_backup_runs ORDER BY created_at DESC LIMIT 5')).map(publicRun)};
   else throw new UserError('Ferramenta desconhecida.',404);
   return result({content:[{type:'text',text:JSON.stringify(value)}]});
