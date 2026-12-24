@@ -1,6 +1,7 @@
 import {UserError,limitedBody,digest} from './email.mjs';
+import {syncCentroBackup} from './centro-backup-sync.mjs';
 
-const PREFIX='system-backups/v1/',FORMAT='boreal-backup-v1',PAGE=100,FILE_CHUNK=4*1024*1024,VOLUME=200;
+const PREFIX='system-backups/v1/',FORMAT='boreal-backup-v1',PAGE=25,FILE_CHUNK=4*1024*1024,VOLUME=4;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const quoted=s=>'"'+String(s).replaceAll('"','""')+'"';
 const literal=s=>"'"+String(s).replaceAll("'","''")+"'";
@@ -98,7 +99,7 @@ async function verifyPage(env,r){
 }
 async function finish(env,r){
  const parts=(await all(env,'SELECT part_key,kind,size,sha256,metadata FROM system_backup_parts WHERE backup_id=? ORDER BY id',r.id)).map(p=>({...p,metadata:JSON.parse(p.metadata)}));
- const summary={tables:r.state.tables,rows:r.state.rows,files:r.state.files,bytes:r.state.bytes,parts:parts.length,volumes:Math.max(1,Math.ceil(parts.length/VOLUME)),retentionDays:30,timezone:'America/Sao_Paulo'};
+ const summary={tables:r.state.tables,rows:r.state.rows,files:r.state.files,bytes:r.state.bytes,parts:parts.length,volumes:Math.max(1,Math.ceil(parts.length/VOLUME)),partsPerVolume:VOLUME,retentionDays:30,timezone:'America/Sao_Paulo'};
  const stamp=now(),manifest={format:FORMAT,project:'Boreal Workstation',id:r.id,createdAt:r.created_at,completedAt:stamp,verifiedAt:stamp,summary,schema:r.state.schema,excludedData:['app_sessions','auth_attempts','system_backup_*'],parts};
  const manifestBytes=new TextEncoder().encode(JSON.stringify(manifest)),hash=await digest(manifestBytes);
  await env.BUCKET.put(key(r.id,'manifest.json'),manifestBytes,{httpMetadata:{contentType:'application/json'},customMetadata:{sha256:hash}});
@@ -127,7 +128,7 @@ export async function runBackup(env,actor,{runId,requestId,daily=false}={}){
   row=await env.DB.prepare('SELECT * FROM system_backup_runs WHERE slot=? ORDER BY attempt DESC LIMIT 1').bind(slot).first();
   if(!row||daily&&row.status==='failed'&&row.attempt<3){const attempt=row?row.attempt+1:1,id=crypto.randomUUID();await env.DB.prepare("INSERT INTO system_backup_runs (id,slot,attempt,status,created_at,state,summary,lease_until) VALUES (?,?,?,'capturing',?,'{}','{}',0) ON CONFLICT(slot,attempt) DO NOTHING").bind(id,slot,attempt,now()).run();row=await env.DB.prepare('SELECT * FROM system_backup_runs WHERE slot=? AND attempt=?').bind(slot,attempt).first();}
  }
- if(row.status==='complete'){const cleanupPending=await prune(env,row.id);return {...publicRun(row),cleanupPending};}
+ if(row.status==='complete'){const cleanupPending=await prune(env,row.id);const remoteSync=await syncCentroBackup(env,row);return {...publicRun(row),remoteSync,...(!remoteSync.complete&&env.CENTRO_BACKUP_URL&&env.CENTRO_BACKUP_TOKEN?{status:'syncing'}:{}),cleanupPending};}
  if(row.status==='failed'||row.status==='deleting')return publicRun(row);
  const lease=crypto.randomUUID();row=await env.DB.prepare('UPDATE system_backup_runs SET lease_token=?,lease_until=? WHERE id=? AND (lease_until<? OR lease_token IS NULL) RETURNING *').bind(lease,Date.now()+90000,row.id,Date.now()).first();
  if(!row)return {status:'busy',runId:runId||null,retryAfterSeconds:10};
@@ -144,7 +145,8 @@ export async function runBackup(env,actor,{runId,requestId,daily=false}={}){
  }catch(e){await env.DB.prepare("UPDATE system_backup_runs SET status='failed',error=?,lease_token=NULL,lease_until=0 WHERE id=? AND lease_token=?").bind(e instanceof UserError?e.message:'Falha temporária ao copiar ou verificar os dados.',row.id,lease).run();await event(env,actor,'backup_failed',row.id);}
  finally{await env.DB.prepare('UPDATE system_backup_runs SET lease_token=NULL,lease_until=0 WHERE id=? AND lease_token=?').bind(row.id,lease).run();}
  const result=await env.DB.prepare('SELECT * FROM system_backup_runs WHERE id=?').bind(row.id).first();
- return {...publicRun(result),progress:{rows:row.state.rows||0,files:row.state.files||0,bytes:row.state.bytes||0},...(result.status==='complete'?{cleanupPending:await prune(env,row.id)}:{})};
+ const remoteSync=result.status==='complete'?await syncCentroBackup(env,result):null;
+ return {...publicRun(result),...(remoteSync?{remoteSync,...(!remoteSync.complete&&env.CENTRO_BACKUP_URL&&env.CENTRO_BACKUP_TOKEN?{status:'syncing'}:{})}:{}),progress:{rows:row.state.rows||0,files:row.state.files||0,bytes:row.state.bytes||0},...(result.status==='complete'?{cleanupPending:await prune(env,row.id)}:{})};
 }
 function base64(bytes){let text='';for(let i=0;i<bytes.length;i+=32768)text+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(text);}
 async function manifest(env,row){const object=await env.BUCKET.get(key(row.id,'manifest.json'));if(!object)throw new UserError('Índice do backup não encontrado.',404);const bytes=new Uint8Array(await object.arrayBuffer());if(await digest(bytes)!==row.manifest_hash)throw new UserError('Índice do backup inválido.',503);return JSON.parse(new TextDecoder().decode(bytes));}
@@ -158,7 +160,7 @@ export async function backupApi(request,env,url,actor){
  const data=await manifest(env,row);
  if(match[2]==='manifest')return response({backup:publicRun(row),format:data.format,volumes:data.summary.volumes});
  const volume=Number(url.searchParams.get('volume')||'1');if(!Number.isSafeInteger(volume)||volume<1||volume>data.summary.volumes)throw new UserError('Volume inválido.');
- const parts=data.parts.slice((volume-1)*VOLUME,volume*VOLUME);await event(env,actor,'backup_downloaded',row.id+':'+volume);
+ const perVolume=data.summary.partsPerVolume??200;const parts=data.parts.slice((volume-1)*perVolume,volume*perVolume);await event(env,actor,'backup_downloaded',row.id+':'+volume);
  const encoder=new TextEncoder();const stream=new ReadableStream({async start(controller){try{controller.enqueue(encoder.encode(JSON.stringify({type:'manifest',volume,volumes:data.summary.volumes,data})+'\n'));for(const p of parts){if(!p.part_key.startsWith(key(row.id,'')))throw new Error('Invalid backup path');const object=await env.BUCKET.get(p.part_key);if(!object)throw new Error('Missing backup part');const bytes=new Uint8Array(await object.arrayBuffer());if(await digest(bytes)!==p.sha256)throw new Error('Backup checksum mismatch');controller.enqueue(encoder.encode(JSON.stringify({type:'part',key:p.part_key,data:base64(bytes)})+'\n'));}controller.close();}catch(e){controller.error(e);}}});
  return new Response(stream,{headers:{'Content-Type':'application/x-ndjson','Content-Disposition':`attachment; filename="Boreal-${row.created_at.slice(0,10)}-${row.id}-volume-${volume}.ndjson"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 }
