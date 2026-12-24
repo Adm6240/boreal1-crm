@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const labels={capturing:'Criando cópia consistente dos dados',database:'Copiando os dados',inventory:'Identificando arquivos',files:'Copiando arquivos',verify:'Verificando integridade',complete:'Concluído e verificado',failed:'Falhou',busy:'Já existe uma execução em andamento',deleting:'Removendo cópia vencida'};
+ const labels={syncing:'Enviando cópia ao Centro',capturing:'Criando cópia consistente dos dados',database:'Copiando os dados',inventory:'Identificando arquivos',files:'Copiando arquivos',verify:'Verificando integridade',complete:'Concluído e verificado',failed:'Falhou',busy:'Já existe uma execução em andamento',deleting:'Removendo cópia vencida'};
  BorealAuth.ready.then(user=>{
   if(user.role!=='admin')return;
   const host=document.querySelector('[data-settings-pane="users"]');if(!host)return;
@@ -15,7 +15,9 @@
     const r=await api('/run',{requestId,...(runId?{runId}:{})});if(r.id)runId=r.id;
     el('backupStatus').textContent=(labels[r.status]||r.status)+(r.progress?` · ${r.progress.rows} registros · ${r.progress.files} arquivos`:'');
     if(r.status==='failed')throw new Error(r.error||'O backup falhou. As cópias anteriores foram preservadas.');
-    if(r.status==='complete'&&!r.cleanupPending){el('backupStatus').textContent='Backup concluído, verificado e disponível para baixar.';break;}
+    if(r.status==='syncing'&&r.remoteSync?.error)throw new Error('Backup local concluído. Envio ao Centro pendente: '+r.remoteSync.error);
+    if(r.status==='complete'&&!r.cleanupPending){el('backupStatus').textContent=r.remoteSync?.complete?'Backup verificado no Workstation e recebido pelo Centro.':'Backup local concluído. '+(r.remoteSync?.error||'Envio ao Centro não confirmado.');break;}
+    if(r.remoteSync&&!r.remoteSync.complete&&r.remoteSync.total)el('backupStatus').textContent=`Enviando ao Centro: ${r.remoteSync.received}/${r.remoteSync.total} volumes confirmados`;
     if(i===599)throw new Error('A execução está demorando. Atualize a lista para verificar o estado.');
     await new Promise(resolve=>setTimeout(resolve,r.status==='busy'?10000:1000));
    }await load();}catch(e){el('backupStatus').textContent=e.message;await load().catch(()=>{});}finally{running=false;el('backupRun').disabled=false;}
